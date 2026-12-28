@@ -51,7 +51,9 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
   const from = giantCard ? giantCard.x + giantCard.w + GAP : MARGIN, to = build.x - GAP;
   const miracles = { x: Math.max(from, Math.min(Math.round((W - mw) / 2), to - mw)), y: base(MIRACLES.h), w: mw, h: MIRACLES.h };
   const doing = giantCard && words ? { x: giantCard.x + giantCard.w + 5, y: giantCard.y + 24, w: Math.min(words + 14, miracles.x - giantCard.x - giantCard.w - 10), h: 18 } : null;
-  const T = BUILD.tile, cols = Math.min(BUILD.cols, kinds), rows = Math.ceil(kinds / BUILD.cols);
+  // a low window lays them out in one row
+  const T = BUILD.tile, wide = H < 290 && W > kinds * T.step + 2 * BUILD.pad + 2 * MARGIN ? kinds : BUILD.cols;
+  const cols = Math.min(wide, kinds), rows = Math.ceil(kinds / wide);
   const tw = cols * T.step - (T.step - T.w) + 2 * BUILD.pad, th = rows * T.row - (T.row - T.h) + 2 * BUILD.pad + 3;
   const trayRect = tray && kinds ? { x: W - MARGIN - tw, y: build.y - RIBBON - 6 - th, w: tw, h: th } : null;
   const S = MIRACLES.slot;
@@ -60,7 +62,7 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
     want: want ? { x: MARGIN, y: village.y + village.h + 5, w: want, h: WANT.h } : null,
     miracleSlots: Array.from({ length: nm }, (_, i) => ({ x: miracles.x + S.x + i * S.step, y: miracles.y + S.y, w: S.w, h: S.h })),
     buildSlots: trayRect ? Array.from({ length: kinds }, (_, i) => ({
-      x: trayRect.x + BUILD.pad + (i % BUILD.cols) * T.step, y: trayRect.y + BUILD.pad + 1 + Math.floor(i / BUILD.cols) * T.row, w: T.w, h: T.h,
+      x: trayRect.x + BUILD.pad + (i % wide) * T.step, y: trayRect.y + BUILD.pad + 1 + Math.floor(i / wide) * T.row, w: T.w, h: T.h,
     })) : [],
     /** Where the advisors' faces start, and how low their words may reach. */
     advice: { x: MARGIN, y: village.y + village.h + 5 + (want ? WANT.h + 8 : 6), bottom: (giantCard ? giantCard.y : H) - 14 },
