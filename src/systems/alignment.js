@@ -25,16 +25,19 @@
 // tiles around the rival village center (sites.rival tile center; on a map where that circle would
 // cross the map edge the radius shrinks to the distance from the center to the nearest edge) add
 // |weight| * beliefGain to game.state.belief (0..1), good acts as `impress`, evil acts as `scare` (game.state.beliefMix
-// totals). Miracles count through the `act` they emit. Belief fades slowly once nothing has added
-// to it for tuning.beliefGrace seconds. When it reaches 1 the village converts, once: every rival
+// totals). Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
+// of the rival's villagers) counts wherever it happens: the village hears of its dead. Belief fades
+// slowly once nothing has added to it for tuning.beliefGrace seconds, never below the last full
+// quarter it reached (the floor). A value written to game.state.belief by a scenario or debug panel
+// is taken up with the floor of that value, also when it is lower. When belief reaches 1 the village converts, once: every rival
 // villager and building becomes the player's, game.state.won = true, game.state.wonHow is the
 // larger total ('impress' on a tie), and `village-converted { village: 'rival', how }` is emitted.
 // A building the village sim places as 'rival' after that is handed to the player as it is placed.
 // Nothing resets afterwards: belief stays 1 and later acts no longer change it. There is no lose
 // condition anywhere in this system.
 //
-// API: game.systems.alignment.state() -> { alignment, displayAlignment, belief, mix, won, wonHow,
-// ring }, .ring() -> { x, y, r } or null, .bar() -> the belief bar's last drawn rect in view px
+// API: game.systems.alignment.state() -> { alignment, displayAlignment, belief, floor, fading (true
+// while belief is dropping), mix, won, wonHow, ring }, .ring() -> { x, y, r } or null, .bar() -> the belief bar's last drawn rect in view px
 // ({ x, y, w, h }) or null, .tuning (this game's copy of the numbers).
 // update(dt) touches only game state; draw(ctx) writes the LUT and paints the ring and belief bar.
 // Ring per map: ring() reads the loaded map's sites on every call and the drawn ring is rebuilt
@@ -42,7 +45,7 @@
 // and no influence. The belief bar sits above the rival temple's sprite top (else above the ring
 // center) and is lifted further over any building sprite it would overlap, so it clears roofs.
 import { TUNING } from '../alignment/tuning.js';
-import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, decayBelief } from '../alignment/model.js';
+import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefFloor, decayBelief } from '../alignment/model.js';
 import { buildRing, drawRing, drawBeliefBar, BAR_SIZE } from '../alignment/ring.js';
 import { makeLut, alignmentStep } from '../art/lut.js';
 
@@ -84,6 +87,17 @@ export function create(game) {
   const syncBank = () => { if (alignment() !== clamp(bank, -1, 1)) bank = alignment(); };
   const setBank = (v) => { bank = v; st.alignment = clamp(v, -1, 1); };
   const belief = () => readNumber(st.belief, 0, 1);
+  let known = belief(); // belief as this system last left it
+  let floor = beliefFloor(known);
+  let fading = false;
+  /** Takes up a value written to game.state.belief from outside, with its own floor. */
+  const syncBelief = () => {
+    if (belief() === known) return;
+    known = belief();
+    floor = beliefFloor(known);
+    fading = false;
+  };
+  const setBelief = (v) => { st.belief = known = v; floor = Math.max(floor, beliefFloor(v)); };
   const mix = () => {
     if (!st.beliefMix || typeof st.beliefMix !== 'object') st.beliefMix = { impress: 0, scare: 0 };
     const m = st.beliefMix;
@@ -124,7 +138,8 @@ export function create(game) {
     if (converted) return;
     converted = true;
     const m = mix();
-    st.belief = 1;
+    setBelief(1);
+    fading = false;
     st.won = true;
     st.wonHow = m.scare > m.impress ? 'scare' : 'impress';
     claimRival();
@@ -134,13 +149,16 @@ export function create(game) {
 
   function influence(p, weight) {
     if (converted) return;
-    if (!insideRing(ring(), p.x, p.y)) return;
+    const r = ring();
+    if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
     const add = Math.abs(weight) * tuning.beliefGain;
     if (!(add > 0) || !Number.isFinite(add)) return;
     const m = mix();
     if (weight > 0) m.impress += add; else m.scare += add;
-    st.belief = Math.min(1, belief() + add);
+    syncBelief();
+    setBelief(Math.min(1, known + add));
     idle = 0;
+    fading = false;
     if (st.belief >= 1) convert();
   }
 
@@ -162,10 +180,13 @@ export function create(game) {
 
   function state() {
     const m = mix();
+    syncBelief();
     return {
       alignment: alignment(),
       displayAlignment: display / LUT_STEPS,
       belief: belief(),
+      floor,
+      fading,
       mix: { impress: m.impress, scare: m.scare },
       won: st.won === true,
       wonHow: st.wonHow ?? null,
@@ -192,15 +213,17 @@ export function create(game) {
         if (sweepT >= tuning.sweepInterval) { sweepT = 0; claimRival(); }
         return;
       }
-      const b = belief(), m = mix(); // mix() also repairs a corrupt beliefMix
+      syncBelief();
+      const b = known, m = mix(); // mix() also repairs a corrupt beliefMix
       if (b >= 1 && ring()) { convert(); return; } // belief written to state directly
-      const next = decayBelief(b, dt, idle, tuning);
-      if (next !== b) {
+      const next = decayBelief(b, dt, idle, tuning, floor);
+      fading = next < b;
+      if (fading) {
         const k = b > 0 ? next / b : 0;
         m.impress *= k;
         m.scare *= k;
       }
-      st.belief = next;
+      setBelief(next);
       idle += dt;
     },
 

@@ -316,6 +316,26 @@ function fireRun(seed, { rainAt = null } = {}) {
   nodeT(game).step(12);
 }
 
+// ---- 4a. the full-screen flash: on by default, off with the effects setting or reduced motion
+{
+  /** Overlays the miracles draw while lightning flashes. */
+  const flashes = (effects) => {
+    const game = watch(createGame({ seed: 1 }));
+    game.settings.set('effects', effects);
+    const M = game.systems.miracles, t = nodeT(game);
+    M.cast('lightning', 30, 30, { free: true });
+    for (let i = 0; i < 60 && M.effects.flash() <= 0; i++) t.step(1 / 30);
+    let n = 0;
+    M.draw({ list: { push() {} }, overlay() { n++; } });
+    return M.effects.flash() > 0 ? n : NaN;
+  };
+  assert(flashes(true) === 1, 'lightning flashes the screen');
+  assert(flashes(false) === 0, 'no flash with effects off');
+  globalThis.matchMedia = () => ({ matches: true });
+  assert(flashes(true) === 0, 'no flash under prefers-reduced-motion, whatever the setting');
+  delete globalThis.matchMedia;
+}
+
 // ---- 4b. pedestals follow the player temple building, not the map's temple site
 // On the island the site is too steep and the village builds the temple one tile west. The orbs start
 // round the site (no temple yet), move onto the temple's painted stones at its base height once the

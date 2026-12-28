@@ -5,6 +5,7 @@ import { buildIsland } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
 import { lutFor } from '../../art/lut.js';
 import { rgba } from '../../render/buffer.js';
+import { VILLAGE } from '../../village/config.js';
 
 // Debug-only footprint outlines under the placeholder sprites, so the screenshots show which
 // building is which: finished player blue, rival red; blueprints dashed yellow, sites under
@@ -85,7 +86,7 @@ export default async function village(t, game) {
   t.assert(moved >= 6, `villagers moved (${moved} moved more than 2 tiles)`);
   t.assert(s1.player.woodDelivered > 0, `wood went up (${s1.player.woodDelivered} delivered)`);
   t.assert(s1.player.grainHarvested > 0, `grain harvested (${s1.player.grainHarvested})`);
-  t.assert(s1.power > 0, `power > 0 (${s1.power.toFixed(2)})`);
+  t.assert(s1.power > VILLAGE.startPower, `prayer earned worship on top of the first ${VILLAGE.startPower} (${s1.power.toFixed(2)})`);
 
   // Hand drop by the temple, as the hand system would report it.
   const temple = world.query({ kind: 'building' }).find((b) => b.type === 'temple' && b.owner === 'player');

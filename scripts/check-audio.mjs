@@ -1,5 +1,5 @@
 // Audio checks in node, no Web Audio: the event-to-sound map, rate limiting, voice caps, distance
-// attenuation, mute, first-gesture unlock with fake windows, and that update(dt) touches no DOM.
+// attenuation, mute, the volume setting, first-gesture unlock with fake windows, and that update(dt) touches no DOM.
 // Synthesis itself is rendered and measured in the browser scenario (src/dev/scenarios/audio.js).
 //
 //   node scripts/check-audio.mjs
@@ -88,6 +88,8 @@ section('event map', () => {
     ['miracle-cast', { miracle: 'heal', x: 6, y: 6 }, ['miracle-heal']],
     ['miracle-cast', { miracle: 'lightning', x: 6, y: 6 }, ['miracle-lightning']],
     ['miracle-cast', { miracle: 'nonsense', x: 6, y: 6 }, []],
+    ['miracle-fizzle', { miracle: 'rain', x: 6, y: 6, cost: 15, power: 3 }, ['miracle-fizzle']],
+    ['building-destroyed', { buildingId: house.id, kind: 'house' }, ['building-destroyed']],
     ['building-placed', { buildingId: house.id, kind: 'house' }, ['building-placed']],
     ['building-complete', { buildingId: house.id, kind: 'house' }, ['building-complete']],
     ['villager-died', { id: villager.id, cause: 'thrown' }, ['villager-died']],
@@ -358,6 +360,35 @@ section('draw without Web Audio never throws', () => {
     g.input.synth.keyDown('KeyM');
     g.systems.audio.draw({});
     ok(g.systems.audio.player.muted === true, 'KeyM reaches the player at frame time');
+  });
+
+  // the volume setting drives the master gain, the first gain node made; mute still wins
+  const gains = [];
+  class GainAC extends FakeAC {
+    createGain() {
+      const n = node();
+      n.gain.setTargetAtTime = (v) => { n.gain.value = v; };
+      gains.push(n);
+      return n;
+    }
+  }
+  withWindow(fakeWindow('', GainAC), () => {
+    const g = newGame(), frame = () => g.systems.audio.draw({});
+    g.settings.set('volume', 0.4);
+    frame();
+    globalThis.window.fire('pointerdown');
+    const master = gains[0].gain;
+    ok(master.value === 0.4, `the context starts at the volume setting (${master.value})`);
+    g.settings.set('volume', 0.9);
+    frame();
+    ok(master.value === 0.9, `a new volume applies on the next frame (${master.value})`);
+    g.systems.audio.setMuted(true);
+    g.settings.set('volume', 0.5);
+    frame();
+    ok(master.value === 0, 'a volume change does not unmute');
+    g.systems.audio.setMuted(false);
+    frame();
+    ok(master.value === 0.5, 'unmuting returns to the volume set meanwhile');
   });
 });
 

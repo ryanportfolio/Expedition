@@ -50,12 +50,19 @@ export function insideRing(ring, x, y) {
   return dx * dx + dy * dy <= ring.r * ring.r;
 }
 
+/** The last full quarter `belief` has reached: 0, 0.25, 0.5 or 0.75. The small allowance is for sums
+ * of acts that land a rounding error under the quarter. */
+export function beliefFloor(belief) {
+  return Math.min(0.75, Math.floor(belief * 4 + 1e-9) / 4);
+}
+
 /**
- * Belief after `dt` seconds with no act: unchanged during the grace period, then linear toward 0.
- * Returns the new value; `idle` is the time since the last act that added belief, before this tick.
+ * Belief after `dt` seconds with no act: unchanged during the grace period, then linear down to
+ * `floor`. Returns the new value; `idle` is the time since the last act that added belief, before
+ * this tick.
  */
-export function decayBelief(belief, dt, idle, { beliefGrace, beliefDecay }) {
-  if (belief <= 0) return 0;
+export function decayBelief(belief, dt, idle, { beliefGrace, beliefDecay }, floor = 0) {
+  if (belief <= floor) return belief;
   const fading = Math.min(dt, Math.max(0, idle + dt - beliefGrace));
-  return fading > 0 ? Math.max(0, belief - beliefDecay * fading) : belief;
+  return fading > 0 ? Math.max(floor, belief - beliefDecay * fading) : belief;
 }

@@ -233,7 +233,7 @@ section('villagers: hard throw kills, gentle drop does not', () => {
   const f = setup();
   const { world, step, sp, grab, flick, s } = f;
   const fig = getSprite('test-figure');
-  const v1 = sp('villager', OX + 20.5, OY + 39.5, { hp: 1, sprite: fig });
+  const v1 = sp('villager', OX + 20.5, OY + 39.5, { hp: 1, sprite: fig, owner: 'rival' });
   let n = f.log.length;
   grab(v1);
   flick(1, 0.2, 14);
@@ -243,6 +243,8 @@ section('villagers: hard throw kills, gentle drop does not', () => {
   ok(v1.hp === 0, `hard-thrown villager hp 0 (got ${v1.hp})`);
   const kill = f.since(n).find((e) => e.type === 'act' && e.weight === -0.6);
   ok(kill && kill.actor === 'player' && kill.verb === 'throw' && kill.target === 'villager' && typeof kill.x === 'number' && typeof kill.y === 'number', `kill act ${JSON.stringify(kill)}`);
+  const acts = f.since(n).filter((e) => e.type === 'act');
+  ok(kill?.owner === 'rival' && acts.length > 1 && acts.every((e) => e === kill || !('owner' in e)), `only the kill act names the victim's owner (${JSON.stringify(acts)})`);
   ok(world.get(v1.id) === v1, 'the hand leaves villager removal to the village');
 
   const v2 = sp('villager', OX + 21.5, OY + 41.5, { hp: 0.8, sprite: fig });
@@ -870,6 +872,56 @@ section('the hand in bulk', () => {
     ok(game.systems.miracles.orbs.orbOn('rain') !== null && !casts.length, 'its pedestal has a new orb a few seconds later');
   }
   for (const v of people) v.grabbable = true;
+});
+
+// Over an interface panel (ui.overPanel) an orb let go is cancelled, and the empty hand is not drawn.
+section('over a panel: orbs cancel, the empty hand hides', () => {
+  const f = setup();
+  const { game, world, camera, s, step, middle, moveTo, sp } = f;
+  game.systems.village.setup();
+  step(1 / 30);
+  const hs = game.systems.hand, ui = game.systems.ui;
+  let panel = false;
+  ui.overPanel = () => panel;
+  const casts = [];
+  for (const type of ['miracle-cast', 'miracle-fizzle']) game.events.on(type, () => casts.push(type));
+  game.state.power = 100;
+  for (const over of [true, false]) {
+    panel = false;
+    const orb = world.get(game.systems.miracles.orbs.orbOn('rain'));
+    camera.centerOn(orb.x, orb.y, orb.z);
+    step(1 / 30);
+    moveTo(middle(orb)); s.down(0); step(0.3);
+    ok(hs.state.heldId === orb.id, 'the hand holds the rain orb');
+    panel = over;
+    s.up(0); step(1);
+    ok(!world.get(orb.id) && !hs.state.held.length && casts.length === (over ? 0 : 1) && game.state.power >= (over ? 100 : 85),
+      over ? `let go over a panel the orb is gone uncast (${casts.join(',') || 'no cast or fizzle'})` : `let go over the world it casts (${casts.join(',')})`);
+    step(5);
+  }
+  /** What the hand's draw adds: draw-list items (shadow, hover outline) and overlays (the hand). */
+  const drawn = () => {
+    const out = { items: 0, overlays: 0 };
+    hs.draw({ list: { push() { out.items++; } }, overlay() { out.overlays++; } });
+    return out;
+  };
+  const rock = sp('rock', f.site.x + 0.5, f.site.y + 0.5, { sprite: getSprite('test-figure') });
+  camera.centerOn(rock.x, rock.y, rock.z);
+  step(1 / 30);
+  moveTo(middle(rock)); step(1 / 30);
+  const target = hs.state.hoverId;
+  const open = drawn();
+  panel = true;
+  const hidden = drawn();
+  ok(target !== null && open.items === 2 && open.overlays === 1, `over the world: shadow, hover outline and hand are drawn (${JSON.stringify(open)})`);
+  ok(hidden.items === 0 && hidden.overlays === 0, `over a panel none of them is (${JSON.stringify(hidden)})`);
+  panel = false;
+  s.down(0); step(0.3);
+  panel = true;
+  ok(hs.state.held.length === 1 && drawn().overlays === 1, 'a hand that carries something is still drawn over a panel');
+  delete ui.overPanel;
+  s.up(0); step(1);
+  ok(drawn().overlays === 1, 'an interface without overPanel counts as not over a panel');
 });
 
 // The amount label stays on screen: drawn with and without a tag, the pixels that differ are the

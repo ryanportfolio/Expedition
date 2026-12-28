@@ -29,10 +29,12 @@ export const TUNING = {
   /** Belief added per unit of |weight| for an act inside the ring: 10 full-weight acts fill it
    * (25 heals, 17 lightning strikes). Good acts impress, evil acts scare; both count. */
   beliefGain: 0.1,
-  /** Belief starts to fade this long after the last act that added to it. */
-  beliefGrace: 5,
-  /** Belief lost per second once fading: a full meter empties in 500 s (about 8 minutes). */
-  beliefDecay: 0.002,
+  /** Belief starts to fade this long after the last act that added to it: time to go home, tend the
+   * village and earn the worship for the next miracle. */
+  beliefGrace: 30,
+  /** Belief lost per second once fading. It stops at the last full quarter reached (beliefFloor in
+   * model.js), so at most a quarter is lost, over 500 s (about 8 minutes). */
+  beliefDecay: 0.0005,
   /** After the conversion, how often stray rival-owned villagers and buildings are claimed too. */
   sweepInterval: 1,
 };

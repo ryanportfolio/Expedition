@@ -1,6 +1,7 @@
 // Engine checks in node, no browser: iso math, height-aware picking, depth order, blit, rng, clock,
 // events, world model and spatial query, display size math, camera (wheel steps per 100 of delta,
-// middle drag from the press), input, system stubs, one full render of the test map into the view
+// middle drag from the press, when the edge pans, glideTo and what ends it), where settings are kept,
+// that a paused game renders but does not move, camera shake with effects off or reduced motion, input, system stubs, one full render of the test map into the view
 // buffer, DOM input through input.attach on a stand-in page (edge pan in the strip right of the
 // canvas, chorded buttons, lost capture and blur, which end a press with no pointer speed; a blur
 // also leaves the window), the scenario pass rule, and that fields never cover the villagers on them.
@@ -463,6 +464,151 @@ function fakePage(game, cssW, cssH) {
     blur() { fire(win, 'blur', {}); },
   };
 }
+
+/** Runs fn with globalThis[name] standing in for a browser global. */
+function withGlobal(name, desc, fn) {
+  const had = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, ...desc });
+  try { fn(); } finally { if (had) Object.defineProperty(globalThis, name, had); else delete globalThis[name]; }
+}
+const FRAME = 1 / 60;
+/** A game on the island with the motion layer on, as in real play, looking at the village. */
+function playing() {
+  const game = createGame({ seed: 1 });
+  game.display.setDevice(1920, 1080, 1);
+  game.input.now = () => game.clock.time * 1000;
+  game.systems.village.setup();
+  const v = game.world.sites.village;
+  game.camera.centerOn(v.x, v.y, 0);
+  game.motion.enable();
+  return { game, camera: game.camera, s: game.input.synth, frames: (n) => { for (let i = 0; i < n; i++) game.frame(FRAME); } };
+}
+
+section('settings store', () => {
+  const store = { getItem: () => '{"volume":0.2}', setItem() {} };
+  const canvas = { getContext: () => null, style: {} };
+  withGlobal('localStorage', { value: store }, () => {
+    ok(createGame({}).settings.volume === 0.7, 'without a canvas the saved settings are not read');
+    ok(createGame({ canvas }).settings.volume === 0.2, 'with a canvas they are');
+    ok(createGame({ canvas, store: null }).settings.volume === 0.7, 'store: null (a scenario) ignores them');
+  });
+  withGlobal('localStorage', { get() { throw new Error('denied'); } }, () => {
+    ok(createGame({ canvas }).settings.volume === 0.7, 'a localStorage that throws leaves the defaults');
+  });
+});
+
+section('paused', () => {
+  const { game, camera, s, frames } = playing();
+  frames(10);
+  let renders = 0;
+  const render = game.renderer.render;
+  game.renderer.render = () => { renders++; render(); };
+  const snap = () => JSON.stringify([game.clock.ticks, game.motion.time, camera.x, camera.y, game.display.scale, [...game.world.entities.values()].map((e) => [e.x, e.y, e.z])]);
+  const before = snap();
+  game.paused = true;
+  s.keyDown('KeyD');
+  frames(3);
+  s.wheel(-300);
+  s.move(100, 100); s.down(1); s.move(160, 100);
+  frames(27);
+  s.up(1);
+  ok(snap() === before, 'paused: 30 frames with a pan key, the wheel and a middle drag change no tick, motion time, camera or entity');
+  ok(renders === 30, `paused: every frame still renders (${renders})`);
+  game.tick(STEP);
+  ok(game.motion.time > JSON.parse(before)[1], 'paused does not gate tick()');
+  s.keyUp('KeyD');
+  const x = camera.x, scale = game.display.scale;
+  game.paused = false;
+  frames(4);
+  ok(game.clock.ticks > JSON.parse(before)[0], 'unpaused: time runs on');
+  ok(camera.x === x && game.display.scale === scale, 'the wheel and drag made while paused are not caught up');
+});
+
+section('edge pan rules', () => {
+  const { game, camera, s } = playing();
+  const { input, display } = game;
+  /** Px the camera moves right in 5 ticks' worth of updates with the pointer on the right edge. */
+  const pans = () => { const x = camera.x; for (let i = 0; i < 5; i++) camera.update(STEP); return camera.x - x; };
+  s.move(display.w - 1, 100);
+  ok(pans() > 30, 'the edge pans');
+  game.settings.set('edgePan', false);
+  ok(pans() === 0, 'not with the edgePan setting off');
+  game.settings.set('edgePan', true);
+  camera.edgeBlocked = () => true;
+  ok(pans() === 0, 'not while edgeBlocked() is true');
+  camera.edgeBlocked = null;
+  input.pointer.buttons = 1;
+  ok(pans() === 0, 'not during a plain left press');
+  game.systems.hand.state.held = [1];
+  ok(pans() > 30, 'but it does while the left button carries something');
+  input.pointer.buttons = 3;
+  ok(pans() === 0, 'not with another button down as well');
+});
+
+section('camera glide', () => {
+  const { game, camera, s, frames } = playing();
+  const spot = game.world.sites.rival;
+  const start = () => { camera.centerOn(game.world.sites.village.x, game.world.sites.village.y, 0); return [camera.x, camera.y]; };
+  camera.centerOn(spot.x, spot.y, 2);
+  const want = [camera.x, camera.y];
+  const there = () => near(camera.x, want[0], 1e-6) && near(camera.y, want[1], 1e-6);
+  s.move(300, 150);
+  const from = start();
+  ok(Math.hypot(want[0] - from[0], want[1] - from[1]) > 100, 'the two spots are apart');
+  camera.glideTo(spot.x, spot.y, 2);
+  ok(camera.x === from[0] && camera.y === from[1], 'a glide does not jump');
+  frames(21);
+  const half = (camera.x - from[0]) / (want[0] - from[0]);
+  ok(half > 0.3 && half < 0.7, `about halfway after 0.35 s (${half.toFixed(2)})`);
+  frames(23);
+  ok(there(), 'it ends with the point centred after about 0.7 s');
+  const cancels = {
+    'a pan key': () => { s.keyDown('KeyW'); frames(1); s.keyUp('KeyW'); },
+    'the wheel': () => s.wheel(-10),
+    'a middle drag': () => { s.down(1); s.up(1); },
+    'edge pan': () => { s.move(0, 150); frames(1); s.move(300, 150); },
+  };
+  for (const [name, stop] of Object.entries(cancels)) {
+    start();
+    camera.glideTo(spot.x, spot.y, 2);
+    frames(10);
+    stop();
+    const x = camera.x, y = camera.y;
+    frames(60);
+    ok(camera.x === x && camera.y === y && !there(), `${name} ends the glide where it is`);
+  }
+  start();
+  game.motion.enable(false);
+  camera.glideTo(spot.x, spot.y, 2);
+  ok(there(), 'with the motion layer off it is instant');
+});
+
+section('reduced motion and effects off', () => {
+  /** Does a strong shake in view move the drawn camera within half a second? */
+  const shakes = ({ game, camera, frames }) => {
+    const v = game.world.sites.village;
+    frames(2);
+    game.motion.shake(4, v.x, v.y, 0);
+    let moved = false;
+    for (let i = 0; i < 30; i++) { frames(1); const c = game.motion.camera(); if (c.x !== Math.round(camera.x) || c.y !== Math.round(camera.y)) moved = true; }
+    return moved;
+  };
+  const a = playing();
+  ok(shakes(a), 'the camera shakes by default');
+  a.game.settings.set('effects', false);
+  ok(!shakes(a), 'not with the effects setting off');
+  withGlobal('matchMedia', { value: () => ({ matches: true }) }, () => {
+    const b = playing();
+    b.game.settings.set('effects', true);
+    ok(!shakes(b), 'not under prefers-reduced-motion, whatever the setting');
+    const r = b.game.world.sites.rival;
+    b.camera.centerOn(r.x, r.y, 0);
+    const want = b.camera.x;
+    b.camera.centerOn(b.game.world.sites.village.x, b.game.world.sites.village.y, 0);
+    b.camera.glideTo(r.x, r.y, 0);
+    ok(b.camera.x === want, 'glideTo is instant under prefers-reduced-motion');
+  });
+});
 
 section('dom-input', () => {
   // edge pan at the right edge of a window whose width is not a multiple of the scale: 1366 / 3 =

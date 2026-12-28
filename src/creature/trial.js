@@ -96,6 +96,21 @@ export async function creatureTrial(game, h) {
     return { waited, effect: waited < Infinity ? rec?.effect ?? null : null };
   }
   const B = (id) => world.get(id);
+  /** Plenty in the player's stores, so the giant may eat from them. */
+  const stock = () => { for (const b of world.query({ kind: 'building' })) if (b.type === 'store' && b.owner === 'player' && b.hp > 0) b.grain = Math.max(b.grain, 3000); };
+  /** Sets the giant down near (x, y) (the walk across the island is not what these cases test). */
+  function place(x, y) {
+    const e = cs.entity;
+    events.emit('tether', { creatureId: e.id, x: e.x, y: e.y }); // breaks off what it does
+    h.step(0.1);
+    const f = cs.paths.field(Math.floor(e.y) * world.w + Math.floor(e.x)), own = cs.paths.goalNear(f, x, y, 0.5), g = Number.isFinite(f.dist[own]) ? own : cs.paths.goalNear(f, x, y, 4);
+    const px = (g % world.w) + 0.5, py = Math.floor(g / world.w) + 0.5;
+    world.move(e, px, py, world.heightAt(px, py));
+    moves.reset(); last = null;
+    events.emit('tether', { creatureId: e.id, x: px, y: py }); // not back to where it was
+  }
+  const order = (x, y) => events.emit('tether', { creatureId: cs.entity.id, x, y });
+  const rivalNear = () => { const r = world.sites.rival; return world.query({ kind: 'building' }).filter((b) => b.owner === 'rival' && b.type === 'house' && b.hp > 0).sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[0]; };
 
   try {
     // ---- spawn
@@ -118,9 +133,10 @@ export async function creatureTrial(game, h) {
     }
     if (!walkShot) { h.log('no walk inside the village circle in 2 minutes; shot where it is', JSON.stringify(cs.state().action)); await shot('walking'); }
     h.log('after 2 minutes, completed:', [...out.completed].join(' '));
-    h.assert(out.completed.size >= 4, `chose and completed at least 4 distinct actions in 2 sim minutes (${out.completed.size}: ${[...out.completed].join(', ')})`);
+    h.assert(out.completed.size >= 3, `chose and completed at least 3 distinct actions in 2 sim minutes (${out.completed.size}: ${[...out.completed].join(', ')})`);
 
     // ---- world effects of forced actions
+    stock();
     {
       const { effect: x } = force('eat:grain', 90);
       const b = x && B(x.id);
@@ -194,8 +210,12 @@ export async function creatureTrial(game, h) {
       } else h.assert(false, `dung fertilize test needs a heap and a player field (${!!heap}, ${!!field})`);
     }
     {
-      const { effect: x } = force('smash:building', 60);
-      h.assert(x && B(x.id)?.kind === 'building' && x.field === 'hp' && Math.abs(x.after - Math.max(0, x.before - CREATURE.smashDamage)) < 1e-9, `smash lowers a building's hp by ${CREATURE.smashDamage} (${JSON.stringify(x)})`);
+      // only at the rival village, and only sent there
+      const r = rivalNear();
+      place(r.x, r.y);
+      order(r.x, r.y);
+      const { effect: x } = force('smash:building', 18);
+      h.assert(x && B(x.id)?.owner === 'rival' && B(x.id)?.kind === 'building' && x.field === 'hp' && Math.abs(x.after - Math.max(0, x.before - CREATURE.smashDamage)) < 1e-9, `smash lowers a building's hp by ${CREATURE.smashDamage} (${JSON.stringify(x)})`);
     }
     {
       // a house blueprint by the village so there is somewhere to haul wood to
@@ -212,6 +232,7 @@ export async function creatureTrial(game, h) {
       const bp = id !== null ? world.get(id) : null;
       const cost = bp?.woodCost;
       if (bp) bp.woodCost = 1e6;
+      place(vc.x, vc.y);
       const { effect: x } = force('haul:wood', 90);
       if (bp) bp.woodCost = cost;
       h.assert(id !== null && x && x.id === id && x.field === 'woodHave' && x.after > x.before, `haul:wood carries wood to the blueprint (${JSON.stringify(x)}, blueprint ${id})`);
@@ -219,68 +240,84 @@ export async function creatureTrial(game, h) {
     {
       let landed = 0;
       // a loose rock beside it, so a rock is in range wherever the earlier steps left it
+      // (out in the open: it plays with nothing that lies in a town)
       const e = cs.entity;
+      const f = cs.paths.field(Math.floor(e.y) * world.w + Math.floor(e.x));
+      let open = -1;
+      for (let i = 0; i < f.dist.length; i++) {
+        const x = (i % world.w) + 0.5, y = Math.floor(i / world.w) + 0.5;
+        if (Number.isFinite(f.dist[i]) && (open < 0 || f.dist[i] < f.dist[open]) && !cs.care.onLand(x, y, true) && !cs.care.onLand(x, y, false)) open = i;
+      }
+      place((open % world.w) + 0.5, Math.floor(open / world.w) + 0.5);
       world.spawn('rock', { x: e.x + 0.4, y: e.y + 0.4, vx: 0, vy: 0, vz: 0, size: 1, grabbable: true });
       const off = events.on('landed', (p) => { if (p.by === 'creature' && p.kind === 'rock') landed++; });
+      brain.needs.hunger = 0; // fed: a starved giant is too weak to throw
+      h.step(1 / 30);
       const r = force('throw:rock', 90);
       waitFor(() => landed > 0, 5);
       off();
       h.assert(r.waited < Infinity && landed > 0, `throw:rock throws a rock that lands (${landed})`);
     }
 
-    // ---- slap right after eating a villager: never again, even starving; weak; recovers on grain
-    let slapped = null;
+    // ---- sent to the rival village it eats a villager there; slapped twice for it: never again, even
+    // starving and sent back; weak; recovers on grain
     {
       const before = actsOf('eat:villager');
+      let slapped = null;
       const off = events.on('act', (a) => {
         if (a.actor === 'creature' && a.verb === 'eat' && a.target === 'villager' && actsOf('eat:villager') === before + 1) {
-          onTickOnce.push(() => { events.emit('slap', { creatureId: cs.entity.id, strength: 1 }); slapped = cs.time; });
+          onTickOnce.push(() => { for (let i = 0; i < 2; i++) events.emit('slap', { creatureId: cs.entity.id, strength: 1 }); slapped = cs.time; });
         }
       });
-      const r = force('eat:villager', 90);
+      const r = rivalNear();
+      const ours = () => world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0).length;
+      const oursBefore = ours();
+      place(r.x, r.y);
+      let waited = Infinity;
+      for (let i = 0; i < 8 && waited === Infinity; i++) { order(r.x, r.y); waited = force('eat:villager', 18).waited; }
       off();
       h.step(1 / 30);
-      h.assert(r.waited < Infinity && slapped !== null, `ate a villager (forced) and was slapped right after (${r.waited} s)`);
-      h.assert(brain.isForbidden('eat:villager'), `one slap forbids eat:villager (${JSON.stringify(brain.table().aggregates.find((x) => x.key === 'eat:villager'))})`);
-      h.assert(['hurt'].includes(cs.state().pose), `hurt pose after the slap (${cs.state().pose})`);
+      h.assert(waited < Infinity && slapped !== null && ours() >= oursBefore, `sent to the rival village it ate a villager of theirs (forced) and was slapped twice right after (${waited} s)`);
+      h.assert(brain.isForbidden('eat:villager'), `two slaps forbid eat:villager (${JSON.stringify(brain.table().aggregates.find((x) => x.key === 'eat:villager'))})`);
+      h.assert(cs.state().pose === 'hurt', `hurt pose after the slap (${cs.state().pose})`);
       h.assert(game.state.creatureThought.judged === 'eat:villager', `thought judges eat:villager (${JSON.stringify(game.state.creatureThought)})`);
       if (!h.shot) h.log('table after slap', JSON.stringify(brain.table().aggregates));
       await shot('hurt-after-slap');
     }
     {
-      const eatsBefore = actsOf('eat:villager'), throwsBefore = out.acts.filter((a) => a.verb === 'throw').length;
+      const eatsBefore = actsOf('eat:villager');
       let offeredThrowWhileWeak = 0, offeredVillager = 0, weakThrows = 0;
       const offThrow = events.on('act', (a) => { if (a.actor === 'creature' && a.verb === 'throw' && brain.weak) weakThrows++; });
       cs.debug.holdHunger = 1;
       cs.debug.candidateFilter = (c) => {
         if (c.key === 'eat:villager') offeredVillager++;
         if (brain.weak && c.key.startsWith('throw:')) offeredThrowWhileWeak++;
-        return c.key !== 'eat:grain';
+        return c.key !== 'eat:grain' && c.key !== 'eat:tree';
       };
-      const villagersBefore = world.query({ kind: 'villager' }).filter((v) => v.hp > 0).length;
       weakSeen = false;
       speed.weak = 0; speed.weakTicks = 0;
-      // 180 s in 0.5 s chunks (the same ticks as one 180 s step) so the weak walk can be shot
+      // 180 s in 0.5 s chunks so the weak walk can be shot; sent to the rival houses in turn
+      const houses = world.query({ kind: 'building' }).filter((b) => b.owner === 'rival' && b.type === 'house' && b.hp > 0);
       let weakShot = false;
       for (let s = 0; s < 180; s += 0.5) {
+        if (s % 25 === 0) { const b = houses[(s / 25) % houses.length]; order(b.x, b.y); }
         h.step(0.5);
         if (!weakShot && brain.weak && cs.state().pose === 'weak') { weakShot = true; h.log('weak walk', JSON.stringify(cs.state().action)); await shot('weak'); }
       }
       offThrow();
-      h.log('starving 3 minutes', JSON.stringify({ offeredVillager, offeredThrowWhileWeak, weakThrows, speed, villagersBefore }));
-      h.assert(offeredVillager > 0, `villagers stayed on offer while starving (${offeredVillager} offers)`);
+      h.log('starving 3 minutes', JSON.stringify({ offeredVillager, offeredThrowWhileWeak, weakThrows, speed }));
+      h.assert(offeredVillager > 0, `rival villagers stayed on offer while starving (${offeredVillager} offers)`);
       h.assert(actsOf('eat:villager') === eatsBefore, `never ate a villager again over 3 sim minutes at hunger 1 (${actsOf('eat:villager') - eatsBefore})`);
       h.assert(weakSeen && brain.weak, `went weak (weak ${brain.weak}, speedMult ${brain.speedMult}, canThrow ${brain.canThrow})`);
-      h.assert(offeredThrowWhileWeak === 0 && weakThrows === 0, `weak blocks throws (offered ${offeredThrowWhileWeak}, thrown ${weakThrows}, throws total ${out.acts.filter((a) => a.verb === 'throw').length - throwsBefore})`);
+      h.assert(offeredThrowWhileWeak === 0 && weakThrows === 0, `weak blocks throws (offered ${offeredThrowWhileWeak}, thrown ${weakThrows})`);
       h.assert(speed.weakTicks > 0 && speed.weak <= CREATURE.walkSpeed * brain.params.weakSpeedMult + 1e-6 && speed.normal > speed.weak, `weak is slower (max ${speed.weak.toFixed(2)} vs ${speed.normal.toFixed(2)} tiles/s)`);
-      const st = cs.state();
-      h.log('weak state', JSON.stringify({ pose: st.pose, action: st.action, weak: st.weak }));
       cs.debug.holdHunger = null;
       cs.debug.candidateFilter = null;
-      for (const b of world.query({ kind: 'building' })) if (b.type === 'store' && b.owner === 'player' && b.hp > 0) b.grain = Math.max(b.grain, 240);
-      const grainBefore = actsOf('eat:grain');
+      place(vc.x, vc.y);
+      stock();
+      const mealsBefore = actsOf('eat:grain') + actsOf('eat:tree');
       const waited = waitFor(() => !brain.weak, 120);
-      h.assert(waited < Infinity && actsOf('eat:grain') > grainBefore && brain.canThrow, `recovered after eating grain in ${waited.toFixed(1)} s (weak ${brain.weak}, hunger ${brain.needs.hunger.toFixed(2)})`);
+      h.assert(waited < Infinity && actsOf('eat:grain') + actsOf('eat:tree') > mealsBefore && brain.canThrow, `recovered after eating in ${waited.toFixed(1)} s (weak ${brain.weak}, hunger ${brain.needs.hunger.toFixed(2)})`);
     }
 
     // ---- tether

@@ -1,11 +1,10 @@
 // Build scenario: the island, both villages set up, screen = 'play', then the player plans a house
-// through the build bar exactly as a mouse would:
-//   bar      house picked from the bar (a click on its slot), the pointer still on the bar: the
-//            picked slot drawn pressed, no ghost yet
+// through the build card exactly as a mouse would:
+//   bar      house picked from the card (a click on its picture), the pointer still on it: no ghost yet
 //   invalid  the pointer over water near the village: red dithered ghost and the reason under it; a
-//            click there plans nothing and the strip above the bar says why
-//   valid    the pointer over open ground in the village: green ghost, and the strip back on the
-//            plain tip (no refused reason left from the water click)
+//            click there plans nothing
+//   valid    the pointer over open ground in the village: green ghost, no reason left
+//            from the water click
 //   placed   a click plans the blueprint (a new player house site in the world and in stats())
 // then Esc puts the plan away. The hand must not grab anything during the flow.
 // Works at any window size.
@@ -25,17 +24,16 @@ export default async function build(t, game) {
   const site = world.sites.village;
   camera.centerOn(site.x, site.y, world.heightAt(site.x, site.y));
   t.step(1);
-  t.assert(U.last.build && U.last.build.slots.length === BUILD_KINDS.length, `play: the build bar is drawn with its ${BUILD_KINDS.length} kinds`);
+  t.assert(U.last.play && BUILD_KINDS.every((k) => U.hits().some((h) => h.id === `build:${k}`)), `play: the build card offers its ${BUILD_KINDS.length} kinds`);
 
   // open: a click on the house slot
-  const slot = U.layout().buildSlots[0];
-  t.input.move(slot.x + 8, slot.y + 8);
+  const slot = U.layout().buildSlots[0], over = U.toView(slot.x + 8, slot.y + 8);
+  t.input.move(over.sx, over.sy);
   t.step(1 / 30);
-  t.assert(st.uiCapture === true, 'pointer over the build bar: the UI holds it');
+  t.assert(st.uiCapture === true, 'pointer over the build card: the UI holds it');
   t.input.down(0); t.input.up(0);
   t.step(1 / 30);
-  t.assert(U.build.kind === 'house' && U.last.build.slots[0].picked, `a click on the first slot picks house (${U.build.kind})`);
-  t.assert(U.last.build.slots.every((x) => x.cost > 0) && !U.last.ghost, 'the bar shows a wood cost for every kind; no ghost while the pointer is on the bar');
+  t.assert(U.build.kind === 'house' && !U.last.ghost, `a click on the first picture picks house (${U.build.kind}); no ghost while the pointer is on the card`);
   await t.shot('bar');
 
   // What the terrain draws: the cache's pixel owner map (src/terrain/cache.js) names the tile and face
@@ -106,7 +104,7 @@ export default async function build(t, game) {
   t.input.down(0); t.input.up(0);
   t.step(1 / 30);
   t.assert(placed.length === 0 && vs.stats().player.sites === sites0, 'a click on water plans nothing');
-  t.assert(U.build.lastTry && !U.build.lastTry.ok && U.last.build.tip && /water/i.test(U.last.build.tip.text), `the tip says why (${U.last.build.tip?.text})`);
+  t.assert(U.build.lastTry && !U.build.lastTry.ok && /water/.test(U.last.ghost?.label), `the ghost says why (${U.last.ghost?.label})`);
 
   // valid: open ground in the village, nearest the centre first
   let good = null;
@@ -122,8 +120,7 @@ export default async function build(t, game) {
   t.step(1 / 30);
   const ok = U.build.hover, gOk = U.last.ghost;
   t.assert(ok && ok.ok && gOk && gOk.ramp === 'heal' && gOk.drawn > 50 && !gOk.label, `green ghost at ${ok?.tx},${ok?.ty} (${gOk?.drawn} px)`);
-  const tipOk = U.last.build.tip;
-  t.assert(tipOk && !tipOk.bad && /click to plan/.test(tipOk.text), `over the valid tile the strip shows the plain tip, not the water reason ("${tipOk?.text}")`);
+  t.assert(/Click to plan/.test(U.last.tip?.title), `the tip says what a click does ("${U.last.tip?.title}")`);
   await t.shot('valid');
 
   // place
@@ -133,10 +130,10 @@ export default async function build(t, game) {
   t.assert(b && b.type === 'house' && b.owner === 'player' && b.stage === 'blueprint', `a player house blueprint now stands there (${b && `${b.type} ${b.owner} ${b.stage} at ${b.tx},${b.ty}`})`);
   t.assert(vs.stats().player.sites === sites0 + 1, `village sites ${sites0} -> ${vs.stats().player.sites}`);
 
-  // Esc puts the plan away; the shot shows the new blueprint and the confirmation above the bar
+  // Esc puts the plan away; the shot shows the new blueprint and the line that confirms it
   t.input.key('Escape', 1 / 30);
   t.assert(U.build.kind === null && !U.last.ghost, 'Esc puts the plan away: no ghost');
-  const away = { sx: Math.round(slot.x * 0.6), sy: Math.round(slot.y * 0.35) }; // off the new site
+  const away = { sx: Math.round(game.display.w * 0.65), sy: Math.round(game.display.h * 0.3) }; // off the new site and the panels
   t.input.move(away.sx, away.sy);
   t.step(1 / 30);
   await t.shot('placed');

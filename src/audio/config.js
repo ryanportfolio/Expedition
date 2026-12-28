@@ -16,8 +16,10 @@ export const LIMITS = {
   'miracle-fire': { minInterval: 0.3, maxVoices: 2 },
   'miracle-heal': { minInterval: 0.3, maxVoices: 2 },
   'miracle-lightning': { minInterval: 0.25, maxVoices: 3 },
+  'miracle-fizzle': { minInterval: 0.2, maxVoices: 2 },
   'building-placed': { minInterval: 0.1, maxVoices: 3 },
   'building-complete': { minInterval: 0.2, maxVoices: 2 },
+  'building-destroyed': { minInterval: 0.2, maxVoices: 2 },
   'villager-died': { minInterval: 0.15, maxVoices: 3 },
   'village-converted': { minInterval: 1.0, maxVoices: 1 },
 };
@@ -43,6 +45,4 @@ export const AUDIO = {
   panWidth: 0.5,
   /** Speeds (tiles / s) that map to intensity 1 for release whooshes and landing thuds. */
   fullSpeed: 12,
-  /** Master volume before the limiter. */
-  master: 0.7,
 };

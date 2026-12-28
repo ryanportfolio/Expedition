@@ -42,6 +42,14 @@ flowchart LR
 - A draw-list item that stands for an entity names it in `copyOf` (`src` is taken: a tree's map record).
 - Props: `src/scenery/scenery.js`, art in `src/art/painters/props.js`. Check: `src/dev/scenarios/daylight.js`.
 
+## Interface
+- Layer: `src/ui/layer.js`, second canvas `#ui` over game view, own integer scale (`layerScale`), redrawn only when key from `model()` in `src/systems/ui.js` changes. New shown value → must be in that key.
+- Look: `src/ui/theme.js` (colours, mixed-case font, icons); rects: `src/ui/layout.js`; panels: `src/ui/panels.js`; title, pause, win: `src/ui/screens.js`.
+- Pointer in layer px: `ui.layer.fromView`; scenario aims at layer rect with `ui.toView`.
+- World-anchored UI (bubble, ghost, arrows): game view buffer, `paintWorld` in `src/systems/ui.js`.
+- Advisors: lines `src/guide/advice.js`, choice `src/guide/guide.js`. Settings: `src/settings.js`. Pause: `game.paused`.
+- Check: `scripts/check-ui.mjs`, `scripts/check-guide.mjs`, `src/dev/scenarios/ui.js`.
+
 ## State (doc: "The game object")
 - Game object: `createGame` in `src/game.js`.
 - `game.state`: not built by `createGame`; search `game.state ??=` for where it is created.

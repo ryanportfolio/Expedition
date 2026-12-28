@@ -1,15 +1,14 @@
-// Build bar and placement ghost. The bar sits in the bottom-right corner: a header with the
-// player village's wood stock, then one slot per building the player may plan (key number, picture,
-// wood cost). While a kind is picked, a dithered ghost of that building follows the pointer, snapped
+// What the player may build, and the placement ghost. While a kind is picked on the build card
+// (src/ui/panels.js), a dithered ghost of that building follows the pointer in the world, snapped
 // to the tile under it, with its footprint outlined on the ground: green where the village would
-// accept the blueprint, red (and the reason underneath) where it would not.
+// accept the plan, red (and the reason underneath) where it would not.
 //
 // Pure drawing and lookups: no game object, no DOM. The ui system owns the state and the input.
 import { getSprite } from '../art/registry.js';
 import { idx } from '../art/palette.js';
 import { KINDS } from '../village/config.js';
-import { BUILD } from './layout.js';
-import { col, fill, panel, drawText, measure, icon } from './draw.js';
+import { col } from './draw.js';
+import { text, textWidth } from './theme.js';
 
 /** Bar order; keys 1-3 pick them in this order. */
 export const BUILD_KINDS = Object.freeze(['house', 'field', 'store']);
@@ -118,72 +117,12 @@ export function drawGhost(ctx, hover, heightAt) {
   let label = null, labelRect = null;
   if (!ok && hover.reason) {
     label = reasonText(hover.reason);
-    const tw = measure(label);
+    const tw = textWidth(label);
     const lx = Math.max(2, Math.min(W - tw - 3, Math.round(at.vx - tw / 2)));
-    const ly = Math.max(2, Math.min(H - 8, at.vy + Math.round(fp.fh * 4) + 6));
+    const ly = Math.max(2, Math.min(H - 11, at.vy + Math.round(fp.fh * 4) + 6));
     // small text straight over the world: a 1 px ink outline keeps it readable on sand, grass and water
-    drawText(ctx, label, lx, ly, col(ctx, 'fire', 7), { outline: col(ctx, 'ui-ink', 0) });
-    labelRect = { x: lx, y: ly, w: tw, h: 5 };
+    text(ctx, label, lx, ly, col(ctx, 'fire', 7), { outline: col(ctx, 'ui-ink', 0) });
+    labelRect = { x: lx, y: ly, w: tw, h: 9 };
   }
   return { rect: { x: x0, y: y0, w: sprite.w, h: sprite.h }, drawn, label, labelRect, ramp };
-}
-
-// ---------------------------------------------------------------- bar
-/**
- * Draws the build bar into L.build / L.buildSlots. state: { kind (picked or null), hoverSlot
- * (index or -1), wood (village stock), tip (text for the strip above the bar, or null), tipBad }.
- * Returns { rect, slots: [{ kind, rect, cost, picked }], tip: { x, y, w, h, text, bad } or null }.
- */
-export function drawBuildBar(ctx, L, state) {
-  const r = L.build;
-  if (!r) return null;
-  const ink = col(ctx, 'ui-ink', 0), soft = col(ctx, 'ui-ink', 3);
-  panel(ctx, r);
-  // header: label left, wood stock right
-  const hy = r.y + BUILD.pad + 1;
-  drawText(ctx, 'build', r.x + BUILD.pad + 2, hy, ink);
-  const woodIcon = getSprite('ui-icon', { name: 'wood' });
-  const stock = String(Math.max(0, Math.floor(state.wood || 0)));
-  const sx = r.x + r.w - BUILD.pad - 2 - measure(stock);
-  drawText(ctx, stock, sx, hy, ink);
-  icon(ctx, woodIcon, sx - woodIcon.w - 2, hy - 1);
-  // a rule under the header
-  fill(ctx, r.x + BUILD.pad, r.y + BUILD.pad + BUILD.head - 2, r.w - 2 * BUILD.pad, 1, col(ctx, 'ui-parchment', 3));
-  const slots = [];
-  BUILD_KINDS.forEach((kind, i) => {
-    const s = L.buildSlots[i];
-    if (!s) return;
-    const picked = state.kind === kind, hot = state.hoverSlot === i;
-    if (picked) {
-      // pressed in: dark rim, sunk body, lit bottom-right edge
-      fill(ctx, s.x, s.y, s.w, s.h, ink);
-      fill(ctx, s.x + 1, s.y + 1, s.w - 2, s.h - 2, col(ctx, 'ui-parchment', 2));
-      fill(ctx, s.x + 1, s.y + s.h - 2, s.w - 2, 1, col(ctx, 'ui-parchment', 4));
-      fill(ctx, s.x + s.w - 2, s.y + 1, 1, s.h - 2, col(ctx, 'ui-parchment', 4));
-    } else if (hot) {
-      fill(ctx, s.x, s.y, s.w, s.h, col(ctx, 'ui-parchment', 6));
-      fill(ctx, s.x, s.y + s.h - 1, s.w, 1, col(ctx, 'ui-parchment', 3));
-    } else {
-      fill(ctx, s.x, s.y + s.h - 1, s.w, 1, col(ctx, 'ui-parchment', 4));
-    }
-    const pic = getSprite('ui-build', { kind });
-    icon(ctx, pic, s.x + BUILD.icon.x + (picked ? 1 : 0), s.y + BUILD.icon.y + (picked ? 1 : 0));
-    drawText(ctx, String(i + 1), s.x + BUILD.key.x - 1, s.y + BUILD.key.y - 1, picked ? col(ctx, 'ui-parchment', 6) : soft);
-    const cost = costOf(kind);
-    const ct = String(cost), cw = woodIcon.w + 1 + measure(ct);
-    const cx = s.x + Math.round((s.w - cw) / 2), cy = s.y + BUILD.cost.y;
-    icon(ctx, woodIcon, cx, cy);
-    drawText(ctx, ct, cx + woodIcon.w + 1, cy + 1, picked ? col(ctx, 'ui-parchment', 7) : ink);
-    slots.push({ kind, rect: s, cost, picked });
-  });
-  // the strip above the bar: what to do next, or why the last click did nothing
-  let tip = null;
-  if (state.tip) {
-    const tw = measure(state.tip), th = 9;
-    tip = { x: r.x + r.w - tw - 8, y: r.y - th - 2, w: tw + 8, h: th, text: state.tip, bad: !!state.tipBad };
-    fill(ctx, tip.x, tip.y, tip.w, tip.h, ink);
-    fill(ctx, tip.x + 1, tip.y + 1, tip.w - 2, tip.h - 2, state.tipBad ? col(ctx, 'fire', 1) : col(ctx, 'ui-ink', 2));
-    drawText(ctx, state.tip, tip.x + 4, tip.y + 2, state.tipBad ? col(ctx, 'fire', 7) : col(ctx, 'ui-parchment', 7));
-  }
-  return { rect: r, slots, tip };
 }

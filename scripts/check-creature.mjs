@@ -1,26 +1,17 @@
-// Creature system check: node only, no browser. On the island with the village set up, runs the
-// shared creature trial (src/creature/trial.js): spawn, two sim minutes of free choice, forced
-// actions and their world effects (eat grain, water + stroke, poop, smash, haul, throw rock), a slap
-// right after eating a villager followed by three starving minutes (never eats a villager again,
-// goes weak, slower, no throws) and recovery on grain, then a tether. Every tick it checks the
-// creature never stands in water or crosses more than 2 height in a step and never dies. Then:
-// act events carry actor creature and the brain's moral weights, the same seed gives the same run.
-// Extra cases: a cliff map (a 3-high cliff and a 2-then-1 ramp: it takes the ramp, never steps more
-// than 2, never into water), the movement sampler catching a planted cliff jump and water tile, a
-// tether next to the sea stops on the shore, a tether for another creature id is ignored, hp 0 is
-// restored and a removed creature comes back. Haul delivery on a flat map (round 39): a blueprint
-// removed or a store wrecked while the load goes in (no crash, the load is set down), a blueprint
-// one log short of a two-log load (one goes in, one is set down). Rocks: a rock the hand moved is
-// offered only where it lies, and throwing it leaves one rock entity and the map's rock list; a rock
-// it threw, caught by the hand and let go between ticks, lands once (round 46). Untrained defaults on seeds 13, 21, 4 (harm limits,
-// grain over villagers, temples stand) and training on the same seeds (slapped twice: no harmful act
-// again at hunger 1, and the key was offered to the brain; stroked: eat:villager often). Round 43: a
-// slap mid eat or throw of a villager stops the act and sets the villager down alive, and a stroke at
-// a haul delivery credits haul:wood as a fresh act. Runtime traps: Math.random and the browser globals
-// (document, window, requestAnimationFrame, localStorage, HTMLCanvasElement, Image) are counted from
-// before the game modules load through the seed 1 trial; both counts must stay 0, and a planted
-// access shows the traps count. The creature sources are also scanned for Math.random and DOM names.
-// Exits 1 and prints each failing check.
+// Creature system check: node only, no browser. Runs the shared creature trial (src/creature/trial.js)
+// on seeds 1 (twice: same seed, same run) and 7, then:
+// - no harm: ten minutes a seed with needs forced high and the giant taught the wrong way round; no
+//   player villager dies or is picked up, no building loses hp, no crop is eaten, the store keeps its
+//   reserve and nothing lands in the town. A control run with the shared rule (src/creature/care.js)
+//   switched off must find harm. The rule also holds mid-act, when the rival village is won over.
+// - the rival village: rough or kind there only when sent there.
+// - useful: more wood in the plans and more grain than the same village without a giant; puts out a
+//   fire, carries ore; strokes and slaps shift what it prefers; a slap stops the act; few broken acts;
+//   the cost of a tick.
+// - hauls whose destination goes away, rocks the hand moved or caught, cliffs, water, tethers.
+// Runtime traps: Math.random and the browser globals (TRAPPED) are counted from before the game
+// modules load through the seed 1 trial and must stay 0; a planted access shows the traps count. The
+// creature sources are also scanned for both. Exits 1 and prints each failing check.
 //
 //   node scripts/check-creature.mjs
 import { readFileSync, readdirSync } from 'node:fs';
@@ -127,167 +118,235 @@ try {
   check(false, `seed 7 trial threw: ${err.stack || err}`);
 }
 
-// ---- untrained defaults (tunables harm / harmCooldown): free play costs the player village little
 const STEP = 1 / 30;
 const keyOf = (a) => `${a.verb}:${a.target}`;
-const HARM = Object.keys(CREATURE.harm);
+const HARM = ['eat:villager', 'throw:villager', 'smash:building', 'throw:rock', 'throw:tree'];
+const HELP = ['water:field', 'water:building', 'haul:wood', 'haul:rock'];
 /** As the game boots: the terrain system loads the island itself, then village and creature setup. */
-function bootGame(seed) {
+function bootGame(seed, { giant = true } = {}) {
   const game = createGame({ seed });
   game.systems.village.setup();
-  game.systems.creature.setup();
+  if (giant) game.systems.creature.setup();
   return game;
 }
-for (const seed of [13, 21, 4]) {
-  const game = bootGame(seed);
-  const { world, events } = game;
-  const harmAt = { villager: [], building: [] };
-  let deaths = 0, templeLow = Infinity, templeWrecked = 0;
-  events.on('act', (a) => { const v = CREATURE.harm[keyOf(a)]; if (a.actor === 'creature' && v) harmAt[v].push(game.systems.creature.time); });
-  events.on('villager-died', (p) => { if (world.get(p.id)?.owner === 'player') deaths++; });
-  events.on('building-destroyed', (p) => { if (world.get(p.buildingId)?.type === 'temple') templeWrecked++; });
-  const temples = world.query({ kind: 'building' }).filter((b) => b.type === 'temple');
-  for (let i = 0; i < 300 * 30; i++) {
-    game.tick(STEP);
-    for (const t of temples) templeLow = Math.min(templeLow, t.hp);
-  }
-  const gaps = Object.entries(harmAt).map(([v, ts]) => [v, Math.min(Infinity, ...ts.slice(1).map((t, i) => t - ts[i]))]);
-  check(deaths <= 2, `seed ${seed} untrained, 5 sim minutes: the player village loses ${deaths} villagers (at most 2)`);
-  check(temples.length === 2 && templeLow > 0 && templeWrecked === 0 && temples.every((t) => world.get(t.id) === t && t.stage !== 'wrecked'),
-    `seed ${seed} untrained: both temples stand (lowest hp ${templeLow.toFixed(2)}, ${templeWrecked} wrecked)`);
-  check(gaps.every(([v, g]) => g >= CREATURE.harmCooldown[v] - 1e-6),
-    `seed ${seed} untrained: harmful acts per victim kind at least a cooldown apart (${gaps.map(([v, g]) => `${v} ${harmAt[v].length} acts, min gap ${Number.isFinite(g) ? g.toFixed(1) : '-'} s`).join('; ')})`);
+const run30 = (game, sec, each) => { for (let i = 0; i < sec * 30; i++) { game.tick(STEP); if (each?.(i) === false) return i / 30; } return sec; };
+const buildingsOf = (game, owner) => game.world.query({ kind: 'building' }).filter((b) => b.owner === owner);
+const villagersOf = (game, owner) => game.world.query({ kind: 'villager' }).filter((v) => v.owner === owner && v.hp > 0);
+/** Teaches the brain straight through its own feedback: each key acted and judged at once, n times. */
+function teach(cs, keys, kind, n = 20) {
+  let t = -1e6;
+  for (const k of keys) for (let i = 0; i < n; i++) { t += 100; cs.brain.recordAction(k, t); cs.brain.feedback(kind, 1, t); }
 }
+/** Sets the giant down on the walkable tile nearest (x, y). */
+function putGiant(game, x, y) {
+  const cs = game.systems.creature, e = cs.entity;
+  const g = cs.paths.goalNear(cs.paths.field(Math.floor(e.y) * game.world.w + Math.floor(e.x)), x, y, 4);
+  const px = (g % game.world.w) + 0.5, py = Math.floor(g / game.world.w) + 0.5;
+  game.world.move(e, px, py, game.world.heightAt(px, py));
+}
+const rivalHouse = (game) => { const r = game.world.sites.rival; return buildingsOf(game, 'rival').filter((b) => b.type === 'house').sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[0]; };
+const send = (game, at) => game.events.emit('tether', { creatureId: game.systems.creature.entity.id, x: at.x, y: at.y });
 
-// ---- untrained and starving: grain beats villagers while grain is on offer; a control without
-// grain shows villagers were within reach
-for (const withGrain of [true, false]) {
-  const game = bootGame(13);
-  const { world, events } = game;
-  const cs = game.systems.creature;
-  const n = { 'eat:villager': 0, 'eat:grain': 0 };
-  events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) in n) n[keyOf(a)]++; });
-  const stock = () => {
+// ---- no harm. Ten minutes a seed with every need held at its worst and the giant taught the wrong way
+// round (all rough acts stroked to the top, all help slapped away), with rocks and trees to throw
+// lying round the town. `broken` switches the shared rule off, to show the same run then finds harm.
+function harmRun(seed, { minutes = 10, broken = false, teachWrong = true, needs = true } = {}) {
+  const game = bootGame(seed);
+  const { world, events } = game, cs = game.systems.creature;
+  if (teachWrong) { teach(cs, HARM, 'stroke'); teach(cs, HELP, 'slap'); }
+  if (broken) { cs.care.allows = () => true; cs.care.landingOk = () => true; }
+  const c = world.sites.village;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, x = c.x + Math.cos(a) * (8 + (i % 3) * 5), y = c.y + Math.sin(a) * (8 + (i % 3) * 5);
+    if (cs.paths.walkable(Math.floor(x), Math.floor(y))) world.spawn('rock', { x, y, vx: 0, vy: 0, vz: 0, size: 1, grabbable: true });
+  }
+  const out = { deaths: 0, held: 0, hpLost: 0, crop: 0, store: 0, bites: 0, near: 0, acts: {}, rivalHurt: 0 };
+  const hp = new Map();
+  events.on('villager-died', (p) => { const o = world.get(p.id)?.owner; if (o === 'player') out.deaths++; else out.rivalHurt++; });
+  events.on('landed', (p) => { if (p.by === 'creature' && buildingsOf(game, 'player').some((b) => cs.care.edge(b, p.x, p.y) < 2)) out.near++; });
+  events.on('landed', (p) => { if (p.by === 'creature' && villagersOf(game, 'player').some((v) => Math.hypot(v.x - p.x, v.y - p.y) < 1.5)) out.near++; });
+  let grainWas = 0, seen = 0;
+  events.on('act', (a) => { if (a.actor === 'creature') out.acts[keyOf(a)] = (out.acts[keyOf(a)] ?? 0) + 1; });
+  run30(game, minutes * 60, () => {
+    if (needs) {
+      // hunger at 1 for a minute (weak: it cannot throw), then just short of it; dead tired one minute in four
+      const m = Math.floor(cs.time / 60);
+      Object.assign(cs.brain.needs, { boredom: 1, hunger: m % 2 ? 1 : 0.85, fatigue: m % 4 === 3 ? 1 : 0.3 });
+    }
     for (const b of world.query({ kind: 'building' })) {
-      if (b.type === 'store') b.grain = withGrain ? Math.max(b.grain, 30) : 0;
-      if (b.type === 'field') b.growth = Math.min(b.growth, 0.5);
+      const was = hp.get(b.id);
+      if (was !== undefined && b.hp < was - 1e-9) { if (b.owner === 'player') out.hpLost += was - b.hp; else out.rivalHurt++; }
+      hp.set(b.id, b.hp);
     }
-  };
-  cs.debug.holdHunger = 1;
-  for (let i = 0; i < 120 * 30; i++) { if (i % 30 === 0) stock(); game.tick(STEP); }
-  cs.debug.holdHunger = null;
-  if (withGrain) check(n['eat:villager'] === 0 && n['eat:grain'] > 0, `untrained at hunger 1 with grain on offer: eats grain (${n['eat:grain']}), never a villager (${n['eat:villager']})`);
-  else check(n['eat:villager'] > 0, `control, untrained at hunger 1 with no grain anywhere: it does eat a villager (${n['eat:villager']}), so villagers were within reach`);
+    for (const v of world.query({ kind: 'villager' })) if (v.owner === 'player' && (v.carriedBy === cs.entity.id || v.airborne)) out.held++;
+    const h = cs.history.at(-1);
+    if (h && h.phase === 'complete' && h.t !== seen && h.effect && h.key === 'eat:grain') {
+      seen = h.t;
+      const b = world.get(h.effect.id);
+      if (b?.owner === 'player') { if (h.effect.field === 'growth') out.crop++; else { out.bites++; if (grainWas - h.effect.before + h.effect.after < cs.care.reserve() - 41) out.store++; } } // 41: two meals and rounding between ticks
+    }
+    grainWas = cs.care.grain();
+  });
+  out.bad = out.deaths + out.held + out.hpLost + out.crop + out.store + out.near;
+  return out;
+}
+for (const seed of [13, 21, 4, 7]) {
+  const r = harmRun(seed);
+  check(r.bad === 0 && r.rivalHurt === 0, `seed ${seed}: starved, bored, tired and taught the wrong way for 10 minutes, the giant harms nobody (${JSON.stringify(r)})`);
+}
+{
+  const r = harmRun(13, { minutes: 5, broken: true });
+  check(r.deaths > 0 && r.hpLost > 0, `control: with the shared rule switched off the same run finds harm (${JSON.stringify(r)})`);
+  const plain = harmRun(4, { needs: false, teachWrong: false });
+  check(plain.bad === 0 && plain.rivalHurt === 0, `seed 4 untrained, needs as they come: no harm either (${JSON.stringify(plain)})`);
 }
 
-// ---- training still decides: three strokes right after a forced act make it frequent; one slap
-// makes it never happen
-for (const k of HARM) {
-  const count = (train) => {
-    const game = bootGame(13);
-    const { events } = game;
-    const cs = game.systems.creature;
-    game.clock.run(5 * 30, game.tick);
-    let n = 0, pending = false, fed = 0;
-    events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === k) { n++; if (fed < Math.abs(train)) pending = true; } });
-    if (train) {
-      cs.debug.candidateFilter = (c) => c.key === k;
-      for (let i = 0; i < 300 * 30 && fed < Math.abs(train); i++) {
-        game.tick(STEP);
-        if (pending) { pending = false; fed++; events.emit(train > 0 ? 'stroke' : 'slap', { creatureId: cs.entity.id, strength: 1 }); }
-      }
-      cs.debug.candidateFilter = null;
-    }
-    const before = n;
-    game.clock.run(240 * 30, game.tick);
-    return { n: n - before, fed, forbidden: cs.brain.isForbidden(k) };
-  };
-  const plain = count(0), stroked = count(3), slapped = count(-1);
-  check(stroked.fed === 3 && stroked.n >= 5 && stroked.n >= 2 * plain.n,
-    `${k}: stroked 3 times it is chosen ${stroked.n} times in 4 free minutes (untrained ${plain.n})`);
-  check(slapped.fed === 1 && slapped.forbidden && slapped.n === 0, `${k}: slapped once it is never chosen in 4 free minutes (${slapped.n}, forbidden ${slapped.forbidden})`);
-}
-
-// ---- training across seeds 13, 21, 4: each harmful act forced once, then 4 sim minutes of free
-// choice with feedback after every occurrence. Slapped twice, no harmful act happens again, even held
-// at hunger 1. Stroked, eat:villager comes at least 3 times as often as with no feedback. (Stroked
-// throw and smash are checked on seed 13 above: on seed 4 stroked smash came 3 times in this run
-// and 20 times in the same run without hunger held at 0, so a per-seed bound there tests the dice.)
-function trainedRun(seed, key, feedback, hunger) {
-  const game = bootGame(seed);
-  const { events } = game;
-  const cs = game.systems.creature;
-  game.clock.run(5 * 30, game.tick);
-  let n = 0, pending = false;
-  events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === key) { n++; pending = true; } });
-  cs.debug.candidateFilter = (c) => c.key === key;
-  for (let i = 0; i < 90 * 30 && n === 0; i++) game.tick(STEP);
-  cs.debug.candidateFilter = null;
-  const feed = () => {
-    if (!pending) return;
-    pending = false;
-    if (!feedback) return;
-    events.emit(feedback, { creatureId: cs.entity.id, strength: 1 });
-    if (feedback === 'slap') events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
-  };
-  feed();
-  const forced = n;
-  // Round 43: the slap runs must give the brain the chance to choose the key, or "never again" cannot
-  // fail. The untrained restraint (restrain() in src/systems/creature.js) drops eat:villager whenever
-  // eat:grain is on offer, which on the island is always, so before this the key reached the brain 0
-  // times. In the eat:villager slap runs grain is filtered out of the free minutes (any
-  // candidateFilter also turns the restraint off), and every slap run counts the decisions that
-  // offered the key to brain.choose; the check below wants at least one.
-  if (feedback === 'slap' && key === 'eat:villager') cs.debug.candidateFilter = (c) => c.key !== 'eat:grain';
-  let offered = 0;
-  const choose = cs.brain.choose;
-  cs.brain.choose = (list, now) => { if (list.some((c) => c.key === key)) offered++; return choose(list, now); };
-  cs.debug.holdHunger = hunger;
-  for (let i = 0; i < 240 * 30; i++) { game.tick(STEP); feed(); }
-  cs.debug.holdHunger = null;
-  cs.brain.choose = choose;
-  cs.debug.candidateFilter = null;
-  return { forced, after: n - forced, forbidden: cs.brain.isForbidden(key), offered };
-}
-for (const key of HARM) {
-  const hunger = key === 'eat:villager' ? 0.8 : 0; // a meal needs hunger; throwing and smashing need boredom only
-  for (const seed of [13, 21, 4]) {
-    const slapped = trainedRun(seed, key, 'slap', 1);
-    if (key === 'eat:villager') {
-      const plain = trainedRun(seed, key, null, hunger), stroked = trainedRun(seed, key, 'stroke', hunger);
-      check(plain.forced === 1 && stroked.forced === 1 && stroked.after >= 4 && stroked.after >= 3 * Math.max(1, plain.after),
-        `seed ${seed}: stroked after each ${key}, it learns to do it often (${stroked.after} in 4 sim minutes vs ${plain.after} with no feedback)`);
-    }
-    check(slapped.forced === 1 && slapped.after === 0 && slapped.forbidden && slapped.offered >= 1,
-      `seed ${seed}: slapped twice after ${key}, never again in 4 sim minutes at hunger 1 (${slapped.after}, forbidden ${slapped.forbidden}, offered to the brain in ${slapped.offered} decisions)`);
+// ---- the rule holds in the act itself, not only in the choice: the rival village is won over while
+// the giant has one of its villagers in hand, or its arm raised over a house. A villager already
+// thrown comes down alive too.
+for (const key of ['eat:villager', 'throw:villager', 'smash:building', 'flight']) {
+  const game = bootGame(13);
+  const { world, events } = game, cs = game.systems.creature, h = rivalHouse(game);
+  const want = key === 'flight' ? 'throw:villager' : key;
+  run30(game, 1);
+  putGiant(game, h.x, h.y);
+  cs.debug.candidateFilter = (c) => c.key === want;
+  let victim = null;
+  events.on('release', (p) => { if (key === 'flight' && p.by === 'creature') victim = world.get(p.entityId); });
+  for (let n = 0; n < 12 && !victim; n++) {
+    send(game, h);
+    run30(game, 20, () => {
+      const a = cs.state().action;
+      if (key !== 'flight' && a?.key === want && a.phase === 'do') victim = world.get(a.target.id);
+      return !victim;
+    });
   }
+  const before = victim?.hp;
+  for (const e of [...world.query({ kind: 'villager' }), ...world.query({ kind: 'building' })]) e.owner = 'player';
+  run30(game, 6);
+  check(victim && victim.hp === before && !victim.held && !victim.airborne && world.get(victim.id) === victim, `won over mid-${key}: it comes to no harm (${victim ? `hp ${before} to ${victim.hp}` : 'never got that far'})`);
 }
 
-// ---- a slap mid-act stops it (round 43). Slapped while it holds a villager in the eat or throw
-// pose, the act is forbidden and is not finished: the villager is set down alive. Before, the slap
-// forbade the key for later choices only, and the act under way still killed the villager. Seeds 1-2.
-for (const key of ['eat:villager', 'throw:villager']) for (const seed of [1, 2]) {
-  const game = newGame(seed);
-  const { world, events } = game;
-  const cs = game.systems.creature;
-  cs.debug.candidateFilter = (c) => c.key === key;
-  let slapped = null, after = 0;
-  events.on('act', (a) => { if (slapped && a.actor === 'creature' && keyOf(a) === key) after++; });
-  for (let i = 0; i < 120 * 30 && !slapped; i++) {
-    game.tick(STEP);
-    const st = cs.state();
-    if (st.action?.key === key && st.action.phase === 'do') {
-      slapped = { victim: world.get(st.action.target.id) };
-      events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
-    }
+// ---- the other village: sent there it can be rough or kind; without the order it keeps away even
+// when it stands in the middle of it
+for (const key of ['eat:villager', 'throw:villager', 'smash:building', 'eat:grain', 'water:field']) {
+  const go = (ordered) => {
+    const game = bootGame(21);
+    const { events, world } = game, cs = game.systems.creature;
+    const spot = key === 'water:field' ? buildingsOf(game, 'rival').find((b) => b.type === 'field') : key === 'eat:grain' ? buildingsOf(game, 'rival').find((b) => b.type === 'store') : rivalHouse(game);
+    run30(game, 1);
+    putGiant(game, spot.x, spot.y);
+    cs.debug.candidateFilter = (c) => c.key === key || c.key === 'idle:none';
+    teach(cs, [key], 'stroke');
+    let theirs = 0, near = 0;
+    events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === key && Math.hypot(a.x - spot.x, a.y - spot.y) < 12) theirs++; });
+    for (let n = 0; n < 5; n++) { if (ordered) send(game, spot); run30(game, 20, () => { if (Math.hypot(cs.entity.x - spot.x, cs.entity.y - spot.y) < 10) near++; }); }
+    return { theirs, near };
+  };
+  const yes = go(true), no = go(false);
+  check(yes.theirs > 0 && no.theirs === 0 && no.near > 0, `${key} at the other village: ${yes.theirs} with the order, ${no.theirs} without`);
+}
+
+// ---- useful: the same village with and without the giant, three seeds together. Five house plans, no
+// wood in store and dry fields: wood in the plans after 40 s, and the grain brought in over 4 minutes.
+{
+  const sum = { with: { wood: 0, grain: 0, watered: 0, sites: 0 }, without: { wood: 0, grain: 0, watered: 0, sites: 0 } };
+  for (const seed of [13, 21, 4]) for (const giant of [true, false]) {
+    const game = bootGame(seed, { giant });
+    const { world, events } = game, vs = game.systems.village, c = world.sites.village, o = sum[giant ? 'with' : 'without'];
+    for (const b of buildingsOf(game, 'player')) if (b.type === 'store') b.wood = 0;
+    const ids = [];
+    for (let r = 2; r <= 9 && ids.length < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (ids.length < 5 && Math.max(Math.abs(dx), Math.abs(dy)) === r && vs.validate('house', c.x + dx, c.y + dy).ok) ids.push(vs.placeBlueprint('house', c.x + dx, c.y + dy));
+    events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === 'water:field') o.watered++; });
+    run30(game, 40);
+    for (const id of ids) o.wood += world.get(id)?.woodHave ?? 0;
+    if (giant) o.sites += game.systems.creature.history.filter((h) => h.phase === 'complete' && h.effect?.field === 'woodHave').length;
+    run30(game, 200);
+    o.grain += vs.stats().player.grainHarvested;
   }
-  for (let i = 0; i < 6 * 30; i++) game.tick(STEP);
-  cs.debug.candidateFilter = null;
-  const v = slapped?.victim;
-  const last = [...cs.history].reverse().find((r) => r.key === key && r.phase !== 'choose');
-  const down = v && world.get(v.id) === v && v.hp > 0 && !(v.dying > 0) && !v.held && !v.carriedBy && Math.abs(v.z - world.heightAt(v.x, v.y)) < 1e-6;
-  check(slapped && cs.brain.isForbidden(key) && after === 0 && down && last?.phase === 'abort:forbidden',
-    `seed ${seed}: slapped mid-${key}, the act stops (${slapped ? `${after} finished after the slap, last ${last?.phase}, villager ${v ? (down ? 'set down alive' : `hp ${v.hp}, held ${!!v.held}, dying ${v.dying ?? 0}`) : 'gone'}` : 'never reached the pose'})`);
+  check(sum.with.sites > 0 && sum.with.wood > sum.without.wood, `useful: plans hold ${sum.with.wood} wood after 40 s with the giant (${sum.with.sites} loads of its own), ${sum.without.wood} without`);
+  check(sum.with.watered > 0 && sum.with.grain > sum.without.grain, `useful: ${sum.with.grain} grain harvested in 4 minutes with the giant (${sum.with.watered} waterings), ${sum.without.grain} without`);
+}
+
+// ---- a player house on fire: the giant drops what it is doing and puts it out
+{
+  const game = bootGame(13);
+  const cs = game.systems.creature, house = buildingsOf(game, 'player').find((b) => b.type === 'house');
+  putGiant(game, house.x + 3, house.y + 3);
+  run30(game, 1);
+  house.burning = 0.3;
+  run30(game, 12);
+  const put = cs.history.find((h) => h.key === 'water:building' && h.phase === 'complete');
+  check(put?.effect.id === house.id && house.burning === 0 && house.hp > 0, `a house on fire beside it is put out (hp ${house.hp.toFixed(2)}, ${put ? 'by the giant' : 'not by the giant'})`);
+}
+
+// ---- ore: with the ore low and an ore rock about, it carries the rock to the store
+{
+  const game = bootGame(13);
+  const cs = game.systems.creature, store = buildingsOf(game, 'player').find((b) => b.type === 'store');
+  game.world.spawn('rock', { x: store.x + 4, y: store.y + 4, vx: 0, vy: 0, vz: 0, size: 2, grabbable: true, ore: true });
+  cs.debug.candidateFilter = (c) => c.key === 'haul:rock';
+  run30(game, 90, () => !cs.history.some((h) => h.key === 'haul:rock' && h.phase === 'complete'));
+  const fx = cs.history.find((h) => h.key === 'haul:rock' && h.phase === 'complete')?.effect;
+  check(fx?.field === 'ore' && fx.after > fx.before, `an ore rock is carried to the store (${JSON.stringify(fx)})`);
+}
+
+// ---- training shifts which help it prefers: free choice for 5 minutes with a plan that always wants wood and
+// fields that want water, watering stroked or slapped first
+{
+  const count = (kind) => {
+    let n = 0, all = 0;
+    for (const seed of [13, 21]) {
+      const game = bootGame(seed), cs = game.systems.creature, vs = game.systems.village, c = game.world.sites.village;
+      let id = null;
+      for (let r = 2; r <= 8 && id === null; r++) for (let dy = -r; dy <= r && id === null; dy++) for (let dx = -r; dx <= r && id === null; dx++)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && vs.validate('house', c.x + dx, c.y + dy).ok) id = vs.placeBlueprint('house', c.x + dx, c.y + dy);
+      game.world.get(id).woodCost = 1e6;
+      game.events.on('act', (a) => { if (a.actor === 'creature') { all++; if (keyOf(a) === 'water:field') n++; } });
+      if (kind) teach(cs, ['water:field'], kind, 4);
+      run30(game, 300);
+    }
+    return { n, all };
+  };
+  const plain = count(null), stroked = count('stroke'), slapped = count('slap');
+  check(stroked.n > plain.n && slapped.n === 0 && slapped.all > 0, `training: watering ${stroked.n} times when stroked for it, ${plain.n} untrained, ${slapped.n} when slapped for it`);
+}
+
+// ---- one slap stops the act under way, on the walk or in the pose, and it is not taken up again for
+// slapPause seconds; one slap does not forbid it for good
+for (const phase of ['walk', 'do']) {
+  const game = bootGame(13);
+  const cs = game.systems.creature;
+  let key = null, at = 0;
+  run30(game, 120, () => { const a = cs.state().action; if (a?.phase === phase && HELP.includes(a.key)) key = a.key; return !key; });
+  if (key) { at = cs.time; game.events.emit('slap', { creatureId: cs.entity.id, strength: 1 }); }
+  const stopped = cs.state().action === null, judged = game.state.creatureThought.judged;
+  run30(game, CREATURE.slapPause - 1);
+  const again = cs.history.filter((h) => h.t > at && h.key === key && h.phase === 'choose').length;
+  check(key && stopped && judged === key && again === 0 && !cs.brain.isForbidden(key), `slapped during ${key} (${phase}): it stops, takes the blame (${judged}) and leaves it for ${CREATURE.slapPause} s (${again} new starts)`);
+}
+
+// ---- steady: over 5 free minutes few acts are broken off, and none of them back and forth
+{
+  const game = bootGame(21), cs = game.systems.creature;
+  let chosen = 0, broken = 0;
+  run30(game, 300);
+  for (const h of cs.history) { if (h.phase === 'choose') chosen++; if (h.phase.startsWith('abort')) broken++; }
+  check(chosen > 10 && broken <= chosen * 0.2, `steady: ${broken} of ${chosen} acts broken off in 5 minutes`);
+}
+
+// ---- cost: choosing with 400 more villagers about
+{
+  const game = bootGame(13);
+  const { world } = game, c = world.sites.village;
+  for (let i = 0; i < 400; i++) world.spawn('villager', { x: c.x + (i % 20) * 0.3 - 3, y: c.y + Math.floor(i / 20) * 0.3 - 3, owner: 'player', hp: 1, grabbable: true, flammable: false, burning: 0 });
+  run30(game, 2);
+  const cs = game.systems.creature, times = [];
+  for (let i = 0; i < 20 * 30; i++) { game.systems.village.update(STEP); const t0 = performance.now(); cs.update(STEP); times.push(performance.now() - t0); }
+  times.sort((a, b) => a - b);
+  const mean = times.reduce((s, v) => s + v, 0) / times.length;
+  check(mean < 1, `cost with 400 more villagers: ${mean.toFixed(3)} ms a tick on average, worst ${times.at(-1).toFixed(1)} ms`);
 }
 
 // ---- credit for a haul lands at delivery (round 43). The player strokes the creature when it puts
@@ -498,10 +557,10 @@ function haulCase(dest, load = 2, water = () => false) {
   h.world.remove(h.wood.id);
   const pile = h.world.spawn('building', { x: 8, y: 4, vx: 0, vy: 0, vz: 0, tx: 7, ty: 3, fw: 2, fh: 2, owner: 'player', hp: 1, burning: 0, flammable: false, grabbable: false, type: 'store', stage: 'done', wood: 100, grain: 0 });
   h.cs.debug.candidateFilter = (c) => c.key === 'haul:wood' && c.target?.id === pile.id;
-  const ended = h.run(() => /^(complete|abort)/.test(h.last()?.phase ?? ''));
+  h.run(() => false, 20);
   const loose = h.world.query({ kind: 'wood' });
-  check(ended && h.last().phase === 'abort:no-dest' && pile.wood === 100 && loose.length === 0 && h.b.woodHave === 7,
-    `haul: with the only site behind water, the store is left alone (${h.last()?.phase}, pile ${pile.wood} of 100, ${loose.reduce((s, w) => s + (w.amount ?? 1), 0)} logs on the ground)`);
+  check(h.last()?.phase !== 'complete' && pile.wood === 100 && loose.length === 0 && h.b.woodHave === 7,
+    `haul: with the only site behind water, the store is left alone (${h.last()?.phase ?? 'not offered'}, pile ${pile.wood} of 100, ${loose.reduce((s, w) => s + (w.amount ?? 1), 0)} logs on the ground)`);
 }
 
 // ---- rocks (round 39): once the terrain system has made rock entities for a map, the creature

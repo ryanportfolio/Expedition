@@ -25,13 +25,15 @@ export default async function daylight(t, game) {
   t.assert(trees > 20 && renderer.light.casting >= trees, `every tree in view throws a shadow (${trees} trees, ${renderer.light.casting} shadows)`);
   const base = renderer.lut, grass = idx('grass', 4), glass = idx('glass', 1), lum = (c) => (c & 255) + ((c >>> 8) & 255) + ((c >>> 16) & 255);
   // The hour alone, with no tick between: the ground changes, the interface and the sim do not.
-  const look = (p) => { motion.setDayTime(p * DAY); renderer.render(); return Uint32Array.from(renderer.view.data); };
+  const layer = game.systems.ui.layer;
+  const look = (p) => { motion.setDayTime(p * DAY); renderer.render(); return { world: Uint32Array.from(renderer.view.data), panels: Uint32Array.from(layer.data) }; };
   const sim = () => JSON.stringify([[...world.entities.values()].map((e) => [e.id, e.x, e.y, e.hp, e.job, e.pose, e.wood, e.growth]), game.state.power, game.state.alignment]);
   const before = sim(), day = look(0), dark = look(0.3), W = renderer.view.w;
   let panel = 0, ground = 0;
-  for (let y = 8; y < 24; y++) for (let x = 8; x < 96; x++) if (day[y * W + x] !== dark[y * W + x]) panel++;
-  for (let y = 150; y < 200; y++) for (let x = 250; x < 400; x++) if (day[y * W + x] !== dark[y * W + x]) ground++;
-  t.assert(panel === 0, `the panel at the top left looks the same day and night (${panel} pixels differ)`);
+  for (let i = 0; i < day.panels.length; i++) if (day.panels[i] !== dark.panels[i]) panel++;
+  const drawn = day.panels.filter((v) => v !== 0).length;
+  for (let y = 150; y < 200; y++) for (let x = 250; x < 400; x++) if (day.world[y * W + x] !== dark.world[y * W + x]) ground++;
+  t.assert(drawn > 10000 && panel === 0, `the interface looks the same day and night (${panel} of its ${drawn} pixels differ)`);
   t.assert(ground > 6000, `while the town does not (${ground} of 7500 pixels differ)`);
   t.assert(sim() === before, 'changing the hour changes nothing in the sim');
   for (const [name, p] of HOURS) {

@@ -28,6 +28,7 @@ export const VILLAGE = {
   rainBoostTime: 30, // seconds a rain event keeps the boost
   fieldYield: 100, // grain per harvest
   worshipPower: 0.08, // power per praying worshipper per second
+  startPower: 20, // worship a new game starts with: enough for a first rain, heal or fire
   powerCap: 100,
   worshipShare: 0.25, // share of player adults sent to the temple by auto-assignment
   rivalWorshipShare: 0.15, // rival villagers pray too; no god collects it

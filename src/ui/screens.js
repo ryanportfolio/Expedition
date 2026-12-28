@@ -1,85 +1,110 @@
-// Full-view screens: the title over the live island, and the win banner.
+// Full screens on the interface layer: the title over the live island, the pause menu (how to play and
+// settings), and the card shown once when the other village is won.
 import { getSprite } from '../art/registry.js';
-import { col, fill, panel, drawText, measure, vignette, icon } from './draw.js';
 import { FONTS } from 'pixelfx';
+import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, wrap, LINE, paper, ribbon, button, tile, bar, knob, toggle, icon, picture } from './theme.js';
+import { MENU, menuLayout } from './layout.js';
 
 export const TITLE = 'Expedition';
-export const TITLE_LINE = 'one island, one giant, and you above them';
-export const TITLE_PROMPT = 'click to begin';
+export const TITLE_LINES = ['Win over the village across the island.', 'Be kind or be cruel. Both work.'];
 export const WIN_HEAD = 'The village is yours';
-export const WIN_HOW = {
-  impress: 'they kneel in awe of your kindness',
-  scare: 'they kneel in terror of your wrath',
-};
-export const WIN_PROMPT = 'press enter to keep playing';
+export const WIN_HOW = { impress: 'They kneel in awe of your kindness.', scare: 'They kneel in fear of your anger.' };
+const DIM = 0x8c000000;
 
-/**
- * Title lettering: the big pixel font at `scale`, each font pixel a scale x scale block of carved
- * stone (lit top edge, shaded bottom edge), a one-pixel ink outline and a drop shadow.
- */
-function carvedText(ctx, str, x, y, scale) {
-  const F = FONTS.big, s = String(str).toUpperCase();
-  const cells = [];
+/** Carved title letters: each font pixel a scale x scale block, lit on top, shaded below, outlined. */
+function carved(c, str, x, y, scale) {
+  const F = FONTS.big, cells = [];
   let cx = 0;
-  for (const ch of s) {
+  for (const ch of str.toUpperCase()) {
     const g = F.glyphs[ch];
     if (!g) { cx += F.space + F.gap; continue; }
-    for (let r = 0; r < F.h; r++) for (let k = 0; k < g.w; k++) if (g.rows[r][k]) cells.push([cx + k, r]);
+    g.rows.forEach((r, j) => r.forEach((v, i) => { if (v) cells.push([cx + i, j]); }));
     cx += g.w + F.gap;
   }
   const on = new Set(cells.map(([a, b]) => `${a},${b}`));
-  const ink = col(ctx, 'ui-ink', 0), shadow = col(ctx, 'shadow', 0);
-  const pass = (fn) => { for (const [a, b] of cells) fn(x + a * scale, y + b * scale, a, b); };
-  pass((px, py) => fill(ctx, px + 2, py + 3, scale, scale, shadow)); // drop shadow
-  pass((px, py) => fill(ctx, px - 1, py - 1, scale + 2, scale + 2, ink)); // outline
-  pass((px, py, a, b) => {
-    const top = !on.has(`${a},${b - 1}`), bottom = !on.has(`${a},${b + 1}`);
-    fill(ctx, px, py, scale, scale, col(ctx, 'ui-parchment', 6));
-    if (top) fill(ctx, px, py, scale, 1, col(ctx, 'ui-parchment', 7));
-    if (bottom) fill(ctx, px, py + scale - 1, scale, 1, col(ctx, 'ui-parchment', 3));
-    if (!on.has(`${a - 1},${b}`)) fill(ctx, px, py + (top ? 1 : 0), 1, scale - (top ? 1 : 0) - (bottom ? 1 : 0), col(ctx, 'ui-parchment', 7));
+  for (const [a, b] of cells) rect(c, x + a * scale - 1, y + b * scale - 1, scale + 2, scale + 4, INK[0]);
+  for (const [a, b] of cells) {
+    const X = x + a * scale, Y = y + b * scale;
+    rect(c, X, Y, scale, scale, PAPER[6]);
+    if (!on.has(`${a},${b - 1}`)) rect(c, X, Y, scale, 1, PAPER[7]);
+    if (!on.has(`${a},${b + 1}`)) rect(c, X, Y + scale - 1, scale, 1, PAPER[3]);
+  }
+}
+const carvedWidth = (str, scale) => { const F = FONTS.big; let w = 0; for (const ch of str.toUpperCase()) w += (F.glyphs[ch]?.w ?? F.space) + F.gap; return (w - F.gap) * scale; };
+
+export function titleRects(W, H) {
+  const scale = W >= 400 ? 5 : 4, tw = carvedWidth(TITLE, scale);
+  const y = Math.round(H * 0.3);
+  return { scale, title: { x: Math.round((W - tw) / 2), y, w: tw, h: 7 * scale }, play: { x: (W >> 1) - 50, y: y + 7 * scale + 58, w: 100, h: 24 } };
+}
+export function drawTitle(c, hot) {
+  rect(c, 0, 0, c.w, c.h, 0x66000000);
+  const T = titleRects(c.w, c.h), { title: t } = T;
+  carved(c, TITLE, t.x, t.y, T.scale);
+  TITLE_LINES.forEach((l, i) => text(c, l, c.w >> 1, t.y + t.h + 16 + i * 13, i ? GOLD[3] : PAPER[7], { align: 'c', outline: INK[0] }));
+  button(c, T.play, 'Play', hot === 'play');
+  return T;
+}
+
+const HOW = [
+  ['hand-grab', 'Hold the left button', 'Lift people, trees and rocks. Flick to throw.'],
+  ['hand-stroke', 'Rub your giant', 'It does more of what it just did.'],
+  ['hand-slap', 'Right-click your giant', 'It learns not to do that.'],
+  ['orb', 'Drop an orb from the temple', 'A miracle happens where it lands.'],
+];
+/** items: menuLayout().items; at: the item the keyboard is on, or -1. */
+export function drawMenu(c, settings, hot, at) {
+  const M = menuLayout(c.w, c.h), { r } = M;
+  rect(c, 0, 0, c.w, c.h, DIM);
+  paper(c, r, { r: 6 });
+  ribbon(c, 'Paused', c.w >> 1, r.y - 12, { k: 2, align: 'c' });
+  if (!M.short) {
+    HOW.forEach(([art, head, line], i) => {
+      const s = { x: r.x + MENU.side, y: M.rows + i * MENU.row, w: 34, h: 24 };
+      tile(c, s);
+      if (art === 'orb') picture(c, getSprite('orb', { miracle: 'rain' }), s.x + 8, s.y + 3, undefined, { k: 2 });
+      else half(c, getSprite(art), s);
+      text(c, head, s.x + 42, s.y + 3, INK[1]);
+      text(c, line, s.x + 42, s.y + 14, INK[3]);
+    });
+    text(c, 'Move: WASD, arrows or middle button.  Zoom: wheel.', r.x + MENU.side, M.rows + 4 * MENU.row + 1, INK[3]);
+    rect(c, r.x + MENU.side, M.set + 2, r.w - 2 * MENU.side, 1, PAPER[4]);
+  }
+  text(c, 'Settings', r.x + MENU.side, M.set + 5, CLAY[1]);
+  M.items.forEach((it, i) => {
+    if (it.kind === 'button') { button(c, it, it.label, hot === it.id || at === i); return; }
+    if (at === i || hot === it.id) rect(c, it.x - 3, it.y - 2, it.w + 6, it.h, PAPER[5]);
+    text(c, it.label, it.x, it.y, INK[1]);
+    if (it.kind === 'toggle') toggle(c, it.x + it.w - 20, it.y - 1, settings[it.id]);
+    else {
+      const v = it.id === 'uiSize' ? (settings.uiSize + 1) / 2 : settings[it.id];
+      bar(c, { x: it.track.x, y: it.y + 1, w: it.track.w, h: 5 }, [[Math.round(it.track.w * v), GOLD]]);
+      knob(c, it.track.x + Math.round(it.track.w * v), it.y - 2);
+    }
   });
-  return cx * scale;
+  return M;
+}
+/** A hand sprite at half size inside tile s. */
+function half(c, sp, s) {
+  for (let j = 0; j < sp.h >> 1; j++) for (let i = 0; i < sp.w >> 1; i++) {
+    const v = sp.data[j * 2 * sp.w + i * 2], x = s.x + 1 + i, y = s.y + 1 + j;
+    if (v && x < s.x + s.w - 1 && y < s.y + s.h - 1) rect(c, x, y, 1, 1, c.lut[v]);
+  }
 }
 
-/** Title screen over the live view. Returns the rects it drew (for checks). */
-export function drawTitle(ctx) {
-  const { w: W, h: H } = ctx;
-  vignette(ctx, 150);
-  const scale = W >= 360 ? 4 : W >= 240 ? 3 : 2;
-  const tw = (measure(TITLE, 'big') + 0) * scale;
-  const tx = Math.round((W - tw) / 2), ty = Math.round(H * 0.38 - (7 * scale) / 2);
-  carvedText(ctx, TITLE, tx, ty, scale);
-  const ink = col(ctx, 'ui-ink', 0), pale = col(ctx, 'ui-parchment', 6), dim = col(ctx, 'ui-parchment', 4);
-  // a rule with a small glow mark under the title
-  const ry = ty + 7 * scale + 6;
-  const rw = Math.min(tw, W - 16);
-  fill(ctx, Math.round((W - rw) / 2), ry, rw, 1, dim);
-  const mark = getSprite('ui-mark', { kind: 'glow' });
-  ctx.blit(mark, Math.round(W / 2), ry, false, ctx.lut);
-  const lw = measure(TITLE_LINE);
-  drawText(ctx, TITLE_LINE, Math.round((W - lw) / 2), ry + 7, pale, { outline: ink }); // small text over the world
-  const pw = measure(TITLE_PROMPT, 'mini', 2);
-  const py = Math.round(H * 0.7);
-  drawText(ctx, TITLE_PROMPT, Math.round((W - pw) / 2), py, col(ctx, 'ui-parchment', 7), { scale: 2, shadow: ink });
-  return { title: { x: tx, y: ty, w: tw, h: 7 * scale }, prompt: { x: Math.round((W - pw) / 2), y: py, w: pw, h: 10 } };
+export function winRects(W, H) {
+  const r = { x: (W >> 1) - 110, y: Math.round(H * 0.22), w: 220, h: 74 };
+  return { r, close: { x: (W >> 1) - 50, y: r.y + 42, w: 100, h: 20 } };
 }
-
-/** Win banner in rect r; how is 'impress' or 'scare'. */
-export function drawBanner(ctx, r, how) {
-  panel(ctx, r, { body: 5 });
-  const ink = col(ctx, 'ui-ink', 0), soft = col(ctx, 'ui-ink', 3);
-  // inner rule frame, two pixels in
-  const rule = col(ctx, 'ui-parchment', 3);
-  fill(ctx, r.x + 3, r.y + 3, r.w - 6, 1, rule);
-  fill(ctx, r.x + 3, r.y + r.h - 4, r.w - 6, 1, rule);
-  const hw = measure(WIN_HEAD, 'big');
-  const hx = Math.round(r.x + (r.w - hw) / 2);
-  drawText(ctx, WIN_HEAD, hx, r.y + 7, ink, { font: 'big', shadow: col(ctx, 'ui-parchment', 7) });
-  const glow = getSprite('ui-icon', { name: how === 'scare' ? 'evil' : 'good' });
-  icon(ctx, glow, hx - 12, r.y + 7);
-  icon(ctx, glow, hx + hw + 5, r.y + 7);
-  const line = WIN_HOW[how === 'scare' ? 'scare' : 'impress'];
-  drawText(ctx, line, Math.round(r.x + (r.w - measure(line)) / 2), r.y + 19, ink);
-  drawText(ctx, WIN_PROMPT, Math.round(r.x + (r.w - measure(WIN_PROMPT)) / 2), r.y + 28, soft);
+export function drawWin(c, how, hot) {
+  const R = winRects(c.w, c.h), { r } = R;
+  paper(c, r, { r: 6 });
+  ribbon(c, WIN_HEAD, c.w >> 1, r.y - 12, { k: textWidth(WIN_HEAD, 2) + 24 < c.w ? 2 : 1, align: 'c' });
+  const face = how === 'scare' ? 'skull' : 'sun';
+  wrap(WIN_HOW[how === 'scare' ? 'scare' : 'impress'], 180).forEach((l, i) => {
+    text(c, l, c.w >> 1, r.y + 20 + i * LINE, INK[1], { align: 'c' });
+    if (!i) { const w = textWidth(l) >> 1; icon(c, face, (c.w >> 1) - w - 14, r.y + 20); icon(c, face, (c.w >> 1) + w + 7, r.y + 20); }
+  });
+  button(c, R.close, 'Keep playing', hot === 'close');
+  return R;
 }

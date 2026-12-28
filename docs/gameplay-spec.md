@@ -476,7 +476,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 
 | Reference | Expedition today | Gap |
 |---|---|---|
-| Mana from worshippers, stock shown on the altar | Present: 0.08 power per praying worshipper per second, cap 100, shown in a HUD bar | Small |
+| Mana from worshippers, stock shown on the altar | Present: a new game starts with 20 power, then 0.08 per praying worshipper per second, cap 100, shown in a HUD bar | Small |
 | Orbs at the altar, taken into the hand | Present: four orbs on temple pedestals, back 4 s after being taken | None |
 | Throw or pour, with different effects | Present as drop or throw at the landing point; both give the same effect | Medium |
 | Water, heal, shield, fire, lightning, meteor | Rain, heal, fire, lightning | Small (add shield and meteor) |
@@ -488,10 +488,10 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 
 | Reference | Expedition today | Gap |
 |---|---|---|
-| Per-action never-to-always values, raised by strokes and lowered by slaps | Present: a learned score per verb and target, credit to the last 5 actions within 10 s, one slap forbids | None |
+| Per-action never-to-always values, raised by strokes and lowered by slaps | Present: a learned score per verb and target, credit to the last 5 actions within 10 s; a slap stops the act for 30 s, two or three right after it forbid it. Harm to the player's own village is ruled out whatever it learns | None |
 | Thought bubble before acting; ping on new things | Bubble present; no ping | Small |
 | Learning menu to change any lesson directly | Debug panel only (backquote), read-only | Medium |
-| Roles with a tied work area: gatherer, builder, entertainer, soldier, free will | One point tether: 3-tile radius, 20 s, no roles | Large |
+| Roles with a tied work area: gatherer, builder, entertainer, soldier, free will | One point tether: 3-tile radius, 20 s, no roles; untethered it does what the village needs most | Large |
 | Free-will bar lowered by role service | Absent | Small (with roles) |
 | Needs: hunger, sleep, boredom, dung that fertilises | Present: hunger, fatigue, boredom, sleep, dung that boosts a field | None |
 | Pen for sleep, healing, growth | Absent | Small |
@@ -499,7 +499,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Look follows its own alignment | Present: sprite and palette change at a lean of plus or minus 0.33 | None |
 | Growth over time | Absent | Medium |
 | Creature miracles bought with tribute | Absent | Medium |
-| Fights rival creatures and armies; faints and comes back | Smashes buildings and throws villagers; no health, no fighting, no rival creature | Large |
+| Fights rival creatures and armies; faints and comes back | Smashes buildings and throws villagers only at the rival village, when sent there; no health, no fighting, no rival creature | Large |
 | Toys | Absent | Optional |
 
 ### Armies
@@ -517,7 +517,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Many small acts, inertia near the ends | Each act adds `weight x 0.15`, clamped to plus or minus 1; drifts back to 0 with a 4-minute half-life | Small (drift is our own addition; reference has none documented) |
 | Act list: migrants, healing, planting, store deposits good; killing, sacrifice, damage evil | Acts present: heal, rain good; fire, lightning, villager deaths, uprooting evil; dropping and throwing neutral | Small (extend the list) |
 | Alignment adds to impressiveness | No impressiveness | With impressiveness |
-| Win by migration (impress) or capture (force), per town | Belief meter in a 10-tile ring round the rival: good acts add awe, evil acts add fear; full meter converts the whole rival village | Large |
+| Win by migration (impress) or capture (force), per town | Belief meter in a 10-tile ring round the rival: good acts add awe, evil acts add fear, and a rival villager killed by the hand adds fear wherever it lands; after 30 s without an act it fades slowly, never below the last full quarter reached; full meter converts the whole rival village | Large |
 | World look follows alignment | Present: the whole palette shifts in 8 steps | None (reference is more local: town centre, buildings, hand) |
 | A rival that can lose ground to you and win against you | No lose condition | Large |
 
@@ -525,13 +525,13 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 
 | Reference | Expedition today | Gap |
 |---|---|---|
-| Almost no fixed interface; information in the world | Fixed HUD panels: power bar, alignment scale, rival belief, creature needs, build bar | Medium (move information into the world as systems arrive) |
+| Almost no fixed interface; information in the world | Fixed cards: village and alignment, the goal, the creature, miracles, build | Medium (move information into the world as systems arrive) |
 | Toolbar with seven tabs | Build bar only | Large |
-| Two advisors who teach and argue | Absent | Large |
+| Two advisors who teach and argue | A lamb and a crow give one-line hints from live state (`src/guide/`); they can be dismissed or turned off, and give no rewards | Medium (argue over challenges once there are any) |
 | Scrolls (tutorial, challenge, story) and objectives with tribute | Absent | Large |
-| Town centre dashboard and hover tooltips | Absent | Large |
+| Town centre dashboard and hover tooltips | Hover tips on cards, buildings, villagers and the creature; no town centre | Medium |
 | Platoon flags in a corner | Absent | With armies |
-| Pause menu, save and load | Title screen and win banner; no pause, no save | Medium |
+| Pause menu, save and load | Title screen, pause menu with settings, win card; no save | Medium |
 | Music | Synthesised sound effects only, no music | Optional |
 
 ### Shape of play

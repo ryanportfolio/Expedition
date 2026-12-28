@@ -1,4 +1,4 @@
-// Screen-space drawing helpers for the UI overlays. They write colors straight into the view buffer
+// Drawing helpers for small text and the debug panel (the interface's own look is src/ui/theme.js). They write colors straight into the view buffer
 // (ctx.buf, 0xAABBGGRR) through the frame's LUT, clip to the view and never allocate per pixel.
 // Text uses pixelfx's pixel fonts ("mini" 3x5, "big" 5x7), optionally scaled by whole pixels, with
 // the small font's W, M and N replaced by clearer capitals (src/ui/font.js).
@@ -7,10 +7,6 @@ import { idx } from '../art/palette.js';
 
 /** LUT color for a ramp + shade in this frame. */
 export const col = (ctx, ramp, shade) => ctx.lut[idx(ramp, shade)];
-
-export function put(ctx, x, y, c) {
-  if (x >= 0 && y >= 0 && x < ctx.w && y < ctx.h) ctx.buf[y * ctx.w + x] = c;
-}
 
 export function fill(ctx, x, y, w, h, c) {
   const x0 = Math.max(0, x), y0 = Math.max(0, y);
@@ -101,24 +97,4 @@ export function drawText(ctx, str, x, y, c, { font = 'mini', scale = 1, shadow =
 /** Icon sprite (anchor 0,0) with its top-left at (x, y), through the frame's LUT. */
 export function icon(ctx, sprite, x, y) {
   ctx.blit(sprite, x + sprite.ax, y + sprite.ay, false, ctx.lut);
-}
-
-/**
- * Darkens the whole view, more toward the edges, in four flat bands (no smooth gradient): k is the
- * brightness kept in 1/256ths at the centre; each band outward keeps less.
- */
-export function vignette(ctx, k = 150) {
-  const { buf, w, h } = ctx;
-  const cx = w / 2, cy = h / 2;
-  const levels = [k, k - 22, k - 44, k - 66].map((v) => Math.max(0, v));
-  for (let y = 0; y < h; y++) {
-    const dy = (y - cy) / (h / 2);
-    for (let x = 0; x < w; x++) {
-      const dx = (x - cx) / (w / 2);
-      const d = dx * dx * 0.7 + dy * dy;
-      const m = levels[d < 0.35 ? 0 : d < 0.7 ? 1 : d < 1.05 ? 2 : 3];
-      const i = y * w + x, v = buf[i];
-      buf[i] = ((v & 0xff000000) | ((((v >>> 16) & 255) * m >> 8) << 16) | ((((v >>> 8) & 255) * m >> 8) << 8) | (((v & 255) * m) >> 8)) >>> 0;
-    }
-  }
 }

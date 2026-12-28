@@ -1,8 +1,9 @@
 // Creature scenario: the island on the engine's debug terrain pass, both villages set up and the
 // creature spawned at its start site, then the shared creature trial (src/creature/trial.js): two sim
 // minutes of free choice, forced actions and their world effects (dung measured against the village
-// growth rate), a slap right after eating a villager and three starving minutes (never eats a
-// villager again, goes weak, recovers on grain), a stroke after watering, a tether, and the lean
+// growth rate), a stroke after watering, a trip to the rival village where it smashes a house and eats
+// a villager, two slaps for that and three starving minutes (never eats a villager again, goes weak,
+// recovers on food), a tether, and the lean
 // drawn through its own LUT. Screenshots: walking (in the village), mid-action, hurt-after-slap,
 // weak, tethered, lean. The thought state is logged. The camera follows the creature for every shot.
 //

@@ -4,13 +4,13 @@
 
 ## What this project is
 
-Expedition is an original god game for the browser, set on one isometric pixel-art island. The player's divine hand carries villagers, trees and rocks, casts miracles paid for with worship, trains a stone creature with strokes and slaps, and wins by converting the rival village. Plain JavaScript ES modules on Vite, shipped as a static build; `pixelfx` is the only runtime dependency.
+Expedition is an original god game for the browser, set on one isometric pixel-art island. The player's divine hand carries villagers, trees and rocks, casts miracles paid for with worship, trains a stone creature with strokes and slaps, and wins by converting the rival village. It is an early concept: no game rule is fixed, so change any rule or number where that makes the game better, even where a doc says otherwise (user decision, 2026-12-27). The creature is purely helpful: it never harms the player's own people, buildings or stock. Plain JavaScript ES modules on Vite, shipped as a static build; `pixelfx` is the only runtime dependency.
 
 Won't compromise on:
 
 - Original work: no names, art or text from another company's game. `npm run check:ip` gates the names and stays clean.
 - Sprites are palette-index data, recoloured by a LUT that blends along the good-evil alignment. Most are drawn in code; the hand is baked offline from source PNGs in `art-src/hand/` by `scripts/bake-hand.mjs`. Sound is synthesized with WebAudio. The game loads no image or audio files at run time.
-- Pixel-exact output: every game pixel lands on screen as one solid block of scale x scale device pixels (the browser checks test it).
+- Pixel-exact output: every game pixel lands on screen as one solid block of scale x scale device pixels, and the interface layer does the same at its own scale (the browser checks test both).
 - Deterministic sim: seeded RNG and a fixed 1/30 s tick, so a scenario with the same seed replays the same way.
 - Frame budget: p95 frame time at or under 16.7 ms in the worst-case scene (`node scripts/perf-check.mjs`).
 

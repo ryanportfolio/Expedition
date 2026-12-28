@@ -1,8 +1,8 @@
 // Alignment check: node only, no browser. Checks the player alignment (running sum of player act
 // weights times the scale, clamped; creature acts ignored; drift toward 0 and its rate), the LUT
 // transition (one step per frame at most, rate-limited in sim time), the rival influence ring
-// (acts outside leave belief alone, good and evil acts inside both add, impress/scare totals, slow
-// decay), the conversion (fires exactly once, flips every rival villager and building, sets won and
+// (acts outside leave belief alone unless they killed one of the rival's, good and evil acts inside
+// both add, impress/scare totals, slow decay down to the last full quarter reached), the conversion (fires exactly once, flips every rival villager and building, sets won and
 // wonHow, nothing resets, the village keeps running), that update() touches no DOM and never calls
 // Math.random, robustness against bad payloads and maps without a rival, LUT ownership (a LUT
 // assigned from outside survives draws; the alignment's own LUT keeps updating), the ring and belief
@@ -290,6 +290,40 @@ const rivalOwned = (game) => game.world.query({}).filter((e) => (e.kind === 'vil
   check(st.belief === 0 && st.won === false, 'belief decays to 0 and stops there; no conversion, no lose state');
   act(game, 'player', 0.5, ring.x, ring.y);
   check(near(st.belief, 0.5 * tun.beliefGain), 'belief rises again after decaying to 0');
+}
+
+// ---------------------------------------------------------------- 5b. the floor under fading belief
+{
+  check(TUNING.beliefGrace === 30 && TUNING.beliefDecay === 0.0005, `belief waits 30 s and fades 0.0005/s (${TUNING.beliefGrace}, ${TUNING.beliefDecay})`);
+  const game = newGame(6, { map: false });
+  const st = game.state, al = game.systems.alignment, ring = al.ring();
+  al.tuning.beliefDecay = 0.01; // the same path, 20 times faster
+  for (let i = 0; i < 3; i++) act(game, 'player', 1, ring.x, ring.y);
+  check(near(st.belief, 0.3) && al.state().floor === 0.25 && !al.state().fading, `0.3 by acts: floor 0.25, not fading (${JSON.stringify(al.state())})`);
+  run(game, 31);
+  check(al.state().fading === true && st.belief < 0.3, 'fading is true while belief drops');
+  run(game, 30);
+  check(st.belief === 0.25 && al.state().fading === false, `belief stops at the quarter it reached, and fading ends (${st.belief})`);
+  act(game, 'player', 0.5, ring.x, ring.y);
+  check(al.state().fading === false && al.state().floor === 0.25, 'an act adds to it from there');
+  // written from outside: the value brings its own floor, higher or lower, with or without a tick between
+  for (const [v, want] of [[0.8, 0.75], [0.6, 0.5], [0.2, 0]]) {
+    st.belief = v;
+    check(al.state().floor === want, `belief written as ${v}: floor ${want} (${al.state().floor})`);
+    run(game, 90);
+    check(near(st.belief, want), `it fades to ${want} and no further (${st.belief})`);
+  }
+}
+
+// ---------------------------------------------------------------- 5c. the rival's dead count anywhere
+{
+  const game = newGame(6, { map: false });
+  const st = game.state, gain = game.systems.alignment.tuning.beliefGain;
+  const kill = (owner) => game.events.emit('act', { actor: 'player', verb: 'throw', target: 'villager', weight: -0.6, x: 1, y: 1, owner });
+  kill('player'); kill(undefined);
+  check(st.belief === 0, 'a kill outside the ring that is not the rival\'s adds nothing');
+  kill('rival');
+  check(near(st.belief, 0.6 * gain) && near(st.beliefMix.scare, 0.6 * gain), `a rival villager killed outside the ring adds to fear (${st.belief})`);
 }
 
 // ---------------------------------------------------------------- 6. conversion

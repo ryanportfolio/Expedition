@@ -13,6 +13,7 @@ import { createRenderer } from './render/renderer.js';
 import { createFxLayer } from './render/fx.js';
 import { createMotion } from './motion/motion.js';
 import { createScenery } from './scenery/scenery.js';
+import { createSettings } from './settings.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
@@ -26,14 +27,26 @@ import * as audio from './systems/audio.js';
 export const SYSTEM_ORDER = ['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'ui', 'audio'];
 const MODULES = { terrain, village, creature, hand, miracles, alignment, ui, audio };
 
-export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
+/** The browser's localStorage, or null: reading it throws where the page may not store anything. */
+function browserStore() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+/** `store` keeps the player's settings: localStorage when there is a canvas; pass null to keep none
+ * (scenarios do, so a run never depends on what someone saved in that browser). */
+export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null } = {}) {
   const events = createEvents();
   const world = createWorld({ w: worldSize, h: worldSize });
   const input = createInput(events);
   const display = createDisplay(canvas);
-  const camera = createCamera({ display, input, world, events });
+  const settings = createSettings(store);
+  const camera = createCamera({
+    display, input, world, events, settings,
+    carrying: () => game.systems.hand.state.held.length > 0,
+    paused: () => game.paused, smooth: () => game.motion.enabled && !game.motion.reduced,
+  });
   const game = {
-    world, events, input, display, camera,
+    world, events, input, display, camera, settings,
     rng: createRng(seed),
     clock: createClock(),
     renderer: null,
@@ -44,6 +57,8 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     debug: {},
     scenario: null,
     running: false,
+    /** While true, frame() renders but no sim time, motion or camera movement passes. tick() still works. */
+    paused: false,
 
     /** One fixed sim step. */
     tick(dt) {
@@ -56,10 +71,16 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     },
     /** Real-time frame: run due sim steps, then render. */
     frame(realDt) {
-      game.clock.advance(realDt, game.tick);
-      if (game.motion.enabled) {
-        camera.update(realDt);
-        game.motion.frame(game.clock.alpha, realDt);
+      if (game.paused) {
+        camera.hold();
+        // no time passes, but the drawn hand is the pointer and must keep following the mouse
+        if (game.motion.enabled) game.motion.frame(game.clock.alpha, 0);
+      } else {
+        game.clock.advance(realDt, game.tick);
+        if (game.motion.enabled) {
+          camera.update(realDt);
+          game.motion.frame(game.clock.alpha, realDt);
+        }
       }
       game.renderer.render();
     },

@@ -16,7 +16,7 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/engine/events.js` | Event bus: `on(type, fn)` (returns an unsubscribe function), `off`, `emit`. |
 | `src/engine/input.js` | Pointer, buttons, drag, velocity, wheel and keys, fed by DOM listeners or by the synthetic API. |
 | `src/engine/display.js` | Pixel scale and view size math, and presenting the view buffer on the canvas. |
-| `src/engine/camera.js` | Pan (keys, edge, middle drag), wheel zoom about the pointer, clamping to the map. |
+| `src/engine/camera.js` | Pan (keys, edge, middle drag), an eased move to a point (`glideTo`), wheel zoom about the pointer, clamping to the map. |
 | `src/render/light.js`, `src/render/daylight.js` | Shadows on the ground, the colour of the hour, lamplight after dark, darker view edges. The hours pass only in the real-time loop. |
 | `src/scenery/` | Props round the houses (flowers, fences, lamps, a stall), placed from the buildings that stand. Drawn only; nothing in the sim knows them. |
 | `src/motion/` | How things move on screen in the real-time loop: positions between ticks, eased walking, falling trees, dust, smoke, the swinging load in the hand. Reads the sim and never changes it. |
@@ -49,8 +49,10 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `systems` | Systems by name, created in `systemOrder`. |
 | `debug` | Free-form object for debug toggles and panels. |
 | `scenario` | State of the running scenario, or `null`. |
+| `settings` | The player's settings (`src/settings.js`), saved in localStorage in real play; scenarios and node checks run on the defaults. |
+| `paused` | While true, `game.frame` renders but no sim time, motion or camera movement passes. |
 
-`game.tick(dt)` runs one sim step: camera, input refresh, each system's `update(dt)` in order, then effects. `game.frame(realDt)` runs the due ticks and renders once. `game.start()` and `game.stop()` control the real-time loop.
+`game.tick(dt)` runs one sim step: camera, input refresh, each system's `update(dt)` in order, then effects. `game.frame(realDt)` runs the due ticks and renders once; while `game.paused` is true it only renders. `game.tick` is not held back by a pause. `game.start()` and `game.stop()` control the real-time loop.
 
 ## Coordinates
 
@@ -80,12 +82,12 @@ Each system keeps its internals in a folder of the same name under `src/` (`src/
 |---|---|
 | `terrain.js` | Loads the island when the world has no map, draws land, water and cliffs from a cached buffer kept in 128 px chunks, painted when the view first needs them and kept in a least-recently-used set of at least 256 (more for very large views), and spawns the map's rocks. |
 | `village.js` | Both villages: villagers, jobs, hauling, building from blueprints, fields and worship power in `game.state.power`. Inert until `setup()`. |
-| `creature.js` | The giant: senses the world, lets its brain (`src/creature/brain.js`) pick an action, walks there and acts; learns from strokes and slaps; follows tethers. Inert until `setup()`. |
+| `creature.js` | The giant: senses the world, scores the jobs the village needs now, lets its brain (`src/creature/brain.js`) pick one, walks there and does it; learns from strokes and slaps; follows tethers. `src/creature/care.js` holds the one rule that keeps it from harming the player's village, whatever it has learned, and the rival's unless it was sent there. Inert until `setup()`. |
 | `hand.js` | The player's hand: grab, carry, drop and throw with arcs and shadows, stroke, slap and tether the creature. |
 | `miracles.js` | Orbs on the temple pedestals; rain, fire, heal and lightning cast when an orb is dropped or thrown, paid from worship power. |
 | `alignment.js` | Good or evil alignment from the player's acts, the palette LUT that follows it, and the rival village's belief meter that converts it and wins the game. |
-| `ui.js` | Title screen, HUD, build bar, thought bubble, debug panel and win banner, all drawn into the pixel buffer. |
-| `audio.js` | Synthesized WebAudio sound effects for game events; M mutes. |
+| `ui.js` | Title, panels, advisors, tips, pause menu and win card on the interface layer (`src/ui/layer.js`), a second canvas that keeps its size at every zoom and redraws only on change. The thought bubble, building ghost and advisors' arrows are drawn into the game view. |
+| `audio.js` | Synthesized WebAudio sound effects for game events; volume from `game.settings.volume`, M mutes. |
 
 Browser boot: `src/main.js` opens on the title. The UI emits `game-start` once when play begins, and main.js then calls `village.setup()` and `creature.setup()`, in that order. Scenarios set up their own worlds; the `play` scenario runs this same bootstrap through `game.debug.installPlayBootstrap`.
 

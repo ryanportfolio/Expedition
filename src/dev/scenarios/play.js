@@ -33,8 +33,8 @@ export default async function play(t, game) {
   st.screen = 'title';
   s.move(Math.floor(game.display.w / 2), Math.floor(game.display.h / 2));
   t.step(0.5);
-  t.assert(ui.last?.title && !ui.last?.hud, 'title screen drawn over the island, HUD hidden');
-  t.assert(!vs.ready && !cs.entity, 'nothing is set up while the title is up');
+  t.assert(ui.last?.title && !ui.last?.play, 'title screen drawn over the island, panels hidden');
+  t.assert(vs.ready && !cs.entity, 'the town stands behind the title, and the giant has not come yet');
   const atTitle = templeInView();
   t.assert(atTitle.inside, `under the title the bootstrap frames the player's temple in the central half of the view (${JSON.stringify(atTitle)})`);
   await t.shot('title');
@@ -53,7 +53,8 @@ export default async function play(t, game) {
   t.step(3);
   const atStart = templeInView();
   t.assert(atStart.inside, `after game-start the player's temple is in the central half of the view (${JSON.stringify(atStart)})`);
-  t.assert(ui.last?.hud && !ui.last?.title, 'HUD drawn in play');
+  t.assert(ui.last?.play && !ui.last?.title, 'panels drawn in play');
+  t.assert(ui.last.layout.advice.lamb, `the lamb has a first hint (${ui.guide.current().lamb?.text})`);
   await t.shot('early-play');
 
   // ---- two sim minutes of play
@@ -152,7 +153,7 @@ export default async function play(t, game) {
   t.step(1);
   t.assert(st.won === true, `game.state.won (${st.won}, how ${st.wonHow})`);
   t.assert(villagers('rival').length === 0 && villagers('player').length > 0, `rival villagers joined the player (${villagers('rival').length} rival left)`);
-  t.assert(ui.bannerOpen, 'win banner is up');
+  t.assert(ui.winOpen, 'the win card is up');
   camera.centerOn(ring.x, ring.y, world.heightAt(ring.x, ring.y));
   tick();
   await t.shot('win');
