@@ -717,6 +717,7 @@ section('the hand in bulk', () => {
   const vx = store.x + 3, vy = store.y + 3;
   const group = [0, 1, 2].map((i) => sp('villager', vx + i * 0.8, vy, { hp: 1, sprite: fig, grabbable: true, owner: 'player' }));
   step(1 / 30);
+  for (const v of group) { v.path = null; v.wait = 60; } // they stand still for it: one who strolls off is out of the hand's reach
   for (const v of group) world.move(v, vx + group.indexOf(v) * 0.8, vy, world.heightAt(vx + group.indexOf(v) * 0.8, vy));
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
   for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }

@@ -62,6 +62,17 @@ export function create(game) {
     fire,
     effects,
     show,
+    /** True while a cast is still coming down: a bad moment to save, since what is on its way is not kept. */
+    get busy() { return effects.pending > 0; },
+    save: () => ({ orbs: orbs.save(), effects: effects.save(), fire: fire.save() }),
+    load(s) {
+      game.fx.clear();
+      show.sync();
+      show.clear();
+      orbs.load(s?.orbs);
+      effects.load(s?.effects);
+      fire.load(s?.fire);
+    },
     update(dt) {
       orbs.update(dt);
       effects.update(dt);

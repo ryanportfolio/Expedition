@@ -50,6 +50,8 @@ export function create(game) {
     validate: (kind, tx, ty, owner) => { const r = sim.validate(kind, tx, ty, owner); return { ok: r.ok, reason: r.reason }; },
     stats: sim.stats,
     sim,
+    save: sim.save,
+    load: sim.load,
     update(dt) { sim.update(dt); },
     draw(ctx) {
       if (!sim.ready) return;

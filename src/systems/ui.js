@@ -96,6 +96,7 @@ export function create(game) {
   let banner = null, banners = []; // { title, text, until }, and those waiting their turn
   let size = 0; // SIZES reached
   let tray = false;
+  let sure = false; // the title's New button has been pressed once
   const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
   const build = { kind: null, placed: [], lastTry: null };
 
@@ -215,7 +216,10 @@ export function create(game) {
 
   /** Everything a click can land on now, front first: [{ id, rect }]. */
   function hits(L) {
-    if (st.screen === 'title') return [{ id: 'play', rect: titleRects(L.W, L.H).play }];
+    if (st.screen === 'title') {
+      const T = titleRects(L.W, L.H, !!game.saved);
+      return [{ id: 'play', rect: T.play }, ...(T.fresh ? [{ id: 'fresh', rect: T.fresh }] : [])];
+    }
     if (!playing()) return [];
     if (menu) return menuLayout(L.W, L.H).items.map((i) => ({ id: i.id, rect: i }));
     if (win) return [{ id: 'close', rect: winRects(L.W, L.H).close }];
@@ -264,11 +268,14 @@ export function create(game) {
     titlePending = false;
     if (!game.scenario) st.screen = 'title';
   }
-  function start() {
+  /** Leaves the title: on with the saved game when there is one, unless `fresh`. */
+  function start(fresh = false) {
     if (st.screen !== 'title') return false;
+    if (fresh) game.startOver?.();
+    const continued = !!game.saved;
     st.screen = 'play';
     starts++;
-    events.emit('game-start', {});
+    events.emit('game-start', { continued });
     news = judge = dropped = null; // the village has been living behind the title: its news is old
     return true;
   }
@@ -453,7 +460,14 @@ export function create(game) {
     else if (debugOpen && code === 'PageUp') debugScroll = Math.max(0, debugScroll - 4);
   });
   events.on('pointer-down', ({ button }) => {
-    if (st.screen === 'title') { if (button === 0) start(); return; }
+    if (st.screen === 'title') {
+      if (button !== 0) return;
+      // a new game ends the kept one, so its button asks once more
+      if (hitAt(currentLayout(), pointer()) !== 'fresh') start();
+      else if (sure) start(true);
+      else sure = true;
+      return;
+    }
     if (!playing()) return;
     const L = currentLayout(), p = pointer();
     if (win) { if (button === 0 && time - win.since >= WIN_CLICK_DELAY && hitAt(L, p) === 'close') closeWin(); return; }
@@ -654,8 +668,9 @@ export function create(game) {
     const base = { layout: L, hot, title: null, menu: null, win: null, play: null, tip: null };
     let key = 'off', paint = () => {};
     if (st.screen === 'title') {
-      key = `title ${hot}`;
-      paint = (c) => { base.title = drawTitle(c, hot); };
+      if (hot !== 'fresh') sure = false;
+      key = `title ${hot} ${sure} ${game.saved?.people ?? ''}`;
+      paint = (c) => { base.title = drawTitle(c, hot, game.saved ?? null, sure); };
     } else if (playing()) {
       const v = model(L), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
       base.model = v;
@@ -728,6 +743,13 @@ export function create(game) {
     },
     layer,
     guide,
+    save: () => ({ size, came, won: winSeen, guide: guide.save() }),
+    load(s) {
+      size = s?.size ?? 0; came = s?.came ?? 0; winSeen = s?.won ?? st.won === true;
+      win = news = banner = judge = dropped = stats = null;
+      banners = []; tray = false; lifted.clear(); cancelBuild();
+      guide.load(s?.guide ?? {});
+    },
     /** Panel rects for the current window, in layer px. */
     layout: currentLayout,
     hits: () => hits(currentLayout()),

@@ -335,8 +335,17 @@ export function createBrain({ rng, params, state } = {}) {
     };
   }
 
+  /** Becomes the brain serialize() described; null: one that has learned nothing. */
+  function load(s) {
+    for (const m of [scores, aggregates, sitsByKey, lastSatisfies]) m.clear();
+    if (s) { restore(s); return; }
+    recent = []; weak = false; starvingFor = 0;
+    for (const n of NEEDS) needs[n] = 0;
+  }
+
   return {
     needs,
+    load,
     params: P,
     tickNeeds,
     situation,

@@ -1,0 +1,123 @@
+// Saving check: a game that is saved, put away and loaded again is the same game. Node only.
+// Exits 1 and prints each failing check.
+//
+//   node scripts/check-save.mjs
+import { createGame } from '../src/game.js';
+import { capture, restore, createSaves, KEY, VERSION } from '../src/save/save.js';
+import { pack, unpack } from '../src/save/codec.js';
+import { islandMap } from '../src/world/islands.js';
+
+let passes = 0;
+const fails = [];
+const check = (ok, msg) => { if (ok) passes++; else { fails.push(msg); console.log(`FAIL ${msg}`); } return !!ok; };
+const run = (game, seconds) => game.clock.run(Math.round(seconds * 30), game.tick);
+/** The whole state as text; a save is one, so any difference in it is a difference in the game. */
+const hash = (game) => JSON.stringify(capture(game));
+/** First place two states differ, for the message. */
+function differs(a, b, path = '') {
+  if (Object.is(a, b)) return null;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path}: ${JSON.stringify(a)?.slice(0, 60)} / ${JSON.stringify(b)?.slice(0, 60)}`;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs(a[k], b[k], `${path}.${k}`); if (d) return d; }
+  return null;
+}
+const same = (a, b, msg) => { const x = hash(a), y = hash(b); return check(x === y, `${msg}${x === y ? '' : ` (${differs(JSON.parse(x), JSON.parse(y))})`}`); };
+
+function newGame(seed) {
+  const game = createGame({ seed });
+  game.world.loadMap(islandMap(0));
+  game.systems.village.setup();
+  game.systems.creature.setup();
+  return game;
+}
+const people = (game, owner = 'player') => game.world.query({ kind: 'villager' }).filter((v) => v.owner === owner);
+const buildings = (game, owner = 'player') => game.world.query({ kind: 'building' }).filter((b) => b.owner === owner);
+
+// ---- the codec
+{
+  const shared = { n: 1 }, ent = { id: 7, kind: 'tree' }, loop = { a: 1 };
+  loop.self = loop;
+  const v = { shared, again: [shared], m: new Map([['k', shared], [3, NaN]]), s: new Set([1, 'b']), t: Float32Array.of(0, 0, 1.5, 0), inf: -Infinity, ent, f: { done() {} }, no: undefined, loop, list: [null, undefined, 2] };
+  const o = unpack(JSON.parse(JSON.stringify(pack(v, { isEntity: (e) => e === ent }))), { entity: (id) => (id === 7 ? ent : null) });
+  check(o.shared === o.again[0] && o.m.get('k') === o.shared, 'codec: one object held three times is one object again');
+  check(Number.isNaN(o.m.get(3)) && o.inf === -Infinity && o.s.has('b') && o.ent === ent && o.loop.self === o.loop, 'codec: NaN, infinity, sets, entities and loops come back');
+  check(o.t instanceof Float32Array && o.t.length === 4 && o.t[2] === 1.5, 'codec: typed arrays come back');
+  check(!('f' in o) && !('no' in o) && o.list.length === 3, 'codec: what holds a function is left out');
+}
+
+// ---- a town with everything going on, saved at several moments
+for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
+  const a = newGame(seed), { world } = a, M = a.systems.miracles;
+  run(a, warm);
+  // fires, rain, a wreck, a site, people moving house, a lesson for the giant
+  const site = world.sites.village, vs = a.systems.village;
+  for (let r = 4, done = false; r < 12 && !done; r++) for (let q = -r; q <= r && !done; q++) done = vs.placeBlueprint('house', site.x + q, site.y + r) !== null;
+  const house = buildings(a).find((b) => b.type === 'house' && b.stage === 'done');
+  M.cast('fire', house.x, house.y, { free: true });
+  M.cast('rain', site.x + 8, site.y, { free: true });
+  a.state.belief = 0.3;
+  a.events.emit('act', { actor: 'player', verb: 'cast', target: 'heal', weight: 1, x: world.sites.rival.x, y: world.sites.rival.y });
+  a.events.emit('act', { actor: 'player', verb: 'cast', target: 'heal', weight: 1, x: world.sites.rival.x, y: world.sites.rival.y });
+  run(a, 4);
+  a.events.emit('stroke', { creatureId: a.systems.creature.entity.id, strength: 1 });
+  run(a, 1);
+  while (M.busy) run(a, 0.1);
+  const text = hash(a);
+  const b = createGame({ seed: 99 });
+  let threw = null;
+  try { restore(b, JSON.parse(text)); } catch (err) { threw = err; }
+  if (!check(!threw, `seed ${seed}: the save loads${threw ? `: ${threw.stack}` : ''}`)) continue;
+  check(people(b).length === people(a).length && people(b).length > 5, `seed ${seed}: the same ${people(a).length} people`);
+  check(b.systems.village.sim.travellers === a.systems.village.sim.travellers && a.systems.village.sim.travellers > 0, `seed ${seed}: ${a.systems.village.sim.travellers} people still on their way over`);
+  same(a, b, `seed ${seed}: same state after loading`);
+  run(a, 1); run(b, 1);
+  same(a, b, `seed ${seed}: same state one second on`);
+  run(a, 59); run(b, 59);
+  same(a, b, `seed ${seed}: same state sixty seconds on`);
+  check(hash(a) !== text, `seed ${seed}: the state did change meanwhile`);
+  const temple = b.systems.village.sim.village('player').temple;
+  temple.hp = 0;
+  check(temple.hp > 0, `seed ${seed}: a loaded temple is still stone`);
+  console.log(`  seed ${seed}: ${Math.round(text.length / 1024)} KB, ${world.entities.size} entities`);
+}
+
+// ---- saving with the hand full
+{
+  const a = newGame(3);
+  run(a, 5);
+  const v = people(a)[0];
+  v.held = true;
+  a.world.move(v, 2, 2, 3); // over the sea
+  const b = createGame({ seed: 1 });
+  restore(b, JSON.parse(hash(a)));
+  const w = b.world.get(v.id);
+  check(!w.held && b.world.tile(Math.floor(w.x), Math.floor(w.y)).ground >= 2, 'someone held over the sea when the game was saved stands on dry land after loading');
+}
+
+// ---- the store
+{
+  const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const a = newGame(4), saves = createSaves(a, store);
+  run(a, 2);
+  check(saves.peek() === null, 'no save: nothing to go on with');
+  check(!saves.now() && !mem.size, 'nothing is saved while the title is up');
+  a.state.screen = 'play';
+  check(!saves.auto(30) && saves.auto(61) && mem.has(KEY), 'the first save comes after a minute');
+  check(!saves.auto(100) && saves.auto(122), 'and one a minute from then on');
+  check(saves.peek()?.people === people(a).length, `the title can tell how many people wait (${saves.peek()?.people})`);
+  for (const [what, text] of [['cut short', mem.get(KEY).slice(0, 5000)], ['not a save', '{"v":1}'], ['another version', mem.get(KEY).replace(`"v":${VERSION}`, '"v":999')], ['noise', '%%%'], ['a number', '4']]) {
+    mem.set(KEY, text);
+    check(saves.peek() === null, `a save that is ${what} counts as none`);
+  }
+  const full = createSaves(a, { getItem: () => null, setItem() { throw new Error('full'); } });
+  check(full.now() === false && full.error === 'full', 'a full store does not stop the game');
+  const off = JSON.parse(JSON.stringify(capture(a)));
+  const t = off.tables.find((q) => q.kind === 'villager'), k = t.keys.indexOf('x');
+  t.rows[0][k] = 9999;
+  let threw = false;
+  try { restore(createGame({ seed: 1 }), off); } catch { threw = true; }
+  check(threw, 'a save with someone off the map is refused');
+  check(createSaves(newGame(1)).now() === false, 'without a store nothing is kept');
+}
+
+console.log(`${passes} passed, ${fails.length} failed`);
+process.exitCode = fails.length ? 1 : 0;

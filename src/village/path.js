@@ -103,7 +103,7 @@ export function createPaths(world) {
   }
 
   /** Sets the tiles' factors (Float32Array, one per tile, or null) and drops the cached searches. */
-  function weigh(f) { factor = f; cache.clear(); }
+  function weigh(f) { sync(); factor = f; cache.clear(); } // sync first: on a new map it would forget f again
   const step = (k, i, j) => (factor ? COST[k] * (factor[i] + factor[j]) * 0.5 : COST[k]);
 
   /** The cached search for `goal`, created (unstarted) on a miss. */

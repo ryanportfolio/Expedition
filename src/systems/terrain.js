@@ -21,7 +21,7 @@
 // spawned with `ore: true`, picked by a hash of their position so every run marks the same ones.
 // The hand draws their ore (oreIn in src/village/config.js) or drops them on a store.
 // update(dt) runs on sim ticks and never touches the DOM, canvas or window.
-import { buildIsland } from '../world/island.js';
+import { islandMap } from '../world/islands.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
@@ -72,11 +72,14 @@ export function liveRocks(world) {
   return handled.has(world.rocks) || ents.length ? ents : world.rocks;
 }
 
+/** The rocks of this map are already in the world (a saved game brought them, or none were left). */
+export function rocksKnown(world) { handled.add(world.rocks); }
+
 const SAMPLES = 30;
 
 export function create(game) {
   const { world, renderer } = game;
-  if (!hasMap(world)) world.loadMap(buildIsland());
+  if (!hasMap(world)) world.loadMap(islandMap(0));
   spawnRocks(world);
   let rocksFor = world.rocks; // the map rock list rock entities were last spawned for
   const syncRocks = () => {

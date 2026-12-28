@@ -54,7 +54,7 @@ export function createShow(game, { isWet }) {
     /** Which effects are on screen or on their way, for checks. */
     active: () => ({ rain: rains.length > 0, heal: heals.length > 0, bounty: beams.length > 0, fire: blaze.burning.size + blaze.grass.length > 0, meteor: comets.length > 0 }),
 
-    rain(x, y) { const { radius, duration } = TUNING.rain; rains.push({ x, y, r: radius, t: 0, end: duration, cloud: sky.rain(x, y, radius, duration), fields: new Map() }); },
+    rain(x, y, secs = TUNING.rain.duration) { const { radius } = TUNING.rain; rains.push({ x, y, r: radius, t: 0, end: secs, cloud: sky.rain(x, y, radius, secs), fields: new Map() }); },
 
     fire(x, y) {
       blaze.spill(x, y, TUNING.fire.radius + 0.7, 0.42);

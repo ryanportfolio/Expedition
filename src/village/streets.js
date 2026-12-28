@@ -130,6 +130,14 @@ export function createStreets(world, paths) {
     step(i) { if (on[i]) wear[i]++; },
     get tiles() { return tiles; },
     clear() { mapRef = null; sync(); },
+    save: () => ({ on, wear, taken, tiles, joined }),
+    load(s) {
+      mapRef = null;
+      sync();
+      ({ on, wear, taken, tiles } = s);
+      for (const id of s.joined) joined.add(id);
+      looksAt = -1;
+    },
     /** Draws the streets in view; `time` in sim seconds. Sprites are picked again every other second. */
     draw(ctx, time) {
       if (mapRef !== world.height) return;

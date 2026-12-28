@@ -126,6 +126,8 @@ export function createReactions(game, { scare }) {
 
   return {
     feel,
+    save: () => ({ time, look, turn }),
+    load(s) { ({ time, look, turn } = s); },
     update(dt) {
       time += dt;
       look += dt;

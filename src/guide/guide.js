@@ -95,7 +95,7 @@ export function createGuide(game) {
   listen('slap', answer);
   listen('stroke', answer);
   // The village is set up and runs behind the title: what happened there is not the player's doing.
-  events?.on?.('game-start', () => { mapRef = world?.height; reset(); });
+  events?.on?.('game-start', (p) => { mapRef = world?.height; if (!p?.continued) reset(); });
   listen('building-placed', (p) => { if (p.owner !== 'rival') facts.planned = true; lookSoon(); });
   listen('village-converted', lookSoon);
 
@@ -260,6 +260,9 @@ export function createGuide(game) {
   }
 
   return {
+    /** What the player has already done, so a saved game does not teach it again. */
+    save: () => ({ lifted: facts.lifted, prayed: facts.prayed, cast: facts.cast, planned: facts.planned, praised: facts.praised, visited: facts.visited, touched: facts.touched }),
+    load(s) { mapRef = world?.height; reset(); Object.assign(facts, s); },
     /** The first step not taken yet: 'lift', 'pray', 'orb', 'build', 'giant', 'visit', 'act' or null. */
     get step() { return hintsOn() ? now : null; },
     update(dt) {

@@ -183,7 +183,22 @@ export function createOrbs(game, { resolve }) {
     }
   }
 
+  const save = () => ({ siteKey, anchor, templeId, pedestals, orbs, time });
+  function load(s) {
+    glows.clear();
+    orbs.clear();
+    ({ siteKey, anchor, templeId, pedestals, time } = s ?? { siteKey: null, anchor: null, templeId: null, pedestals: [], time: 0 });
+    for (const [id, o] of s?.orbs ?? []) {
+      orbs.set(id, o);
+      const [mod, opts] = FX.orb(o.miracle, id), e = game.world.get(id);
+      glows.add(id, mod, opts);
+      if (e) glows.place(id, e.x, e.y, e.z, id);
+    }
+  }
+
   return {
+    save,
+    load,
     update,
     /** Push the orb glows into the draw list (render path only). */
     draw(ctx) { glows.draw(ctx); },

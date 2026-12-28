@@ -193,5 +193,12 @@ export function createEffects(game, { getFire, getShow }) {
 
   function spawnFizzle(x, y, z) { spawn(FX.fizzle(seed()), x, y, z); }
 
-  return { apply, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
+  const save = () => ({ time, rains });
+  function load(s) {
+    queue.length = rains.length = flashes.length = 0;
+    time = s?.time ?? 0;
+    for (const r of s?.rains ?? []) { rains.push(r); getShow().rain(r.x, r.y, r.until - time); }
+  }
+
+  return { save, load, get pending() { return queue.length; }, apply, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
 }

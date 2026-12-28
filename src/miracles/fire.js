@@ -161,5 +161,14 @@ export function createFire(game, { isWet, show }) {
     });
   }
 
-  return { ignite, update, states, charred, canBurn, get stumps() { return stumps; } };
+  const save = () => ({ states, stumps, charred, time, lastBlaze });
+  function load(s) {
+    mapRef = game.world.height;
+    states.clear(); charred.clear();
+    stumps = s?.stumps ?? []; time = s?.time ?? 0; lastBlaze = s?.lastBlaze ?? null;
+    for (const id of s?.charred ?? []) charred.add(id);
+    for (const [id, f] of s?.states ?? []) { states.set(id, f); const e = game.world.get(id); if (e) show.blaze.light(e); }
+  }
+
+  return { save, load, ignite, update, states, charred, canBurn, get stumps() { return stumps; } };
 }

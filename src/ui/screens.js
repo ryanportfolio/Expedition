@@ -32,19 +32,28 @@ function carved(c, str, x, y, scale) {
 }
 const carvedWidth = (str, scale) => { const F = FONTS.big; let w = 0; for (const ch of str.toUpperCase()) w += (F.glyphs[ch]?.w ?? F.space) + F.gap; return (w - F.gap) * scale; };
 
-export function titleRects(W, H) {
+/** `saved`: there is a game to go on with, so there are two buttons. */
+export function titleRects(W, H, saved = false) {
   const scale = W >= 400 ? 5 : 4, tw = carvedWidth(TITLE, scale);
   const y = Math.round(H * 0.045);
-  return { scale, title: { x: Math.round((W - tw) / 2), y, w: tw, h: 7 * scale }, play: { x: (W >> 1) - 50, y: H - 24 - Math.round(H * 0.1), w: 100, h: 24 } };
+  const play = { x: (W >> 1) - 50, y: H - 24 - Math.round(H * 0.1), w: 100, h: 24 };
+  return { scale, title: { x: Math.round((W - tw) / 2), y, w: tw, h: 7 * scale }, play, fresh: saved ? { x: (W >> 1) - 32, y: play.y + 29, w: 64, h: 18 } : null };
 }
-export function drawTitle(c, hot) {
+/** saved: { people } of the game that waits, or null; sure: New has been pressed once. */
+export function drawTitle(c, hot, saved = null, sure = false) {
   // the island is the picture: only the sky side is shaded, for the letters
   const deep = Math.round(c.h * 0.5);
   for (let y = 0; y < deep; y++) rect(c, 0, y, c.w, 1, (Math.round(0x78 * (1 - y / deep) ** 1.3) << 24) >>> 0);
-  const T = titleRects(c.w, c.h), { title: t } = T;
+  const T = titleRects(c.w, c.h, !!saved), { title: t } = T;
   carved(c, TITLE, t.x, t.y, T.scale);
   text(c, TITLE_LINE, c.w >> 1, t.y + t.h + 9, GOLD[3], { align: 'c', outline: INK[0] });
-  button(c, T.play, 'Play', hot === 'play');
+  if (!saved) { button(c, T.play, 'Play', hot === 'play'); return T; }
+  button(c, T.play, 'Continue', hot === 'play');
+  // how many wait for you, over the button
+  const n = String(saved.people), w = textWidth(n) + 13, x = (c.w >> 1) - (w >> 1);
+  icon(c, 'person', x, T.play.y - 13);
+  text(c, n, x + 13, T.play.y - 12, PAPER[7], { outline: INK[0] });
+  button(c, T.fresh, sure ? 'Sure?' : 'New', hot === 'fresh');
   return T;
 }
 

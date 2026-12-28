@@ -215,6 +215,15 @@ export function create(game) {
     ring,
     bar: () => (barRect ? { ...barRect } : null),
     get converted() { return converted; },
+    save: () => ({ display, lutTimer, idle, converted, sweepT, bank, known, floor, reached, fading, finest }),
+    /** Takes save()'s state back. With null it starts afresh from what game.state holds. */
+    load(s) {
+      ({ display, lutTimer, idle, converted, sweepT, bank, known, floor, reached, fading, finest } = s ?? {
+        display: alignmentStep(st.alignment), lutTimer: tuning.lutStepTime, idle: 0, converted: false, sweepT: 0, bank: alignment(), known: belief(),
+        floor: floorOf(belief()), reached: beliefStep(belief(), tuning.steps), fading: false, finest: 0,
+      });
+      ringCache = null;
+    },
 
     update(dt) {
       if (!(dt > 0) || !Number.isFinite(dt)) return;

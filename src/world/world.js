@@ -38,9 +38,10 @@ export function createWorld({ w = 64, h = 64 } = {}) {
       world.w = map.w;
       world.h = map.h;
       world.seaLevel = map.seaLevel ?? 0;
+      world.island = map.island ?? 0;
       world.height = Uint8Array.from(map.height);
       world.ground = Uint8Array.from(map.ground);
-      world.trees = (map.trees ?? []).map((t) => ({ ...t }));
+      world.trees = (map.trees ?? []).map((t, n) => ({ ...t, n })); // n: which of the map's trees it is, for a saved game
       world.rocks = (map.rocks ?? []).map((r) => ({ ...r }));
       world.sites = structuredClone(map.sites ?? {});
       world.cover = map.cover ? Uint8Array.from(map.cover) : null;
@@ -91,6 +92,9 @@ export function createWorld({ w = 64, h = 64 } = {}) {
       byKind.get(e.kind)?.delete(e);
       return true;
     },
+    /** The id the next entity gets. */
+    get nextId() { return nextId; },
+    set nextId(v) { nextId = v; },
     get(id) { return entities.get(id); },
     /** Set an entity's position and keep the spatial grid in step. */
     move(e, x, y, z = e.z) {

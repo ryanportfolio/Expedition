@@ -814,6 +814,16 @@ export function create(game) {
     /** Live hand state (read-only for other systems): position, pose, heldId, held, stowed, load, hoverId, flights. */
     state: hand,
     launch,
+    /** What is in the air or going under. What it holds is not kept: src/save/save.js sets that down. */
+    save: () => ({ flights: hand.flights, sinking: hand.sinking }),
+    load(s) {
+      setHeld([]);
+      press = gesture = order = clicked = null;
+      game.state.selectedCreature = null;
+      hand.flights.clear(); hand.sinking.clear();
+      for (const [id, f] of s?.flights ?? []) hand.flights.set(id, f);
+      for (const [id, f] of s?.sinking ?? []) hand.sinking.set(id, f);
+    },
     /** Empties the hand as a shake does. */
     shake,
     get held() { return heldList()[0] ?? null; },

@@ -1033,9 +1033,35 @@ export function create(game) {
     entity.lut = makeLut(lean);
   }
 
+  function save() {
+    return {
+      here: !!entity && live(entity), entity, brain: brain.serialize(), time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed,
+      grown, hello, bed, toll, lastChoice, avoid, paused, wet, alarmT, siteT, dung, flights,
+    };
+  }
+  /** Takes save()'s state back; null: no giant, and one that comes later knows nothing. */
+  function load(s) {
+    mapRef = null;
+    sync();
+    brain.load(s?.brain);
+    if (!s) return;
+    ({ time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed, grown, hello, bed, toll, lastChoice, alarmT, siteT } = s);
+    wanted = s.here;
+    entity = s.entity ?? null;
+    if (toll) for (let i = 0; i < toll.length; i++) if (toll[i]) tolled.push(i);
+    for (const [to, from] of [[avoid, s.avoid], [paused, s.paused], [wet, s.wet], [dung, s.dung], [flights, s.flights]]) for (const [k, v] of from) to.set(k, v);
+    const load = act?.verb === 'haul' && act.holdId != null ? world.get(act.holdId) : null;
+    if (load) { act.loadSprite = load.sprite; load.sprite = null; }
+  }
+  /** What it brings to a new island: its size. What it has learned stays in its brain. */
+  const luggage = { get grown() { return grown; }, set grown(v) { grown = v; } };
+
   return {
     update,
     draw,
+    save,
+    load,
+    luggage,
     setup,
     debug,
     brain,

@@ -821,7 +821,7 @@ export function createVillageSim(game) {
         }
         if (!tree) { v.target = null; v.wait = 3; v.pose = 'idle'; return; }
         v.target = tree.id;
-        if (goto(v, tileOf(tree), tree.id)) v.work = { t: T.chopTime, pose: 'work', done: () => chop(v, tree) };
+        if (goto(v, tileOf(tree), tree.id)) v.work = { t: T.chopTime, pose: 'work', do: 'chop', on: tree };
         return;
       }
       case 'farmer': {
@@ -839,7 +839,7 @@ export function createVillageSim(game) {
         v.target = field.id;
         if (!goto(v, bTile(field), field.id)) return;
         if (field.growth >= 1 && !store) { v.wait = 3; v.pose = 'idle'; return; } // the crop waits in the field for a store with room
-        if (field.growth >= 1) v.work = { t: T.harvestTime, pose: 'work', done: () => harvest(v, field) };
+        if (field.growth >= 1) v.work = { t: T.harvestTime, pose: 'work', do: 'harvest', on: field };
         else v.work = { t: T.tendTime, pose: 'work', tend: field };
         return;
       }
@@ -889,7 +889,7 @@ export function createVillageSim(game) {
             if (wreck) return clearWreck(v, wreck);
             const tree = chooseTree(v);
             if (!tree) { v.wait = 2; v.pose = 'idle'; return; }
-            if (goto(v, tileOf(tree), tree.id)) v.work = { t: T.chopTime, pose: 'work', done: () => chop(v, tree) };
+            if (goto(v, tileOf(tree), tree.id)) v.work = { t: T.chopTime, pose: 'work', do: 'chop', on: tree };
           }
           return;
         }
@@ -911,7 +911,7 @@ export function createVillageSim(game) {
         if (loose) { if (goto(v, tileOf(loose), loose.id)) pickUp(v, loose); return; }
         if (!mine) { v.target = null; v.wait = 3; v.pose = 'idle'; return; }
         v.target = mine.id;
-        if (goto(v, bTile(mine), mine.id)) v.work = { t: T.mineTime, pose: 'work', done: () => dig(v, mine) };
+        if (goto(v, bTile(mine), mine.id)) v.work = { t: T.mineTime, pose: 'work', do: 'dig', on: mine };
         return;
       }
       case 'worshipper': {
@@ -1033,6 +1033,9 @@ export function createVillageSim(game) {
     spawnItem('grain', v, T.fieldYield);
     villages[v.owner].grainHarvested += T.fieldYield;
   }
+  /** How a piece of work ends, by name: kept in v.work as data, so a saved game can go on with it. */
+  const DOES = { chop, dig, harvest };
+
   // ---- forests ---------------------------------------------------------------------------------
 
   /** A sapling (growth 0) of `species` at (x, y); it grows to a full tree over treeGrowTime. */
@@ -1530,7 +1533,7 @@ export function createVillageSim(game) {
         }
       }
       w.t -= dt;
-      if (w.t <= 0 && v.work === w) { v.work = null; w.done?.(); }
+      if (w.t <= 0 && v.work === w) { v.work = null; if (w.do) DOES[w.do](v, w.on); }
       return;
     }
     if (v.wait > 0) { v.wait -= dt; if (v.pose !== 'idle') v.pose = 'idle'; return; }
@@ -1750,8 +1753,25 @@ export function createVillageSim(game) {
     return out;
   }
 
+  /** Everything the sim keeps between ticks (src/save/save.js). load() takes it back once the map and the
+   * entities are in place. */
+  function save() {
+    return { time, villages, air, keepJob, badUntil, strikes, growing, treeCap, spreadT, sproutAcc, laid, layT, townT, groups, streets: streets.save(), feelings: feelings.save() };
+  }
+  function load(s) {
+    if (!s) { mapRef = null; return; }
+    mapRef = world.height;
+    ({ time, villages, strikes, treeCap, spreadT, sproutAcc, laid, layT, townT, groups } = s);
+    for (const [to, from] of [[air, s.air], [badUntil, s.badUntil]]) { to.clear(); for (const [k, v] of from) to.set(k, v); }
+    for (const [to, from] of [[keepJob, s.keepJob], [growing, s.growing]]) { to.clear(); for (const v of from) to.add(v); }
+    for (const b of world.query({ kind: 'building' })) if (STONE.has(b.type)) stoneHp(b);
+    streets.load(s.streets);
+    paths.weigh(streets.factors());
+    feelings.load(s.feelings);
+  }
+
   const api = {
-    setup, update, placeBlueprint, validate, stats, lastReason: null,
+    setup, update, save, load, placeBlueprint, validate, stats, lastReason: null,
     migrate, streets,
     /** People on their way over, not yet arrived. */
     get travellers() { return groups.reduce((n, g) => n + g.left, 0); },

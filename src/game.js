@@ -14,6 +14,7 @@ import { createFxLayer } from './render/fx.js';
 import { createMotion } from './motion/motion.js';
 import { createScenery } from './scenery/scenery.js';
 import { createSettings } from './settings.js';
+import { createSaves } from './save/save.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
@@ -32,7 +33,7 @@ function browserStore() {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
-/** `store` keeps the player's settings: localStorage when there is a canvas; pass null to keep none
+/** `store` keeps the player's settings and saved game: localStorage when there is a canvas; pass null to keep none
  * (scenarios do, so a run never depends on what someone saved in that browser). */
 export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null } = {}) {
   const events = createEvents();
@@ -56,6 +57,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
     systemOrder: SYSTEM_ORDER,
     debug: {},
     scenario: null,
+    saves: null, // the kept game (src/save/save.js)
     running: false,
     /** While true, frame() renders but no sim time, motion or camera movement passes. tick() still works. */
     paused: false,
@@ -127,5 +129,6 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   game.motion = createMotion(game);
   game.renderer = createRenderer(game);
   for (const name of SYSTEM_ORDER) game.systems[name] = MODULES[name].create(game);
+  game.saves = createSaves(game, store);
   return game;
 }
