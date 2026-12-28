@@ -145,10 +145,10 @@ function crop(s, w, h, down) {
 /** Worship as a bar, then the miracles as orbs with their price; faded when worship is short. */
 export function drawMiracles(c, r, slots, v, hot) {
   paper(c, r, { rule: false });
-  ribbon(c, 'Miracles', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
-  icon(c, 'flame', r.x + 7, r.y + 5);
+  ribbon(c, v.flameless ? 'Flame stolen!' : 'Miracles', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
+  icon(c, v.flameless ? 'cold' : 'flame', r.x + 7, r.y + 5);
   const b = { x: r.x + BAR.bar.x, y: r.y + BAR.bar.y, w: r.w - BAR.bar.x - 30, h: BAR.bar.h }, fill = barFill(v.power, v.powerCap, b.w);
-  bar(c, b, [[fill, GOLD]]);
+  bar(c, b, [[fill, v.flameless ? INK : GOLD]]); // nothing comes in while their god has the temple's fire
   text(c, String(Math.floor(v.power)), r.x + r.w - 7, r.y + 8, INK[1], { align: 'r' });
   const lit = {};
   v.miracles.forEach((m, i) => {

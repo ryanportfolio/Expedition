@@ -773,7 +773,7 @@ export function create(game) {
     const r2 = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
     return {
       people: n.population, beds: n.cap, grain: n.grain, dwindling: dwindling(n.grain), wood: n.wood, ore: n.ore, kind: build.kind, tray, kinds: tray ? onOffer(tray) : [], fresh: offered().fresh.slice(),
-      mighty: game.systems.miracles?.mighty ? 1 + (Math.floor(time * 6) % 8) : 0, want: want(), wants: want()?.build ?? null, miracles: miracles(),
+      flameless: !!game.systems.rival?.flameless, mighty: game.systems.miracles?.mighty ? 1 + (Math.floor(time * 6) % 8) : 0, want: want(), wants: want()?.build ?? null, miracles: miracles(),
       splendour: Number.isFinite(st.town?.splendour) ? [Math.round(st.town.splendour), Math.round(st.town.rivalSplendour ?? 0)] : null,
       alignment: r2(st.alignment),
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),

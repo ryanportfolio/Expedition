@@ -219,6 +219,7 @@ const NIGHT = ramp('#0d0f1c', '#2a3350', '#46567f');
 const ICONS = {
   person: [{ k: INK[1], s: SKIN, b: BLUE[2] }, '..kkk../.ksssk./.ksssk./..kkk../.kbbbk./kbbbbbk/kbbbbbk/kkkkkkk'],
   flame: [{ k: CLAY[0], o: CLAY[3], y: GOLD[2], w: GOLD[3] }, '....k..../...kok.../..kook.../..kooyk../.kooyyok./.koyyyok./.koywyok./..kywyk../...kkk...'],
+  cold: [{ k: INK[2], o: PAPER[2], y: PAPER[3], w: PAPER[4] }, '....k..../...kok.../..kook.../..kooyk../.kooyyok./.koyyyok./.koywyok./..kywyk../...kkk...'],
   bowl: [{ k: INK[1], g: GOLD[2], c: CLAY[3], d: CLAY[2] }, '..g.g../.ggggg./kkkkkkk/kcccddk/.kccdk./..kkk..'],
   moon: [{ k: BLUE[0], w: BLUE[3] }, '..kkk../.kwwk../kwwk.../kwwk.../kwwwk.k/.kwwwk./..kkk..'],
   ball: [{ k: INK[1], r: RED[2], w: W }, '..kkk../.krrwk./krrwwrk/kwwwwrk/kwrrwwk/.krrwk./..kkk..'],
