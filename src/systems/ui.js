@@ -417,6 +417,11 @@ export function create(game) {
   // Winning people over shows: what they felt flies from the crowd to the goal bar.
   events.on('act', (p) => { if (p?.actor !== 'nature' && Number.isFinite(p?.x) && Number.isFinite(p?.y)) crowd = { x: p.x, y: p.y, name: p.weight < 0 ? 'skull' : 'heart' }; });
   events.on('belief-gain', (p) => { if (Number.isFinite(p?.x)) crowd = { x: p.x, y: p.y, name: p.how === 'scare' || p.how === 'fear' ? 'skull' : 'heart' }; });
+  // Worship that comes back from a miracle their god has caught (src/rival/shield.js) floats to its bar.
+  events.on('worship-back', ({ x, y, amount }) => {
+    const v = camera.worldToView(x, y, game.world.heightAt(x, y) + 4), p = layer.fromView(display, v.sx, v.sy), n = Math.min(10, Math.max(3, Math.round(amount / 2)));
+    for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: 'flame', x: p.x + ((i * 37) % 41) - 20, y: p.y + ((i * 23) % 25) - 16, at: time + 0.35 + i * 0.09, side: ((i * 53) % 21) / 10 - 1 });
+  });
   // What their god wins back flies off the bar again, to where it was won.
   events.on('belief-lost', ({ x, y, amount }) => {
     const v = camera.worldToView(x, y, game.world.heightAt(x, y)), p = layer.fromView(display, v.sx, v.sy), n = Math.min(9, Math.max(3, Math.round(amount * 300)));
@@ -821,7 +826,7 @@ export function create(game) {
       paint = (c) => {
         if (h) drawBands(c, h);
         base.play = paintPlay(c, L, v, hot, tip);
-        if (flights.length) { const G = base.play.goal, to = { x: G.rect.x + Math.max(4, G.fill) - 3, y: G.rect.y }; for (const f of flights) if (f.back) drawFlight(c, { ...f, ...to }, f, time); else drawFlight(c, f, to, time); }
+        if (flights.length) { const G = base.play.goal, to = { x: G.rect.x + Math.max(4, G.fill) - 3, y: G.rect.y }; for (const f of flights) if (f.name === 'flame') drawFlight(c, f, { x: L.miracles.x + (L.miracles.w >> 1), y: L.miracles.y + 6 }, time); else if (f.back) drawFlight(c, { ...f, ...to }, f, time); else drawFlight(c, f, to, time); }
         base.play.gestured = !!g;
         if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }

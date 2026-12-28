@@ -15,7 +15,7 @@ const FRAMES = { walk: 4, run: 4, freeze: 1, kneel: 1 };
 const DOFF = [0.35, 0.7, 1.05]; // s after which it is on to the next frame of taking its cuff off
 const HOP = 0.45; // s from one hop of its dance to the next
 const ID = -9700000, STEP = (Math.PI * 2) / 64; // of rotateSprite
-const STAR = hex('#ffe27a'), STARD = hex('#e8a53a'), DROP = hex('#a8d4ee'), WHITE = hex('#ffffff'), PINK = hex('#f3a0e0'), ZED = hex('#f6ead2'), INKY = hex('#1c0f26');
+const STAR = hex('#ffe27a'), STARD = hex('#e8a53a'), DROP = hex('#a8d4ee'), WHITE = hex('#ffffff'), PINK = hex('#f3a0e0'), ZED = hex('#f6ead2'), INKY = hex('#1c0f26'), LINEN = hex('#cfd3e6');
 const CLOUD = [hex('#3b2148'), hex('#5a3868'), hex('#7d5a8c')], RAIN = [hex('#c9b6ea'), hex('#8f7cc4')];
 
 export function createRivalDraw(game, god) {
@@ -68,7 +68,7 @@ export function createRivalDraw(game, god) {
     held(ctx, s, x, y, z);
     if (s.dome > 0.05) ring.push(ctx.list, world, x, y, R.guard.cover * Math.min(1, s.dome), 'rose', s.beat * 0.4);
     over.end = end ? (T ? T.at(end) : end) : null;
-    if (end || s.dome > 0.05 || s.cloud || s.hold === 'cloud' || s.spark > 0 || s.zap || s.pour > 0 || s.pose === 'sleep' || s.mode === 'stun') {
+    if (end || s.pose === 'droop' || s.dome > 0.05 || s.cloud || s.hold === 'cloud' || s.spark > 0 || s.zap || s.pour > 0 || s.pose === 'sleep' || s.mode === 'stun') {
       over.x = x; over.y = y; over.z = z; over.sortDepth = glove.sortDepth + 1; over.s = s;
       ctx.list.push(over);
     }
@@ -80,17 +80,27 @@ export function createRivalDraw(game, god) {
     it.sprite = s.hold.startsWith('bag') ? getSprite('rival-bag') : s.hold === 'tub' ? getSprite('rival-tub') : s.hold === 'basket' ? getSprite('rival-basket') : s.hold === 'umbrella' ? getSprite('rival-umbrella') : s.hold === 'stone' ? getSprite('rock', { size: 3, ore: true }) : getSprite('rival-loot', { what: s.hold });
     const side = down ? 26 : s.hold === 'bag' ? -20 : 0;
     it.x = x + side / 32; it.y = y - side / 32;
-    it.z = down ? world.heightAt(it.x, it.y) : s.hold === 'bag' ? z + 2.4 : s.hold === 'tub' ? z - 0.5 : s.hold === 'umbrella' ? z + 3.2 : s.hold === 'stone' ? z + 5.3 : z - (s.hold === 'basket' ? 1.5 : s.hold === 'cake' ? 0.9 : 0.5);
+    it.z = down ? world.heightAt(it.x, it.y) : s.hold === 'bag' ? z + 2.4 : s.hold === 'tub' ? z - 0.5 : s.hold === 'umbrella' ? z + 3.2 : s.hold === 'stone' ? z + 4.3 : z - (s.hold === 'basket' ? 1.5 : s.hold === 'cake' ? 0.9 : 0.5);
     it.flipX = s.face < 0; it.sortDepth = x + y + 3.4;
     ctx.list.push(it);
   }
 
   function dot(c, x, y, col, q = 256) { if (x >= 0 && y >= 0 && x < c.w && y < c.h) mix(c.buf, y * c.w + x, col, q); }
+  /** It gives in for now: a hankie on a stick, that sinks as its strength (share k spent) comes back. */
+  function whiteFlag(c, vx, vy, t, k) {
+    const x0 = vx - 22, foot = vy + 2, top = foot - 16 - Math.round(30 * k);
+    for (let y = top; y <= foot; y++) { dot(c, x0 - 1, y, INKY); dot(c, x0, y, STARD); dot(c, x0 + 1, y, INKY); }
+    for (let x = 0; x <= 22; x++) {
+      const y0 = top + Math.round(Math.sin(x * 0.42 - t * 5) * (x / 9)), tall = 14;
+      for (let y = -1; y <= tall; y++) dot(c, x0 - 2 - x, y0 + y, x === 22 || y < 0 || y === tall ? INKY : Math.sin(x * 0.42 - t * 5) < -0.35 ? LINEN : WHITE);
+    }
+  }
   /** Little stars going round. */
-  function stars(c, vx, vy, t) {
-    for (let i = 0; i < 4; i++) {
-      const a = t * 4 + i * 1.571, X = Math.round(vx + Math.cos(a) * 17), Y = Math.round(vy + Math.sin(a) * 5);
+  function stars(c, vx, vy, t, n = 4) {
+    for (let i = 0; i < n; i++) {
+      const a = t * 4 + (i * 6.2832) / n, X = Math.round(vx + Math.cos(a) * 17), Y = Math.round(vy + Math.sin(a) * 5);
       const col = Math.sin(a) > 0 ? STAR : STARD;
+      for (let q = -3; q <= 3; q++) for (let r = -1; r <= 1; r++) { dot(c, X + q, Y + r, INKY); dot(c, X + r, Y + q, INKY); }
       for (let q = -2; q <= 2; q++) { dot(c, X + q, Y, col); dot(c, X, Y + q, col); }
       dot(c, X, Y, WHITE);
     }
@@ -143,6 +153,8 @@ export function createRivalDraw(game, god) {
     const s = this.s, t = s.beat;
     if (s.dome > 0.05) dome(c, vx, vy, s);
     if (this.end) rope(c, vx, vy, this.end);
+    if (s.pose === 'droop') whiteFlag(c, vx, vy, t, s.spent / (s.spentAll || 1));
+    if (s.pose === 'droop') stars(c, vx + s.face * 4, vy - 48, t * 0.8, Math.max(1, Math.ceil((s.spent / (s.spentAll || 1)) * 6)));
     if (s.mode === 'stun') stars(c, vx, vy - 22, t);
     if (s.pour > 0) for (let i = 0; i < 9; i++) { const q = (t * 2.4 + i * 0.37) % 1, X = Math.round(vx + s.face * (4 + q * 5 + (i % 3))), Y = Math.round(vy + 2 + q * 24); dot(c, X, Y, DROP); dot(c, X, Y + 1, DROP); }
     if (s.pose === 'sleep') for (let i = 0; i < 3; i++) { // z z z

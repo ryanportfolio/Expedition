@@ -149,13 +149,13 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
 {
   const HOLD = 1.4;
   /** A game with an orb of `m` in the hand over their village at (dx, dy) from its middle, for `secs`. */
-  function aim(m, { power = 70, secs = HOLD, dx = 0, dy = 0, wary = true } = {}) {
+  function aim(m, { power = 70, secs = HOLD, dx = 0, dy = 0, wary = true, caught = 1 } = {}) {
     const game = newGame({ seed: 6 }), r = game.world.sites.rival;
     game.input.now = () => game.clock.time * 1000;
     run(game, 25);
     game.systems.village.sim.setDay(0.62);
     game.systems.alignment.tuning.splendourPull = 0;
-    S(game).wary = wary; S(game).next = 999;
+    S(game).wary = wary; S(game).next = 999; S(game).caught = caught;
     game.state.power = power;
     game.camera.centerOn(r.x, r.y, game.world.heightAt(r.x, r.y));
     run(game, 0.1);
@@ -174,14 +174,28 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
     let landed = 0, caught = 0;
     game.events.on('miracle-cast', () => landed++); game.events.on('miracle-caught', () => caught++);
     check(S(game).pose === 'cup' && S(game).dome === 1, `${m}: it holds its dome there before anything falls (${S(game).pose})`);
+    const paid = game.state.power;
     drop(game);
     check(caught === 1 && landed === 0, `${m} is caught`);
+    run(game, 2.2);
+    const back = game.state.power - paid + MIRACLES.costs[m];
+    check(back >= Math.round(MIRACLES.costs[m] * RIVAL.guard.refund) && back < MIRACLES.costs[m] * 0.6, `${m}: ${back.toFixed(0)} of its ${MIRACLES.costs[m]} worship comes back`);
+    check(m !== 'meteor' || game.systems.miracles.show.ground.tiles.size > 0, 'the ground keeps the mark');
     run(game, 6);
     check(hp() >= before - 1e-6 && S(game).spent > 10 && S(game).pose === 'droop', `${m}: nothing is harmed, and it is worn out (${S(game).spent.toFixed(0)} s)`);
     check(game.state.belief > 0 && game.state.belief < 0.02, `${m}: they saw a little of it (${(game.state.belief * 100).toFixed(1)}%)`);
     game.state.power = 70;
     game.systems.hand.takeOrb(m); run(game, HOLD); drop(game);
     check(landed === 1, `${m}: the next one gets through`);
+  }
+  // no hero at first
+  for (const [m, dares] of [['rain', true], ['heal', true], ['fire', true], ['lightning', false], ['bounty', false], ['meteor', false]]) {
+    const game = aim(m, { caught: 0 });
+    check(dares ? S(game).pose === 'cup' : S(game).pose === 'shy' && S(game).dome === 0, `${m}: before its first catch it ${dares ? 'dares' : 'hides from'} that (${S(game).pose})`);
+    if (m !== 'rain') continue;
+    drop(game);
+    run(game, 10, () => S(game).spent > 0);
+    check(S(game).spent > RIVAL.guard.recover[1], `and its first catch wears it out longest (${S(game).spent.toFixed(0)} s)`);
   }
   const casts = (game) => { const n = { landed: 0, caught: 0 }; game.events.on('miracle-cast', () => n.landed++); game.events.on('miracle-caught', () => n.caught++); return n; };
   const feint = aim('fire'), f = casts(feint);
@@ -225,7 +239,8 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
   const storm = answer('storm');
   check(run(storm, 10, () => S(storm).storm), 'it brews a storm and lets it go');
   const from = Math.hypot(S(storm).storm.x - storm.world.sites.rival.x, S(storm).storm.y - storm.world.sites.rival.y);
-  check(from < 6 && R(storm).focus() !== null, 'which starts from its village, with a marker on it');
+  const seenAt = (game, x, y, far) => { const f = R(game).focus(); return !!f && Math.hypot(f.x - x, f.y - y) < far; };
+  check(from < 6 && seenAt(storm, S(storm).storm.x, S(storm).storm.y, 0.5), 'which starts from its village, with the marker on the storm');
   check(run(storm, 40, () => S(storm).storm.phase === 'rage'), 'and drifts to the town');
   run(storm, 20, () => !S(storm).storm);
   check(Math.abs(storm.state.belief - (0.4 - RIVAL.answer.costs.storm)) < 1e-9 && storm.world.query({ kind: 'building' }).every((b) => b.owner !== 'player' || b.hp > 0.7), `left alone it costs a few hearts and tiles, no more (${storm.state.belief.toFixed(3)})`);
@@ -250,6 +265,8 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
 
   const lured = answer('basket');
   check(run(lured, 60, () => S(lured).leavers), 'a hamper wins some neighbours over');
+  const last = S(lured).leavers.ids.map((id) => lured.world.get(id));
+  check(last.some((v) => seenAt(lured, v.x, v.y, 0.5)), 'the marker is on one of the walkers');
   const n = S(lured).leavers.ids.length, people = folk(lured, 'player').length;
   check(n >= 1 && n <= 3, `${n} of them`);
   check(run(lured, 150, () => !S(lured).leavers), 'they walk there');
@@ -274,6 +291,7 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
   for (const [pull, won] of [[6, true], [0.5, false]]) {
     const dare = answer('dare');
     run(dare, 60, () => S(dare).rope !== null);
+    check(seenAt(dare, S(dare).x, S(dare).y, 3) && seenAt(dare, dare.world.get(S(dare).rope).x, dare.world.get(S(dare).rope).y, 3), 'the marker is on the rope between them');
     const p = S(dare).prank, e = dare.world.get(S(dare).rope), hand = dare.systems.hand.state;
     e.held = true; hand.held = [e.id];
     dare.systems.hand.update = () => {};

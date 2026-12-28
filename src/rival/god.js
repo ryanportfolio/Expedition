@@ -39,7 +39,7 @@ const fresh = () => ({
   next: R.first, held: 0, visits: 0, beaten: 0, got: 0, met: 0, grudge: 0, sting: 0, paidAt: -999, last: [],
   prank: null, job: null, route: null, ri: 0, told: [], froze: 0, freeze: 0, giantT: 0, burden: 0,
   loot: null, lootKind: null, body: null, spin: 0, wet: 0, soot: 0, effort: 0,
-  guard: null, dome: 0, spent: 0, catching: null, caught: 0, wary: false, answer: null, answered: -999, lastAnswer: null, storm: null, leavers: null, cameAt: 0, hitAt: -99, greeted: false, hushed: 0, rope: null, basket: null,
+  guard: null, dome: 0, spent: 0, spentAll: 0, catching: null, caught: 0, wary: false, answer: null, answered: -999, lastAnswer: null, storm: null, leavers: null, cameAt: 0, hitAt: -99, greeted: false, hushed: 0, rope: null, basket: null,
   strays: [], dark: [], cloud: 0, spark: 0, zap: null, hold: null, sneak: false, vh: 0, rude: false,
 });
 
@@ -291,7 +291,7 @@ export function createGod(game) {
     if (!RUDE.has(s.mode) && s.mode !== 'tug') return;
     if (s.mode === 'leave' && !c.loot() && s.t > 0.5) { return; }
     lose(why); pay(R.pay.scare);
-    s.mode = 'shy'; s.t = 0; s.route = null;
+    s.mode = 'shy'; s.t = 0; s.route = null; s.rude = true;
     say('yelp');
   }
   function shy(dt) {
