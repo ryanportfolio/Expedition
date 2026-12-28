@@ -249,7 +249,7 @@ export function createSigns(game, sim) {
       }
       // ---- wants
       const want = towns.player.want;
-      if (!want || game.state.screen === 'title' || game.state.scene) return;
+      if (!want || sim.festival.state || game.state.screen === 'title' || game.state.scene) return;
       const turn = Math.floor(time / THINK);
       if (turn !== thinkTurn) { thinkTurn = turn; thinking = thinkers(sim.village('player'), 1 + Math.round(want.urgency * (MAX_THINKERS - 1))); }
       if (time % THINK > THINK - 1.5) return;

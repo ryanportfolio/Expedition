@@ -383,7 +383,7 @@ section('panels keep the pointer', () => {
 });
 
 section('planning a building', () => {
-  for (const k of BUILD_KINDS) ok(costOf(k) === KINDS[k].cost && costOf(k) > 0, `${k} costs ${costOf(k)} wood (village config)`);
+  for (const k of BUILD_KINDS) ok(costOf(k) === KINDS[k].cost && (costOf(k) > 0 || KINDS[k].tab === 'trim'), `${k} costs ${costOf(k)} wood (village config)`);
   ok(reasonText('water') === 'cannot build on water' && reasonText('something new') === 'something new', 'village reasons read as player text');
   const game = newGame(), { world, camera, events } = game, ui = game.systems.ui, vs = game.systems.village, s = game.input.synth;
   run(game, DT);

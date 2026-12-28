@@ -52,7 +52,8 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
   const miracles = { x: Math.max(from, Math.min(Math.round((W - mw) / 2), to - mw)), y: base(MIRACLES.h), w: mw, h: MIRACLES.h };
   const doing = giantCard && words ? { x: giantCard.x + giantCard.w + 5, y: giantCard.y + 24, w: Math.min(words + 14, miracles.x - giantCard.x - giantCard.w - 10), h: 18 } : null;
   // a low window lays them out in one row
-  const T = BUILD.tile, wide = H < 290 && W > kinds * T.step + 2 * BUILD.pad + 2 * MARGIN ? kinds : BUILD.cols;
+  const T = BUILD.tile, wide = H < 290 && W > kinds * T.step + 2 * BUILD.pad + 2 * MARGIN ? kinds
+    : kinds <= 12 ? BUILD.cols : build.y - Math.ceil(kinds / 6) * T.row > 60 ? 6 : 9; // a long list lies wider
   const cols = Math.min(wide, kinds), rows = Math.ceil(kinds / wide);
   const tw = cols * T.step - (T.step - T.w) + 2 * BUILD.pad, th = rows * T.row - (T.row - T.h) + 2 * BUILD.pad + 3;
   const trayRect = tray && kinds ? { x: W - MARGIN - tw, y: build.y - RIBBON - 6 - th, w: tw, h: th } : null;

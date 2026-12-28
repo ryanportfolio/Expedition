@@ -280,7 +280,7 @@ export function create(game) {
     if (covered() || heldList().length || !(miracle in TUNING.costs)) return false;
     const at = pointer && Number.isFinite(pointer.sx) ? input.toWorld(pointer.sx, pointer.sy) : p.hit ? p : null;
     const x = at?.x ?? hand.x, y = at?.y ?? hand.y;
-    const cost = TUNING.costs[miracle], power = game.state.power ?? 0;
+    const cost = game.systems.miracles.price(miracle), power = game.state.power ?? 0;
     if (power < cost) { events.emit('miracle-fizzle', { miracle, x, y, cost, power }); return false; }
     const e = game.systems.miracles.orbs.conjure(miracle);
     if (!e) return false;

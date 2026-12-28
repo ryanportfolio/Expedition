@@ -530,7 +530,7 @@ function session(seed) {
   game.events.on('village-converted', (p) => trace.push(['converted', game.clock.ticks, p.how]));
   const ring = game.systems.alignment.ring();
   const mir = game.systems.miracles;
-  for (let s = 0; s < 150 && !game.state.won; s++) {
+  for (let s = 0; s < 320 && !game.state.won; s++) {
     const r = game.rng.next();
     if (r < 0.3) mir.cast('heal', ring.x + game.rng.range(-4, 4), ring.y + game.rng.range(-4, 4), { free: true });
     else if (r < 0.4) mir.cast('rain', 20, 40, { free: true });

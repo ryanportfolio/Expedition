@@ -30,6 +30,7 @@ export function createStreets(world, paths) {
   let cost = new Float64Array(0), from = new Int32Array(0), dir = new Int8Array(0), seen = new Int32Array(0), mark = 0;
   let tiles = []; // street tile indices, back to front
   let looks = [], looksAt = -1; // each tile's sprite, picked afresh now and then
+  let paved = new Set(); // tiles the player laid a path on
   const joined = new Set(); // ids of buildings whose doorstep is on a street
 
   function sync() {
@@ -37,7 +38,7 @@ export function createStreets(world, paths) {
     mapRef = world.height; W = world.w; N = W * world.h; surf = surfaceHeights(world);
     on = new Uint8Array(N); wear = new Float32Array(N); taken = new Uint8Array(N);
     cost = new Float64Array(N); from = new Int32Array(N); dir = new Int8Array(N); seen = new Int32Array(N); mark = 0;
-    tiles = []; joined.clear();
+    tiles = []; joined.clear(); paved = new Set();
   }
 
   const free = (x, y) => paths.walkable(x, y) && !taken[y * W + x];
@@ -102,6 +103,7 @@ export function createStreets(world, paths) {
       }
     }
     looksAt = -1;
+    for (const i of paved) if (!taken[i]) { on[i] = 1; wear[i] = Math.max(wear[i], WEAR.cobble * 2); } else paved.delete(i);
     tiles = [];
     for (let i = 0; i < N; i++) if (on[i]) tiles.push(i);
     tiles.sort((a, b) => (a % W) + Math.floor(a / W) - (b % W) - Math.floor(b / W) || a - b);
@@ -132,12 +134,16 @@ export function createStreets(world, paths) {
     built: (i) => taken[i] === 1,
     step(i) { if (on[i]) wear[i]++; },
     get tiles() { return tiles; },
+    /** Lays a path on tile i, or takes it up again. */
+    pave(i) { sync(); if (paved.has(i)) { paved.delete(i); wear[i] = 0; } else paved.add(i); },
+    paved: (i) => paved.has(i),
     clear() { mapRef = null; sync(); },
-    save: () => ({ on, wear, taken, tiles, joined }),
+    save: () => ({ on, wear, taken, tiles, joined, paved }),
     load(s) {
       mapRef = null;
       sync();
       ({ on, wear, taken, tiles } = s);
+      paved = s.paved ?? new Set();
       for (const id of s.joined) joined.add(id);
       looksAt = -1;
     },
