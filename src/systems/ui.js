@@ -336,6 +336,7 @@ export function create(game) {
   let came = 0;
   events.on('migrants-leave', ({ count }) => { if (!st.won) tell(count > 1 ? `${count} of them are on their way` : 'One of them is on the way', ''); });
   events.on('migrants-arrive', ({ count }) => {
+    if (st.won) return; // the feast says it
     if (!came) proclaim('New neighbours', `${count} of their people came to live with you.`);
     else tell(count > 1 ? `${count} new neighbours` : 'A new neighbour', '');
     came += count;

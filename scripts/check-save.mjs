@@ -154,6 +154,20 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(!w.held && b.world.tile(Math.floor(w.x), Math.floor(w.y)).ground >= 2, 'someone held over the sea when the game was saved stands on dry land after loading');
 }
 
+// ---- a village won in the dead of night: its people come out of their houses to kneel
+{
+  const a = untold(newGame(8)), r = a.world.sites.rival;
+  a.state.screen = 'play';
+  run(a, 20);
+  a.systems.village.sim.setDay(0.26);
+  run(a, 50);
+  const near = () => a.world.query({ kind: 'villager', x: r.x, y: r.y, r: 22 }).filter((v) => v.job !== 'child'), asleep = near().filter((v) => v.inside).length;
+  a.state.belief = 1;
+  run(a, 3.6);
+  const down = near().filter((v) => v.pose === 'kneel').length;
+  check(asleep >= 5 && down >= near().length * 0.7, `${down} of ${near().length} kneel, ${asleep} of them had been asleep`);
+}
+
 // ---- saved in the middle of the feast: it goes on, with the panels back
 {
   const a = untold(newGame(6));

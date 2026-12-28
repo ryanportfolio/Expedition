@@ -21,6 +21,8 @@ const BEAT = 0.9; // seconds
 const DUSK = { awe: 0.235, fear: 0.105 }; // hour of the feast, as a share of a day: blue night, or sundown
 const RED = [1.62, 0.8, 0.56]; // the light under a burning sky, as shares of the hour's own
 
+const MOON = [1.5, 1.42, 1.18];
+
 const ease = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
 export function createFeast(game, lights) {
@@ -64,7 +66,13 @@ export function createFeast(game, lights) {
     const S = sim(), r = world.sites.rival, kind = s.how === 'awe';
     if (s.t <= dt * 1.5) for (const v of world.query({ kind: 'villager', x: r.x, y: r.y, r: 22 })) {
       if (!(v.hp > 0) || v.held || v.airborne || v.migrant) continue;
-      v.flee = 0;
+      if (v.inside) { // out of bed and in front of the door
+        const b = world.get(v.inside);
+        S.wake(v, 60);
+        const spots = b?.tx === undefined ? [] : [[b.tx + (v.id % b.fw), b.ty + b.fh], [b.tx + b.fw, b.ty + (v.id % b.fh)]].filter(([x, y]) => open(x, y));
+        if (spots.length) { const [x, y] = spots[v.id % spots.length]; world.move(v, x + 0.3 + (v.id % 3) * 0.2, y + 0.3 + (v.id % 4) * 0.15, world.heightAt(x + 0.5, y + 0.5)); }
+      } else S.wake(v, 60);
+      v.flee = 0; v.path = null; v.work = null; v.plan = null;
       const d = Math.hypot(v.x - r.x, v.y - r.y), late = 0.5 + d * 0.09 + (v.id % 4) * 0.12;
       const end = THEIRS - late - (kind ? 2.4 : 0.6);
       S.feel(v, r.x + 0.5, r.y + 0.5, kind ? [['point', 0.6, 'wonder'], ['kneel', end - 0.6, null], ['cheer', 2.4, v.id % 3 ? 'heart' : 'spark']] : [['cower', 1.4, 'shout'], ['kneel', end - 1.4, null], ['cower', 0.6, null]], late);
@@ -165,6 +173,8 @@ export function createFeast(game, lights) {
     if (k !== before) sim().shiftDay(s.turn * (k - before));
     if (!game.motion.enabled) return;
     const show = game.systems.miracles.show.sky;
+    // won in the dark, their village lies in a good moon, or nobody would see it turn
+    if (s.phase === 'theirs' && sim().day > 0.13 && sim().day < 0.45) { const m = Math.min(1, s.t / 1.5, (THEIRS - s.t) / 1.5); show.hold = MOON.map((c) => 1 + (c - 1) * Math.max(0, m)); return; }
     if (s.how === 'awe') { show.hold = null; return; }
     const red = Math.min(k, ease((FEAST - s.t) / 5));
     show.hold = red > 0.02 ? RED.map((c) => 1 - (1 - c) * red) : null;

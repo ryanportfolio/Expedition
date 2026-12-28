@@ -1859,6 +1859,8 @@ export function createVillageSim(game) {
     /** For a scene (src/voyage/): what a villager is made to feel (react.js), and send(v, tile), which
      * walks v to a tile; the job waits as long as v.wait is kept above 0. False when there is no way. */
     feel: feelings.feel,
+    /** Gets v out of the house and keeps them up for `seconds`, whatever the hour. */
+    wake(v, seconds) { if (v.inside) lives.leave(v); v.upUntil = Math.max(v.upUntil ?? 0, time + seconds); },
     /** A new villager of the player's at (x, y): somebody coming ashore. */
     settle: (x, y, child = false, age = 0) => (child ? lives.child('player', x, y, null, null, null, age) : spawnVillager('player', x, y)),
     send(v, tile) {
