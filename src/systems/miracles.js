@@ -7,7 +7,7 @@
 // MIRACLE_LIST in tuning.js names every miracle with its cost, kindness and one-line description.
 //
 // Events out: `miracle-cast { miracle, x, y }`, `act { actor: 'player', verb: 'cast', target, weight,
-// x, y }`, `rain { x, y, r, dt }` each tick while raining, `heal { x, y, r, amount }`,
+// x, y, awe }` when it lands, `rain { x, y, r, dt }` each tick while raining, `heal { x, y, r, amount }`,
 // `strike { x, y, r, power }` (a bolt, or a meteor with power 2), `meteor-impact { x, y, r }`,
 // `bounty { x, y, r }` once everything has landed, `villager-saved { id, x, y }` when a heal brings
 // back the dying, and `miracle-fizzle { miracle, x, y, cost, power }` when an orb lands
@@ -33,8 +33,9 @@ export function create(game) {
   const fire = createFire(game, { isWet: effects.isWet, show });
 
   /** Casts `miracle` at (x, y). Pays its cost unless `free`; without enough power the cast fizzles
-   * (a small puff, no effect) and returns false. Throws on an unknown miracle name. */
-  function cast(miracle, x, y, { free = false, z } = {}) {
+   * (a small puff, no effect) and returns false. `force` 0..1: how fast the orb was thrown; a hard throw
+   * makes a bigger show and counts for a little more. Throws on an unknown miracle name. */
+  function cast(miracle, x, y, { free = false, z, force = 0 } = {}) {
     if (!MIRACLES.includes(miracle)) throw new Error(`miracles.cast: unknown miracle "${miracle}"`);
     const cost = TUNING.costs[miracle];
     const power = Number.isFinite(game.state.power) ? game.state.power : 0;
@@ -45,13 +46,18 @@ export function create(game) {
     }
     if (!free) game.state.power = power - cost;
     show.sync();
-    effects.apply[miracle](x, y);
-    game.events.emit('miracle-cast', { miracle, x, y });
-    game.events.emit('act', { actor: 'player', verb: 'cast', target: miracle, weight: TUNING.weights[miracle], x, y });
+    const { at, awe } = effects.apply[miracle](x, y);
+    if (force > 0.15) show.flare(miracle, x, y, force);
+    game.events.emit('miracle-cast', { miracle, x, y, force });
+    // Belief and alignment answer when the thing lands, not when the orb breaks.
+    effects.later(at, () => game.events.emit('act', {
+      actor: 'player', verb: 'cast', target: miracle, weight: TUNING.weights[miracle], x, y,
+      awe: Math.min(TUNING.awe.max, awe() + TUNING.awe.thrown * force),
+    }));
     return true;
   }
 
-  const orbs = createOrbs(game, { resolve: (miracle, x, y, z) => cast(miracle, x, y, { z }) });
+  const orbs = createOrbs(game, { resolve: (miracle, x, y, z, force) => cast(miracle, x, y, { z, force }), show });
 
   return {
     cast,
@@ -64,11 +70,12 @@ export function create(game) {
     show,
     /** True while a cast is still coming down: a bad moment to save, since what is on its way is not kept. */
     get busy() { return effects.pending > 0; },
-    save: () => ({ orbs: orbs.save(), effects: effects.save(), fire: fire.save() }),
+    save: () => ({ orbs: orbs.save(), effects: effects.save(), fire: fire.save(), marks: show.save() }),
     load(s) {
       game.fx.clear();
       show.sync();
       show.clear();
+      show.load(s?.marks);
       orbs.load(s?.orbs);
       effects.load(s?.effects);
       fire.load(s?.fire);

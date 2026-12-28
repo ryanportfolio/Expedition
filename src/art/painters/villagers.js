@@ -1,4 +1,4 @@
-// Villager painter: `villager { job, pose, frame, facing, owner, glow }`, about 11 px tall standing.
+// Villager painter: `villager { job, pose, frame, facing, owner, glow, off, lamp, hue }`, about 11 px tall standing.
 //
 // A villager is assembled from parts on a small grid: head (5 x 4, big enough to
 // carry two eyes), torso (3 wide, belt, hem),
@@ -11,7 +11,8 @@
 //
 // Jobs read at a glance by tool and dress: farmer = straw hat + hoe, forester = rolled sleeves
 // + axe, miner = dark cap + pick, builder = leather apron + mallet, worshipper = coloured hood and long pale
-// robe, breeder = rose headscarf, idle = plain.
+// robe, idle = plain. A child is a head shorter with a big head, in one of three bright smocks (`hue`).
+// `off`: time off, so the tool stays at home. `lamp`: a lantern in the free hand (watchmen at night).
 // `glow` (a job set by the hand, step 4 of docs/gameplay-spec.md): the outline is drawn in the job's
 // colour (JOB_GLOW) instead of ink. Every glow ramp is one that does not shift with alignment, so a
 // job's colour reads the same in a good and an evil town.
@@ -20,6 +21,8 @@
 // that do not shift with alignment, so the rival never changes with the player.
 //
 // Reactions (src/village/react.js): cheer (hops, arms up), kneel, point, wave, cower, dizzy, angry.
+// Off the job (src/village/lives.js): sit, sip, dance, chat, fish, sweep, water, plant, bucket (running with
+// one), douse (throwing it), mourn, stretch, reach (a hand up), doze.
 //
 // `breath` (idle only): the shoulders and head sink a pixel, the low half of a breath.
 //
@@ -29,13 +32,14 @@
 import { idx } from '../palette.js';
 import { createSprite, line, mirror, outline, px, trim } from '../sprite.js';
 
-const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'breeder', 'idle'];
+const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'idle', 'child'];
 
 /** Outline colour [ramp, shade] of a villager whose job the hand set, by job. */
 export const JOB_GLOW = Object.freeze({
-  farmer: ['fire', 5], forester: ['heal', 4], miner: ['lightning', 3], builder: ['fire', 3], worshipper: ['lightning', 5], breeder: ['rose', 5],
+  farmer: ['fire', 5], forester: ['heal', 4], miner: ['lightning', 3], builder: ['fire', 3], worshipper: ['lightning', 5],
 });
-const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry'];
+const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry',
+  'sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze'];
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
 
 // Canvas: body grid (0, 0) = top-left of the head row when standing; feet on row 9.
@@ -71,6 +75,8 @@ const LEGS = {
     [[4, 7, 'N'], [3, 8, 'N'], [2, 8, 'f'], [5, 7, 'F'], [5, 8, 'F'], [5, 9, 'f'], [6, 9, 'f']],
   ],
   // Kneeling (body lowered 2): shins flat behind, near knee forward under the hem.
+  // Sitting on the ground (body lowered 3), knees up in front.
+  sit: [[3, 9, 'F'], [4, 9, 'F'], [5, 9, 'N'], [6, 8, 'N'], [7, 8, 'N'], [8, 9, 'N'], [9, 9, 'f'], [7, 9, 'F']],
   kneel: [[1, 9, 'f'], [2, 9, 'F'], [3, 9, 'F'], [4, 9, 'N'], [5, 9, 'N'], [6, 9, 'N'], [6, 8, 'N']],
 };
 
@@ -122,8 +128,8 @@ const TOOL = {
   builder: { kind: 'mallet', swing: 'chop', len: 4 },
 };
 
-function frameSpec(job, pose, f) {
-  const tool = TOOL[job];
+function frameSpec(job, pose, f, off = false) {
+  const tool = off ? null : TOOL[job];
   switch (pose) {
     case 'walk': {
       const w = walkFrame(f);
@@ -165,6 +171,38 @@ function frameSpec(job, pose, f) {
       return { legs: f % 2 ? LEGS.stand : LEGS.walk[1], lean: [-1, 0, 1, 0][f], back: [1, 1], front: [7, 5] };
     case 'angry':
       return { legs: LEGS.stand, lean: f % 2, back: [1, 5], front: f % 2 ? [8, 1] : [8, -1] };
+    case 'sit':
+      return { legs: LEGS.sit, dy: 3, lean: [0, 0, 1, 0][f], back: [[3, 5], [3, 5], [4, 5], [2, 1]][f], front: [[7, 4], [7, 4], [7, 4], [8, 2]][f] };
+    case 'doze':
+      return { legs: LEGS.sit, dy: 3, lean: 1, bow: f > 1 ? 1 : 0, back: [4, 5], front: [6, 5] };
+    case 'sip':
+      return { legs: LEGS.stand, lean: f === 2 ? -1 : 0, back: [2, 5], front: [[7, 4], [7, 3], [6, 1], [7, 3]][f], mug: true };
+    case 'dance':
+      return [
+        { legs: LEGS.walk[0], dy: 1, back: [0, 1], front: [8, -1] }, { legs: LEGS.stand, hop: 2, back: [0, -1], front: [8, -1] },
+        { legs: LEGS.walk[2], dy: 1, back: [0, -1], front: [8, 1] }, { legs: LEGS.stand, hop: 1, back: [1, 4], front: [7, 4] }][f];
+    case 'chat':
+      return { legs: LEGS.stand, lean: f === 2 ? 1 : 0, back: [[2, 5], [2, 5], [2, 5], [1, 3]][f], front: [[6, 5], [8, 3], [8, 2], [7, 4]][f] };
+    case 'fish':
+      return { legs: LEGS.stand, lean: f === 3 ? -1 : 0, back: [5, 4], front: [7, 4], rod: f };
+    case 'sweep':
+      return { legs: f % 2 ? LEGS.stand : LEGS.walk[1], lean: f === 2 ? 1 : 0, back: [[4, 3], [5, 3], [6, 3], [5, 3]][f], front: [[6, 5], [7, 5], [8, 5], [7, 5]][f], broom: [-128, -92, -56, -84][f] };
+    case 'water':
+      return { legs: LEGS.stand, lean: 0, back: [2, 5], front: [8, f % 2 ? 4 : 3], can: f };
+    case 'plant':
+      return { legs: LEGS.kneel, dy: 2, lean: 1, back: [[6, 5], [6, 6], [7, 6], [6, 6]][f], front: [[7, 5], [8, 6], [8, 5], [7, 6]][f] };
+    case 'bucket':
+      return { legs: LEGS.run[f], lean: 1, dy: f % 2 ? 0 : 1, back: [[1, 1], [2, 0], [1, 1], [0, 2]][f], front: [7, 5], pail: 'full' };
+    case 'douse':
+      return [
+        { legs: LEGS.stand, dy: 1, back: [1, 5], front: [2, 6], pail: 'full' }, { legs: LEGS.walk[0], dy: 1, lean: 1, back: [6, 3], front: [8, 2], pail: 'throw' },
+        { legs: LEGS.walk[0], dy: 1, lean: 1, back: [7, 1], front: [9, 1], pail: 'gone' }, { legs: LEGS.stand, back: [2, 5], front: [7, 5], pail: 'empty' }][f];
+    case 'mourn':
+      return { legs: LEGS.stand, bow: 1, lean: 1, back: [4, 5], front: f === 3 ? [6, 1] : [5, 5] };
+    case 'stretch':
+      return { legs: LEGS.stand, lean: [0, -1, -1, 0][f], back: [[1, 1], [0, -1], [0, -2], [1, 1]][f], front: [[7, 1], [8, -1], [8, -2], [7, 1]][f] };
+    case 'reach':
+      return { legs: LEGS.walk[0], dy: 1, lean: 1, back: [2, 5], front: f % 2 ? [9, 5] : [9, 6] };
     default: {
       const hold = tool && HOLD[job].idle;
       const base = { legs: LEGS.stand, ...standHands };
@@ -176,17 +214,19 @@ function frameSpec(job, pose, f) {
 // ---- colors ----------------------------------------------------------------------------------
 
 const HAIR = {
-  farmer: ['ui-ink', 2], forester: ['ink', 1], miner: ['ink', 2], builder: ['skin', 1], worshipper: ['ui-ink', 2], breeder: ['ink', 3], idle: ['ui-ink', 3],
+  farmer: ['ui-ink', 2], forester: ['ink', 1], miner: ['ink', 2], builder: ['skin', 1], worshipper: ['ui-ink', 2], idle: ['ui-ink', 3], child: ['ui-parchment', 3],
 };
 
 /** Tunic of the player's people by job: [ramp, shade of its lit side]. Warm and pale colours stand out
  * on grass; the ramps other than the player's cloth hold still when the land turns good or evil. */
 const TUNIC = {
-  farmer: ['cloth-player', 5], forester: ['clay', 5], miner: ['lightning', 7], builder: ['fire', 7], worshipper: ['ui-parchment', 7], breeder: ['rose', 4], idle: ['cloth-player', 6],
+  farmer: ['cloth-player', 5], forester: ['clay', 5], miner: ['lightning', 7], builder: ['fire', 7], worshipper: ['ui-parchment', 7], idle: ['cloth-player', 6],
 };
+/** Children's smocks, by `hue`: yellow, rose, green. The rival's children wear their own cloth, lighter. */
+const SMOCK = [['fire', 6], ['rose', 6], ['heal', 5]];
 
-function palette(job, owner) {
-  const [cloth, top] = owner === 'rival' ? ['cloth-rival', 6] : TUNIC[job] ?? TUNIC.idle;
+function palette(job, owner, hue = 0) {
+  const [cloth, top] = owner === 'rival' ? ['cloth-rival', job === 'child' ? 7 : 6] : job === 'child' ? SMOCK[hue % 3] : TUNIC[job] ?? TUNIC.idle;
   const [hr, hs] = HAIR[job] ?? HAIR.idle;
   return {
     h: idx(hr, hs + 1), H: idx(hr, hs),
@@ -199,7 +239,8 @@ function palette(job, owner) {
     // dress
     hat: idx('thatch', 6), hatS: idx('thatch', 4), hatD: idx('thatch', 3),
     cap: idx('ui-ink', 4), capS: idx('ui-ink', 2), lamp: idx('fire', 6),
-    scarf: idx('rose', 6), scarfS: idx('rose', 4),
+    straw: idx('thatch', 6), strawS: idx('thatch', 4), drop: idx('hand-glow', 6), dropHi: idx('hand-glow', 7), foam: idx('ui-parchment', 7), ale: idx('fire', 5),
+    line: idx('ui-parchment', 5), flame: idx('fire', 6), flameHi: idx('fire', 7), brass: idx('fire', 3),
     hood: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 6), hoodS: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 4),
     robe: idx(cloth, top - 1), robeS: idx(cloth, top - 3),
     apron: idx('ui-parchment', 3), apronS: idx('ui-parchment', 2),
@@ -212,9 +253,10 @@ function palette(job, owner) {
 // ---- assembly --------------------------------------------------------------------------------
 
 /** Figure as a grid map key "x,y" -> tag, before colors. Later writes win. */
-function assemble(job, pose, f, facing, breath) {
-  const spec = frameSpec(job, pose, f);
-  const dy = (spec.dy ?? 0) + (breath ? 1 : 0), lean = spec.lean ?? 0;
+function assemble(job, pose, f, facing, breath, off) {
+  const spec = frameSpec(job, pose, f, off);
+  const small = job === 'child' ? 2 : 0; // a child: two rows less body, one less leg to stand on
+  const dy = (spec.dy ?? 0) + (breath ? 1 : 0) + small, lean = spec.lean ?? 0, bow = spec.bow ?? 0;
   const back = facing === 'ne';
   const parts = { back: [], body: [], front: [] };
   const put = (layer, x, y, tag) => parts[layer].push([x, y, tag]);
@@ -222,9 +264,9 @@ function assemble(job, pose, f, facing, breath) {
   // Back arm (behind the torso).
   armLine(parts.back, [2, 3 + dy], spec.back, 'armBack', 'handBack', dy);
   // Legs (not lowered: they reach the ground), torso and head (lowered by dy).
-  for (const [x, y, t] of spec.legs) put('body', x, y, t);
-  TORSO.forEach((row, r) => row.forEach((t, c) => put('body', 3 + c, 3 + r + dy, t)));
-  (back ? HEAD.ne : HEAD.se).forEach((row, r) => [...row].forEach((t, c) => { if (t !== '.') put('body', 2 + c + lean, r - 1 + dy, t); }));
+  for (const [x, y, t] of spec.legs) if (y > 6 + small / 2) put('body', x, y, t);
+  (small ? [TORSO[0], TORSO[3]] : TORSO).forEach((row, r) => row.forEach((t, c) => put('body', 3 + c, 3 + r + dy, t)));
+  (back ? HEAD.ne : HEAD.se).forEach((row, r) => [...row].forEach((t, c) => { if (t !== '.') put('body', 2 + c + lean, r - 1 + dy + bow, t); }));
   // Front arm (over the torso), then the tool.
   armLine(parts.front, [6, 3 + dy], spec.front, 'armFront', 'handFront', dy);
   return { spec, parts, dy, lean };
@@ -269,11 +311,6 @@ function dress(job, fig) {
     for (let x = 2; x <= 6; x++) body.push([x + lean, headTop, x > 4 ? 'capS' : 'cap']);
     for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, x === 5 ? 'capS' : 'cap']);
     body.push([5 + lean, headTop, 'lamp']);
-  } else if (job === 'breeder') {
-    // Rose headscarf over the hair, tied at the back of the head.
-    for (let x = 2; x <= 6; x++) body.push([x + lean, headTop, x > 4 ? 'scarfS' : 'scarf']);
-    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, 'scarf']);
-    body.push([2 + lean, headTop + 1, 'scarf'], [1 + lean, headTop + 2, 'scarfS']);
   } else if (job === 'builder') {
     // Leather apron down the front of the tunic.
     body.push([4, 4 + dy, 'apron'], [4, 5 + dy, 'apron'], [5, 5 + dy, 'apronS'], [4, 6 + dy, 'apron'], [5, 6 + dy, 'apronS']);
@@ -327,6 +364,50 @@ function drawTool(s, tool, ox, oy, dy, c) {
   }
 }
 
+/** What is in the hands when it is no tool of a trade: a mug, a rod, a broom, a can, a pail. */
+function drawThing(s, spec, dy, c) {
+  const at = (x, y, col) => px(s, x + OX, y + OY + dy, col), [hx, hy] = spec.front;
+  if (spec.mug) { at(hx + 1, hy - 1, c.foam); at(hx + 2, hy - 1, c.foam); at(hx + 1, hy, c.ale); at(hx + 2, hy, c.wood); at(hx + 1, hy + 1, c.wood); at(hx + 2, hy + 1, c.woodS); }
+  if (spec.rod !== undefined) {
+    const up = spec.rod === 3; // a bite: the rod goes up
+    line(s, hx - 1 + OX, hy + 1 + OY, hx + (up ? 5 : 7) + OX, hy - (up ? 9 : 5) + OY, c.wood);
+    const tx = hx + (up ? 5 : 7), ty = hy - (up ? 9 : 5), len = up ? 9 : 13 + (spec.rod === 1 ? 1 : 0);
+    for (let k = 1; k <= len; k += 1) if (k % 2 || k === len) at(tx + (k > 3 ? 1 : 0), ty + k, c.line);
+    at(tx + 1, ty + len, c.flame);
+  }
+  if (spec.broom !== undefined) {
+    const a = (spec.broom * Math.PI) / 180, [bx, by] = spec.back;
+    const ex = Math.round(hx + Math.cos(a) * 3), ey = Math.min(9, Math.round(hy - Math.sin(a) * 3));
+    line(s, bx - Math.sign(ex - hx) + OX, by - 2 + OY, ex + OX, ey - 1 + OY, c.wood);
+    for (let k = -1; k <= 1; k++) { at(ex + k, ey, c.straw); at(ex + k, ey + 1, k ? c.strawS : c.straw); }
+  }
+  if (spec.can !== undefined) {
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) at(hx + x, hy + y, y === 0 ? c.ironHi : x === 2 ? c.ironS : c.iron);
+    at(hx + 3, hy, c.iron); at(hx + 4, hy - 1, c.ironHi);
+    for (let k = 0; k < 3; k++) { const d = (spec.can + k * 2) % 5; at(hx + 5 + (k & 1), hy + d, d % 2 ? c.drop : c.dropHi); }
+  }
+  if (spec.pail) {
+    const gone = spec.pail === 'gone' || spec.pail === 'empty', x = hx - 1, y = hy + 1;
+    if (spec.pail === 'throw' || spec.pail === 'gone') { // on its side, and the water on its way
+      for (let k = 0; k < 3; k++) { at(hx, hy - 1 + k, c.wood); at(hx + 1, hy - 1 + k, c.malletHead); at(hx + 2, hy - 1 + k, c.woodS); }
+      const w = gone ? [[6, -4], [8, -4], [9, -3], [7, -2], [10, -1], [11, 0]] : [[3, -1], [4, -2], [5, -3], [4, 0], [6, -3], [5, -1], [7, -2]];
+      w.forEach(([dx, dyy], k) => { at(hx + dx, hy + dyy, k % 2 ? c.drop : c.dropHi); at(hx + dx, hy + dyy + 1, c.drop); });
+    } else {
+      at(x, y - 1, c.ironS); at(x + 3, y - 1, c.ironS);
+      for (let k = 0; k < 4; k++) { at(x + k, y, gone ? c.woodS : k % 2 ? c.drop : c.dropHi); at(x + k, y + 1, k < 2 ? c.malletHead : c.wood); }
+      for (let k = 0; k < 3; k++) at(x + k + (k > 1 ? 0 : 0), y + 2, c.woodS);
+    }
+  }
+}
+/** A lantern held out in front, low enough to light the feet. */
+function drawLantern(s, spec, dy, c) {
+  const x = 8 + OX, y = 4 + dy + OY;
+  px(s, 7 + OX, y - 1, c.handFront); px(s, x, y - 1, c.brass);
+  px(s, x - 1, y, c.brass); px(s, x, y, c.flameHi); px(s, x + 1, y, c.brass);
+  px(s, x - 1, y + 1, c.flame); px(s, x, y + 1, c.flameHi); px(s, x + 1, y + 1, c.flame);
+  px(s, x - 1, y + 2, c.brass); px(s, x, y + 2, c.brass); px(s, x + 1, y + 2, c.brass);
+}
+
 function deadFigure(job, owner) {
   // Lying flat on the back, head to the right (se). One row per string.
   // Face up, one arm flung above the head, legs apart: a person, not a log.
@@ -353,7 +434,7 @@ function villager(opts = {}) {
   const facing = FACINGS.includes(opts.facing) ? opts.facing : 'se';
   const owner = opts.owner === 'rival' ? 'rival' : 'player';
   const f = ((Math.floor(Number(opts.frame) || 0) % 4) + 4) % 4;
-  const c = palette(job, owner);
+  const c = palette(job, owner, Math.floor(Number(opts.hue) || 0));
   const glow = opts.glow && JOB_GLOW[job] ? idx(...JOB_GLOW[job]) : idx('ink', 0);
   const flip = facing === 'sw' || facing === 'nw';
 
@@ -361,7 +442,7 @@ function villager(opts = {}) {
   if (pose === 'dead') {
     s = trim(outline(deadFigure(job, owner), idx('ink', 0))); // the dead lose their glow
   } else {
-    const fig = assemble(job, pose, f, facing === 'nw' ? 'ne' : facing === 'sw' ? 'se' : facing, pose === 'idle' && opts.breath);
+    const fig = assemble(job, pose, f, facing === 'nw' ? 'ne' : facing === 'sw' ? 'se' : facing, pose === 'idle' && opts.breath, !!opts.off || !!opts.lamp);
     dress(job, fig);
     const body = createSprite(CW, CH, OX + 4, OY + 10);
     const paint = (list) => { for (const [x, y, t] of list) px(body, x + OX, y + OY, c[t]); };
@@ -371,6 +452,8 @@ function villager(opts = {}) {
     // Hands that reach behind the head stay visible; the outline wraps the whole figure.
     s = outline(body, glow, { grow: false });
     if (fig.spec.tool) drawTool(s, fig.spec.tool, OX, OY, fig.dy, c);
+    drawThing(s, fig.spec, fig.dy, c);
+    if (opts.lamp) drawLantern(s, fig.spec, fig.dy, c);
     s = trim(s);
     if (fig.spec.hop) s.ay += fig.spec.hop; // off the ground
   }
@@ -388,5 +471,8 @@ for (const job of JOBS) pv.push({ job, pose: 'idle', frame: 0, facing: 'se', own
 for (const facing of FACINGS) pv.push({ job: 'forester', pose: 'walk', frame: 1, facing, owner: 'rival' });
 for (let frame = 0; frame < 4; frame++) pv.push({ job: 'builder', pose: 'carry', frame, facing: 'sw', owner: 'player' });
 for (const pose of ['cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: frame & 1 ? 'rival' : 'player' });
+for (const pose of ['sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: 'player', off: true });
+for (const pose of ['idle', 'walk', 'flee', 'cheer', 'sit', 'wave']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'child', pose, frame, facing: 'se', owner: frame === 3 ? 'rival' : 'player', hue: frame });
+for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose: 'walk', frame, facing: 'se', owner: 'player', lamp: true });
 for (const job of Object.keys(JOB_GLOW)) pv.push({ job, pose: 'walk', frame: 1, facing: 'se', owner: 'player', glow: true });
 export const previews = { villager: pv };

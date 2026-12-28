@@ -11,8 +11,12 @@ let passes = 0;
 const fails = [];
 const check = (ok, msg) => { if (ok) passes++; else { fails.push(msg); console.log(`FAIL ${msg}`); } return !!ok; };
 const run = (game, seconds) => game.clock.run(Math.round(seconds * 30), game.tick);
-/** The whole state as text; a save is one, so any difference in it is a difference in the game. */
-const hash = (game) => JSON.stringify(capture(game));
+const save = (game) => JSON.stringify(capture(game));
+/** The whole state of the sim as text: any difference in it is a difference in the game. What only the eye
+ * sees (soot, flowers, craters) fades by its own clock and is compared by itself below. */
+const hash = (game) => { const d = capture(game); delete d.systems.miracles.marks; return JSON.stringify(d); };
+/** Tales come at their own time and put their cast back under new numbers: they have their own check. */
+const untold = (game) => { game.systems.tales.update = () => {}; return game; };
 /** First place two states differ, for the message. */
 function differs(a, b, path = '') {
   if (Object.is(a, b)) return null;
@@ -20,7 +24,7 @@ function differs(a, b, path = '') {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs(a[k], b[k], `${path}.${k}`); if (d) return d; }
   return null;
 }
-const same = (a, b, msg) => { const x = hash(a), y = hash(b); return check(x === y, `${msg}${x === y ? '' : ` (${differs(JSON.parse(x), JSON.parse(y))})`}`); };
+const same = (a, b, msg) => { const x = hash(a), y = hash(b), d = x === y ? null : differs(JSON.parse(x), JSON.parse(y)); return check(!d, `${msg}${d ? ` (${d})` : ''}`); }; // the order fields are written in does not matter
 
 function newGame(seed) {
   const game = createGame({ seed });
@@ -61,7 +65,7 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   a.events.emit('stroke', { creatureId: a.systems.creature.entity.id, strength: 1 });
   run(a, 1);
   while (M.busy) run(a, 0.1);
-  const text = hash(a);
+  const text = save(a), before = hash(a);
   const b = createGame({ seed: 99 });
   let threw = null;
   try { restore(b, JSON.parse(text)); } catch (err) { threw = err; }
@@ -73,11 +77,68 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   same(a, b, `seed ${seed}: same state one second on`);
   run(a, 59); run(b, 59);
   same(a, b, `seed ${seed}: same state sixty seconds on`);
-  check(hash(a) !== text, `seed ${seed}: the state did change meanwhile`);
+  check(hash(a) !== before, `seed ${seed}: the state did change meanwhile`);
   const temple = b.systems.village.sim.village('player').temple;
   temple.hp = 0;
   check(temple.hp > 0, `seed ${seed}: a loaded temple is still stone`);
   console.log(`  seed ${seed}: ${Math.round(text.length / 1024)} KB, ${world.entities.size} entities`);
+}
+
+// ---- lives: homes, couples, children and their age, the hour, damage, and the marks on the ground
+{
+  const a = untold(newGame(11)), { world } = a, sim = a.systems.village.sim, M = a.systems.miracles, r = world.sites.rival;
+  a.state.screen = 'play';
+  run(a, 90);
+  const mid = world.sites.village;
+  M.cast('heal', mid.x + 9, mid.y + 2, { free: true });
+  M.cast('meteor', r.x + 4, r.y + 4, { free: true });
+  run(a, 6);
+  const temple = sim.village('rival').temple;
+  temple.hp = 0.001; temple.blasted = true;
+  const hurt = buildings(a, 'player').find((b) => b.type === 'house');
+  hurt.hp = 0.6;
+  sim.setDay(0.24); // night: people go home to bed
+  run(a, 40);
+  while (M.busy) run(a, 0.1);
+  const b = untold(createGame({ seed: 2 }));
+  b.state.screen = 'play';
+  restore(b, JSON.parse(save(a)));
+  const kids = (g) => g.world.query({ kind: 'villager' }).filter((v) => v.job === 'child').map((v) => [v.id, v.age, v.mum, v.dad, v.home].join());
+  const homes = (g) => g.world.query({ kind: 'villager' }).map((v) => [v.id, v.home, v.mate, v.inside].join());
+  check(kids(a).length > 1 && kids(a).join(';') === kids(b).join(';'), `${kids(a).length} children, with their age, parents and home`);
+  check(homes(a).join(';') === homes(b).join(';') && people(b).some((v) => v.mate) && people(b).some((v) => v.inside), 'everybody\'s home and partner, and who is asleep indoors');
+  check(b.systems.village.sim.day === sim.day && b.motion.dayTime() === a.motion.dayTime(), `the hour (${b.systems.village.sim.day.toFixed(3)})`);
+  check(b.world.get(hurt.id).hp === hurt.hp && b.world.get(hurt.id).worn === hurt.worn && b.world.get(temple.id).stage === temple.stage, `damage (a house at ${hurt.hp.toFixed(2)}, their temple ${temple.stage})`);
+  const marks = (g) => { const s = g.systems.miracles.show; return [s.sprouts.craters.length, s.sprouts.flowers.length, s.ground.tiles.size]; };
+  check(marks(a).join() === marks(b).join() && marks(a).every((n) => n > 0), `craters, flowers and scorched ground (${marks(b).join(', ')})`);
+  const worn = (g) => g.systems.village.sim.streets.tiles.map((i) => `${i}:${g.systems.village.sim.streets.stage(i)}`).join();
+  check(worn(a) === worn(b) && worn(a).length > 50, 'streets, and how worn they are');
+  same(a, b, 'the same state at night');
+  run(a, 120); run(b, 120);
+  same(a, b, 'and two minutes later, into the morning');
+}
+
+// ---- a tale on stage
+{
+  const a = newGame(12);
+  a.state.screen = 'play';
+  run(a, 40);
+  let t = null;
+  for (const id of ['child', 'goose', 'singer', 'thief', 'beast', 'doctor']) if ((t = a.systems.tales.start(id))) break;
+  t ??= a.systems.tales.live[0] ?? null;
+  if (check(t, 'a tale can be started')) {
+    a.systems.tales.begin(t.id);
+    run(a, 3);
+    const cast = a.systems.tales.director.stage.folk.size, b = createGame({ seed: 3 });
+    b.state.screen = 'play';
+    run(b, 1);
+    restore(b, JSON.parse(save(a)));
+    check(b.systems.tales.live.some((o) => o.id === t.id) && Math.abs(b.systems.tales.director.stage.folk.size - cast) <= 1, `the tale "${t.id}" is still on, with its cast of ${cast} (${b.systems.tales.director.stage.folk.size})`);
+    check(people(b).length === people(a).length, 'and nobody is there twice');
+    restore(b, JSON.parse(save(b))); // over itself: numbers are used again
+    check(people(b).length === people(a).length && b.world.query({ kind: 'building' }).length === a.world.query({ kind: 'building' }).length, 'loading over a running game loses nobody');
+    run(b, 20);
+  }
 }
 
 // ---- saving with the hand full
@@ -88,14 +149,14 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   v.held = true;
   a.world.move(v, 2, 2, 3); // over the sea
   const b = createGame({ seed: 1 });
-  restore(b, JSON.parse(hash(a)));
+  restore(b, JSON.parse(save(a)));
   const w = b.world.get(v.id);
   check(!w.held && b.world.tile(Math.floor(w.x), Math.floor(w.y)).ground >= 2, 'someone held over the sea when the game was saved stands on dry land after loading');
 }
 
 // ---- saved in the middle of the feast: it goes on, with the panels back
 {
-  const a = newGame(6);
+  const a = untold(newGame(6));
   run(a, 5);
   a.state.screen = 'play';
   a.state.belief = 1;
@@ -106,9 +167,9 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(f.state?.phase === 'feast' && f.state.places.size > 8, `the feast is on (${f.state?.phase}, ${f.state?.places.size} guests)`);
   a.events.emit('key-down', { code: 'KeyQ' });
   run(a, 0.1);
-  const b = createGame({ seed: 1 });
+  const b = untold(createGame({ seed: 1 }));
   b.state.screen = 'play';
-  restore(b, JSON.parse(hash(a)));
+  restore(b, JSON.parse(save(a)));
   check(!b.state.scene, 'a loaded game shows its panels');
   same(a, b, 'a feast is saved with every guest in place');
   run(a, 45); run(b, 45);
@@ -120,7 +181,7 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
 
 // ---- the ship: built, boarded, saved half full, and sailed to the next island with everybody and everything
 {
-  const a = newGame(7), V = a.systems.voyage, cs = a.systems.creature;
+  const a = untold(newGame(7)), V = a.systems.voyage, cs = a.systems.creature;
   run(a, 20);
   a.state.screen = 'play';
   a.state.won = true; a.state.belief = 1;
@@ -142,9 +203,9 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   const liked = cs.brain.liking('water:field'), size = cs.state().size, before = people(a).length;
   V.ship.call();
   run(a, 12);
-  const b = createGame({ seed: 1 });
+  const b = untold(createGame({ seed: 1 }));
   b.state.screen = 'play';
-  restore(b, JSON.parse(hash(a)));
+  restore(b, JSON.parse(save(a)));
   same(a, b, `saved while boarding (${V.ship.state.aboard.length} aboard)`);
   run(a, 4); run(b, 4);
   same(a, b, 'and boarding goes on the same');
@@ -161,8 +222,9 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(g && a.systems.village.sim.paths.walkable(Math.floor(g.x), Math.floor(g.y)), 'the giant too');
   check(cs.brain.liking('water:field') === liked && liked > 0.1 && cs.state().size === size && size > 0, `it is as big and knows as much as before (${size}, ${liked.toFixed(2)})`);
   check(Math.abs(a.state.alignment - 0.5) < 0.1, `and the world still thinks the same of the player (${a.state.alignment.toFixed(2)})`);
-  const c = createGame({ seed: 1 });
-  restore(c, JSON.parse(hash(a)));
+  const c = untold(createGame({ seed: 1 }));
+  c.state.screen = 'play';
+  restore(c, JSON.parse(save(a)));
   run(a, 20); run(c, 20);
   same(a, c, 'the new island saves and loads like the first');
 }

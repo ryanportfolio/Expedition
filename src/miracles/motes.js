@@ -17,6 +17,7 @@ const SIGNS = {
   shout: { c: { a: '#ff5a3c', b: '#ffd0a8' }, m: ['.111...', '1bba1..', '1baa1..', '1baa1..', '.1a1...', '.111...', '.1a1...', '.111...'] },
   shouts: { c: { a: '#ff5a3c', b: '#ffd0a8' }, m: ['.11..11.', '1ba11ba1', '1ba11ba1', '1ba11ba1', '.1a1.1a1', '.11..11.', '1ba11ba1', '.11..11.'] },
   wonder: { c: { a: '#fff4cf', b: '#ffffff' }, m: ['.111.', '1bba1', '1baa1', '1baa1', '.1a1.', '.111.', '.1a1.', '.111.'] },
+  fish: { c: { a: '#7cc4d8', b: '#dff6fa', d: '#3f86a4' }, m: ['...1111..11', '.11bbba11a1', '1b1aaaaaaa1', '1aaaaaad1d1', '.11ddd11.11', '...111.....'] },
   anger: { c: { a: '#e8442e', b: '#ff9a6a' }, m: ['.11.11.', '1a1.1a1', '11a.a11', '..111..', '11a.a11', '1a1.1a1', '.11.11.'] },
 };
 const signs = {};
@@ -152,5 +153,6 @@ export const COLORS = {
   violet: ['#ffffff', '#e4d4ff', '#b08cf0', '#6f3cc0'].map(hex),
   stone: ['#8a7a70', '#6a5c56', '#4e4240'].map(hex),
   wood: ['#a47c52', '#7c5838', '#5a3c28'].map(hex),
+  tile: ['#e07a4a', '#c0552c', '#8a3a20'].map(hex),
   dust: ['#d8c49a', '#c2a878', '#a88e64'].map(hex),
 };

@@ -17,7 +17,7 @@ import { rocksKnown } from '../systems/terrain.js';
 import { getSprite, listSprites } from '../art/registry.js';
 import { KINDS } from '../village/config.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
 export const KEY = 'expedition-save';
 /** Fields of entities that are only drawn, or put back by hand below. */
 const SKIP = new Set(['kind', 'sprite', 'lut', 'spriteGrowth', 'split', 'flipX', 'sortDepth', 'src']);
@@ -28,7 +28,8 @@ const VISIT = new Set(['uiCapture', 'screen', 'selectedCreature', 'creatureThoug
 const partOf = (s) => (typeof s?.save === 'function' ? s.save() : undefined);
 
 export function capture(game) {
-  const { world } = game, list = [...world.entities.values()].sort((a, b) => a.id - b.id);
+  const { world } = game, cast = game.systems.tales?.director?.stage?.folk; // a tale's people are in its own save
+  const list = [...world.entities.values()].filter((e) => !cast?.has(e)).sort((a, b) => a.id - b.id);
   const isEntity = (e) => typeof e.id === 'number' && e.kind !== undefined && world.get(e.id) === e;
   const state = {};
   for (const k of Object.keys(game.state)) if (!VISIT.has(k)) state[k] = game.state[k];
@@ -37,9 +38,8 @@ export function capture(game) {
   const body = pack({
     tables: toTables(list, SKIP), src: list.filter((e) => e.src).map((e) => [e.id, e.src.n]), state, systems,
   }, { isEntity });
-  const day = game.motion.enabled ? { day: game.motion.dayTime() } : null;
   return {
-    v: VERSION, ...day, island: world.island ?? 0, nextId: world.nextId, ticks: game.clock.ticks, rng: game.rng.state,
+    v: VERSION, island: world.island ?? 0, nextId: world.nextId, ticks: game.clock.ticks, rng: game.rng.state,
     people: world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0).length, ...body,
   };
 }
@@ -84,7 +84,6 @@ export function restore(game, data) {
   state.creatureThought = null;
   state.scene = null;
   game.clock.ticks = data.ticks;
-  if (Number.isFinite(data.day)) game.motion.setDayTime(data.day);
   for (const name of game.systemOrder) game.systems[name].load?.(body.systems[name] ?? null);
   setDown(game);
   game.rng.state = data.rng;

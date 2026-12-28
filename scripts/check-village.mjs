@@ -490,9 +490,10 @@ function nearestPile(game, p) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 16. Temples are stone (VILLAGE.templeMinHp): rocks thrown through the hand and the creature's
-// smash chip the player and rival temples but never take them to hp 0 or wreck them. Control: the
-// same throws wreck a house. (Since round 43 no hp write takes a temple below the floor: hp 0 set
+// 16. The player's temple is safe (VILLAGE.templeMinHp): rocks thrown through the hand chip it but never
+// wreck it. The rival's falls to them, lies in ruins and is raised again by its own people
+// (src/village/ruin.js). The creature's smash never brings a temple down. Control: the
+// same throws wreck a house. (No hp write takes the player's below the floor: hp 0 set
 // directly in section 7, lightning and fire in "temples survive lightning and fire" below.)
 {
   const game = newGame(2);
@@ -517,15 +518,24 @@ function nearestPile(game, p) {
   for (const owner of ['player', 'rival']) {
     const t = buildings(game, owner, 'temple')[0];
     const low = pelt(t);
-    check(t.hp < 1 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked' && world.get(t.id) === t,
+    if (owner === 'player') check(t.hp < 1 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked' && world.get(t.id) === t,
       `${owner} temple under six thrown rocks: chipped to ${t.hp.toFixed(2)}, lowest ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
+    else {
+      check(low === 0 && world.get(t.id) === t && log['building-destroyed'].filter((p) => p.buildingId === t.id).length === 1, `the rival temple falls under six thrown rocks and its ruin stays (${t.stage})`);
+      const poor = game.state.town.rivalSplendour;
+      let work = 0, up = 0;
+      for (let i = 0; i < 480 && !up; i++) { game.clock.run(30, game.tick); if (t.stage === 'building') work++; if (t.stage === 'done') up = i + 1; }
+      game.clock.run(60, game.tick);
+      check(up >= 60 && work >= 30 && t.hp > 0.9, `its people raise it again over minutes (${up} s, ${work} s of them under scaffold, hp ${t.hp.toFixed(2)})`);
+      check(game.state.town.rivalSplendour >= poor + 20, `and its splendour comes back (${poor} -> ${game.state.town.rivalSplendour})`);
+    }
   }
 
   // the creature, sent to the rival village (without that order it smashes nothing, and never anything
   // of the player's: check-creature), set on the temple there and offered only smash:building on it
   const cs = game.systems.creature;
   cs.setup();
-  const t = buildings(game, 'rival', 'temple')[0];
+  const t = buildings(game, 'rival', 'temple')[0], fell = log['building-destroyed'].length;
   t.hp = 1;
   const send = () => game.events.emit('tether', { creatureId: cs.entity.id, x: t.x, y: t.y });
   world.move(cs.entity, t.x, t.y, world.heightAt(t.x, t.y));
@@ -544,7 +554,7 @@ function nearestPile(game, p) {
   cs.debug.candidateFilter = null;
   check(smashes >= 2 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked',
     `creature sent to smash the rival temple: ${smashes} smashes, lowest hp ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
-  check(!log['building-destroyed'].some((p) => world.get(p.buildingId)?.type === 'temple'), 'no temple was destroyed by throws or smashes');
+  check(!log['building-destroyed'].slice(fell).some((p) => world.get(p.buildingId)?.type === 'temple'), 'the giant brought no temple down');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -637,6 +647,7 @@ function nearestPile(game, p) {
 {
   const game = newGame(1);
   const { world } = game;
+  buildings(game, 'player', 'store')[0].wood = 0; // or nobody goes cutting
   game.clock.run(30 * 30, game.tick);
   const cutter = villagers(game, 'player').find((v) => v.job === 'forester' && !v.carry) ?? villagers(game, 'player').find((v) => v.job === 'forester');
   const at = (v) => ({ x: Math.floor(v.x) + 0.5, y: Math.floor(v.y) + 0.5 });
@@ -651,6 +662,8 @@ function nearestPile(game, p) {
   for (let i = 0; i < 40 * 30 && !picked; i++) { game.tick(1 / 30); picked = !!flying.carriedBy || !world.get(flying.id); }
   check(picked, 'in flight: the same wood is picked up once it has landed (the check above can fail)');
 
+  buildings(game, 'player', 'store')[0].wood = 0;
+  game.systems.village.sim.setDay(0.5); // a morning, with the working day ahead
   const trees = () => world.query({ kind: 'tree' });
   const felled = (flag) => {
     const before = new Set(trees().map((t) => t.id));

@@ -102,6 +102,8 @@ export default async function motionScenario(t, game) {
 
   // Fell the nearest grown tree as a forester does.
   const tree = world.query({ kind: 'tree', x: v.x, y: v.y, r: 30 }).filter((o) => o.sprite && (o.growth ?? 1) === 1).sort((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y))[0];
+  for (const o of world.query({ kind: 'villager' })) { o.path = null; o.work = null; o.wait = 60; } // no forester fells another meanwhile
+  run(3); // and what they felled has lain its time
   camera.centerOn(tree.x, tree.y, tree.z);
   run(0.1);
   game.events.emit('tree-felled', { tree, x: tree.x, y: tree.y, z: tree.z, by: { x: tree.x - 1, y: tree.y } });

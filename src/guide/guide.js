@@ -24,7 +24,6 @@ const QUIET = 20; // seconds an advisor keeps to news after being dismissed
 const DEED = 8;
 const FIZZLE = 12; // seconds a failed miracle is worth talking about
 const NEARLY_FULL = 0.95 * VILLAGE.storeCap;
-const SLIP = 0.02; // belief lost since it last rose before anyone mentions it
 const TOUCHED = 0.03; // belief that counts as having done something at the rival village
 
 const WHO = ['lamb', 'crow'];
@@ -41,7 +40,6 @@ export function createGuide(game) {
     facts = {
       lifted: false, prayed: false, cast: false, planned: false, praised: false, visited: false, touched: false,
       deed: null, fizzle: null, wonAt: null,
-      belief: 0, peak: 0, fellAt: -Infinity,
       villager: null, rivalVillager: null, // kept from look to look so the arrow does not hop about
     };
     slots = {};
@@ -151,9 +149,6 @@ export function createGuide(game) {
     const belief = Number.isFinite(st.belief) ? st.belief : 0;
     const won = st.won === true;
 
-    if (belief > facts.belief) facts.peak = belief;
-    else if (belief < facts.belief) facts.fellAt = t;
-    facts.belief = belief;
     if (won) facts.wonAt ??= t; else facts.wonAt = null;
     if (villagers.some((v) => v.owner === 'player' && v.job === 'worshipper' && v.byHand)) facts.prayed = true;
     if (rival && rivalInView(rival)) facts.visited = true;
@@ -186,7 +181,7 @@ export function createGuide(game) {
       power: Number.isFinite(st.power) ? st.power : 0, costs, orbs,
       praying: villagers.filter((v) => v.owner === 'player' && v.job === 'worshipper' && !(v.dying > 0)).length,
       villager: facts.villager, rivalVillager: facts.rivalVillager, temple: temple?.id ?? null, rival,
-      belief, slipping: facts.peak - belief >= SLIP && t - facts.fellAt <= 3 * REFRESH,
+      belief,
       home: village ? readHome(village, villagers, buildings) : null,
       giant: c && c.id != null ? { id: c.id, hunger: c.needs.hunger, fatigue: c.needs.fatigue, boredom: c.needs.boredom, sent: !!c.tether } : null,
       deed: facts.deed, fizzle: facts.fizzle, want: st.town?.want?.need ?? null,

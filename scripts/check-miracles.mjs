@@ -346,7 +346,9 @@ function fireRun(seed, { rainAt = null } = {}) {
     t.step(T.fall - 0.1);
     assert(house.hp === hp && !strikes.length, 'a meteor does nothing before it lands');
     t.step(0.2);
-    assert(strikes.length === 1 && house.hp <= hp - T.buildingDamage + 1e-9 && house.burning > 0, `it smashes and lights the house it lands on (hp ${house.hp.toFixed(2)})`);
+    assert(strikes.length === 1 && house.hp === 0 && house.ruin === 'rubble' && house.stage === 'wrecked', `it flattens the house it lands on (hp ${house.hp.toFixed(2)}, ${house.stage}, ${house.ruin})`);
+    const near = mine('building').filter((b) => b !== house && b.hp < 1 && b.hp > 0);
+    assert(near.length >= 1, `and damages the ones round it without felling them all (${near.map((b) => `${b.type} ${b.hp.toFixed(2)}`)})`);
     assert(game.world.query({ kind: 'ore', x: house.x, y: house.y, r: 4 }).length === 3 && !game.world.query({ kind: 'rock', x: house.x, y: house.y, r: 1 }).length, 'in a town it breaks into heaps of ore');
     const wild = game.world.query({ kind: 'tree' }).find((e) => game.world.query({ kind: 'building', x: e.x, y: e.y, r: 9 }).length === 0);
     M.cast('meteor', wild.x, wild.y, { free: true });
@@ -365,6 +367,60 @@ function fireRun(seed, { rainAt = null } = {}) {
   }
 }
 
+// ---- 3f2. a meteor on each temple: theirs comes down, their splendour with it, belief is paid when it lands and
+// people are thrown but not killed by the blast; ours is broken but stands, and mends
+{
+  for (const owner of ['rival', 'player']) {
+    const game = watch(createGame({ seed: 4 }));
+    game.world.loadMap(buildIsland());
+    game.systems.village.setup();
+    const t = nodeT(game), M = game.systems.miracles, T = TUNING.meteor, W = game.world;
+    t.step(2);
+    const temple = W.query({ kind: 'building' }).find((b) => b.type === 'temple' && b.owner === owner), key = owner === 'rival' ? 'rivalSplendour' : 'splendour';
+    const was = game.state.town[key], gains = [], flung = new Set();
+    game.events.on('belief-gain', (p) => gains.push(p));
+    M.cast('meteor', temple.x, temple.y, { free: true });
+    t.step(T.fall - 0.1);
+    const early = game.state.belief;
+    for (let i = 0; i < 40; i++) { t.step(1 / 30); for (const v of W.query({ kind: 'villager' })) if (v.airborne) flung.add(v.id); }
+    t.step(1);
+    const now = game.state.town[key];
+    if (owner === 'rival') {
+      assert(temple.stage === 'wrecked' && temple.hp === 0 && temple.ruin === 'rubble', `their temple collapses (${temple.stage}, ${temple.ruin})`);
+      assert(now <= was * 0.8, `their splendour falls clearly (${was} -> ${now})`);
+      assert(early === 0 && gains.length === 1 && gains[0].how === 'scare' && gains[0].amount > 0.12, `belief is paid on impact, not before (${early} then ${JSON.stringify(gains)})`);
+      t.step(20);
+      assert(game.state.town[key] <= was * 0.85, `and it stays down (${game.state.town[key]} after 20 s)`);
+    } else {
+      assert(temple.stage === 'done' && temple.hp > 0 && temple.hp <= 0.5, `our own temple is broken but stands (hp ${temple.hp.toFixed(2)})`);
+      const low = temple.hp;
+      t.step(90);
+      assert(temple.hp > low + 0.1, `and is mended in time (${low.toFixed(2)} -> ${temple.hp.toFixed(2)})`);
+    }
+    console.log(`  info: ${owner}: ${flung.size} people thrown`);
+  }
+}
+
+// ---- 3f3. a kindness at their village: people come running, a couple leave with the player, no more than that
+{
+  const game = watch(createGame({ seed: 2 }));
+  game.world.loadMap(buildIsland());
+  game.systems.village.setup();
+  const t = nodeT(game), s = game.world.sites.rival, left = [];
+  game.events.on('migrants-leave', (p) => left.push(p.count));
+  const dist = () => { const vs = game.world.query({ kind: 'villager' }).filter((v) => v.owner === 'rival' && Math.hypot(v.x - s.x, v.y - s.y) < 11); return vs.reduce((n, v) => n + Math.hypot(v.x - s.x, v.y - s.y), 0) / vs.length; };
+  t.step(25); // everyone is off at work by now
+  const far = dist();
+  game.systems.miracles.cast('heal', s.x + 0.5, s.y + 0.5, { free: true });
+  t.step(3);
+  const close = dist();
+  t.step(3);
+  game.systems.miracles.cast('heal', s.x + 0.5, s.y + 0.5, { free: true });
+  t.step(6);
+  assert(close < far, `the crowd runs in (${far.toFixed(1)} -> ${close.toFixed(1)} tiles away on average)`);
+  assert(left.length === 1 && left[0] === TUNING.follow.count, `${TUNING.follow.count} leave at once, and a second blessing right after sends no more (${left})`);
+}
+
 // ---- 3g. people react, in both villages, and then go back to work
 {
   for (const [owner, site] of [['player', 'village'], ['rival', 'rival']]) for (const [miracle, mood] of [['heal', 'awe'], ['lightning', 'fear']]) {
@@ -379,7 +435,8 @@ function fireRun(seed, { rainAt = null } = {}) {
     const want = mood === 'awe' ? ['cheer', 'point'] : ['cower', 'flee'];
     assert(told.length === 1 && told[0].mood === mood && told[0].count >= 3 && want.some((p) => poses.has(p)), `${owner}: ${miracle} -> ${mood} (${JSON.stringify(told)}, poses ${[...poses]})`);
     t.step(4);
-    assert(game.world.query({ kind: 'villager' }).every((v) => !v.react), `${owner}: nobody is still standing about 7 s after ${miracle}`);
+    // Only what the miracle set off counts: by now people wave, stretch and cheer over their own affairs again.
+    assert(game.world.query({ kind: 'villager' }).every((v) => !v.react || game.clock.time - v.reactAt < 3.5), `${owner}: nobody is still standing about 7 s after ${miracle}`);
   }
 }
 

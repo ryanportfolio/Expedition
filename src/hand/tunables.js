@@ -41,7 +41,7 @@ export const HAND = {
   reach: 26, // screen px: a small thing this near the pointer is picked when nothing is right under it
   storeReach: 6, // screen px: that reach with the pointer on one of the player's stores, where people always mill about
   stick: 9, // screen px: the thing already picked out keeps its place until another is this much nearer
-  small: ['villager', 'orb', 'wood', 'grain', 'ore'], // kinds with that reach
+  small: ['villager', 'orb', 'wood', 'grain', 'ore', 'guest', 'beast', 'scroll'], // kinds with that reach
   queryRadius: 10, // tiles around the pointer's ground point searched for candidates
 
   // ---- stroke and slap
@@ -81,7 +81,7 @@ export const HAND = {
 
 /** 0 (light) .. 1 (heavy): how much entity e drags on the hand. */
 export function heftOf(e, T = HAND) {
-  const h = T.heft[e?.kind] ?? 0.4;
+  const h = e?.heft ?? T.heft[e?.kind] ?? 0.4;
   return e?.kind === 'rock' ? Math.min(1, h + 0.1 * ((e.size ?? 1) - 1)) : h;
 }
 

@@ -76,7 +76,7 @@ const JOB_TAG = {
   forester: { text: 'chop', sprite: ['ui-target', { target: 'tree' }] },
   builder: { text: 'build', sprite: ['ui-target', { target: 'building' }] },
   miner: { text: 'mine', sprite: ['ui-target', { target: 'rock' }] },
-  breeder: { text: 'family', sprite: ['ui-target', { target: 'villager' }] },
+  home: { text: 'home', sprite: ['want', { need: 'homes' }] },
 };
 const STILL = Object.freeze({ vx: 0, vy: 0, vz: 0, speed: 0, thrown: false });
 
@@ -750,7 +750,8 @@ export function create(game) {
       const e = world.get(id);
       if (e) shadow(e);
     }
-    const visible = list.length > 0 || (p.inside && !overPanel() && !game.state.scene); // a scene plays without it
+    // a scene plays without it; with a building picked, the building is what the player holds
+    const visible = list.length > 0 || (p.inside && !overPanel() && !game.state.scene && !game.systems.ui?.build?.kind);
     // the hand is the pointer over the world; the arrow comes back over the interface
     const page = game.display?.canvas?.parentElement, arrow = visible && !overPanel() && !covered() ? 'none' : '';
     if (page && page.style.cursor !== arrow) page.style.cursor = arrow;

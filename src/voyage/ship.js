@@ -106,9 +106,8 @@ export function createShip(game, { onGone, onSail, onLanded }) {
   }
   /** Puts one of those aboard back into the world at (x, y). */
   function ashore(r, x, y, z) {
-    const v = sim().settle(x, y);
+    const v = sim().settle(x, y, r.job === 'child', r.age ?? 0);
     for (const k of KEPT) if (r[k] !== undefined && k !== 'job') v[k] = r[k];
-    if (r.job === 'child') v.job = 'child';
     world.move(v, x, y, z);
     v.was = r.was;
     return v;
@@ -122,7 +121,7 @@ export function createShip(game, { onGone, onSail, onLanded }) {
   function call() {
     const b = beach(harbour()), n = SEATS - s.aboard.length;
     s.phase = 'boarding'; s.t = 0; s.gate = 0;
-    s.queue = world.query({ kind: 'villager' }).filter(free).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y) || p.id - q.id).slice(0, n).map((v) => ({ id: v.id, step: 0 }));
+    s.queue = world.query({ kind: 'villager' }).filter((v) => free({ ...v, inside: 0 })).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y) || p.id - q.id).slice(0, n).map((v) => ({ id: v.id, step: 0 }));
     s.giant = 'called';
     if (giant()) game.systems.creature.dance(b.x, b.y, 90); else s.giant = 'aboard';
     events.emit('ship-call', { x: b.x, y: b.y });

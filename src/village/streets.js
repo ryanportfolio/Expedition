@@ -127,6 +127,9 @@ export function createStreets(world, paths) {
   return {
     lay, factors, stage, joined,
     on: (i) => on[i] > 0,
+    /** True when a house, or a site for one, stands on tile i (a field does not count). */
+    field: (i) => taken[i] === 2,
+    built: (i) => taken[i] === 1,
     step(i) { if (on[i]) wear[i]++; },
     get tiles() { return tiles; },
     clear() { mapRef = null; sync(); },

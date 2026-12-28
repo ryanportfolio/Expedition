@@ -18,7 +18,6 @@ import { createNature } from '../voyage/nature.js';
 import { createWeather } from '../voyage/weather.js';
 import { paintCrossing, CROSSING } from '../voyage/crossing.js';
 import { islandInfo } from '../world/islands.js';
-import { DAY } from '../render/daylight.js';
 
 const REST = 14; // seconds between the end of the feast and the first plank
 const MORNING = 0.5; // hour of the landing, as a share of a day
@@ -61,16 +60,16 @@ export function create(game) {
   /** Makes the next island ready and moves the game there, with everybody aboard. */
   function reach() {
     const night = sea, black = dark, { next, aboard } = sea, g = game.systems.creature, luggage = g?.entity ? { brain: g.brain.serialize(), grown: g.luggage.grown } : null;
-    const keep = { alignment: st.alignment, power: Math.max(20, Math.min(st.power ?? 0, 60)) }, day = game.motion.dayTime(), guide = game.systems.ui.save();
+    const keep = { alignment: st.alignment, power: Math.max(20, Math.min(st.power ?? 0, 60)) }, guide = game.systems.ui.save();
     game.moveTo(next, (fresh) => {
       for (const v of fresh.world.query({ kind: 'villager' })) if (v.owner === 'player') fresh.world.remove(v.id); // nobody lives here yet but those on the ship
+      fresh.systems.village.sim.setDay(MORNING); // the night has passed at sea
       Object.assign(fresh.state, keep);
       fresh.systems.alignment.load(null);
       if (luggage) { fresh.systems.creature.setup(); fresh.systems.creature.brain.load(luggage.brain); fresh.systems.creature.luggage.grown = luggage.grown; }
       fresh.clock.ticks = game.clock.ticks; // the giant's night and the sky go on
       fresh.systems.ui.load({ size: 0, came: 0, guide: guide.guide });
     });
-    game.motion.setDayTime((Math.floor(day / DAY) + 1 + MORNING) * DAY); // the night has passed at sea
     sea = night; dark = black; // the move put this system back to its beginning too
     ship.arrive(aboard);
     events.emit('island-reached', { island: next, name: islandInfo(next).name });

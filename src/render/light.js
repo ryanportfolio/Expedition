@@ -15,8 +15,8 @@ import { EVENING, lightAt, tintLut } from './daylight.js';
 
 const MAX_H = 60; // px: taller things throw no longer shadow
 const SHADE = [0.55, 0.62, 0.8]; // share of red, green and blue left in full shadow: a cool dusk blue
-const STILL = new Set(['tree', 'building', 'rock']); // their shadows are kept from frame to frame
-const MOVING = new Set(['villager', 'creature']);
+const STILL = new Set(['tree', 'building', 'rock', 'relic', 'keepsake']); // their shadows are kept from frame to frame
+const MOVING = new Set(['villager', 'creature', 'guest', 'beast']);
 /** Kinds of entity that throw a shadow. */
 export const CASTS = new Set([...STILL, ...MOVING]);
 const EDGE = { from: 0.62, to: 1.18, dark: 0.3 }; // vignette: distance from the middle where it starts and ends, and its depth
@@ -193,7 +193,7 @@ export function createLight() {
         key += `,${left},${top},${ring}`;
       };
       for (const l of lamps) add(l.x, l.y, l.z, LAMP);
-      for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
+      for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && !b.dark && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
       if (key !== glowFor) {
         glowFor = key;
         if (glow.length !== w * h) glow = new Uint8Array(w * h);

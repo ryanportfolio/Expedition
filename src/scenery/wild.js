@@ -50,6 +50,9 @@ function shining(ctx, vx, vy) {
 }
 const FLAME = [packRGBA(255, 246, 203), packRGBA(244, 156, 36), packRGBA(224, 111, 0), packRGBA(194, 70, 0)];
 
+/** The beach tile by the player's village where the jetty stands, with open water in front, or null. */
+export const jettyTile = findHarbour;
+
 export function createWild(game, motes) {
   const plants = [], marks = [];
   let mapHeight = null, taken = new Uint8Array(0), builtSum = -1, wait = 0, time = 0, nextId = FIRST_ID;

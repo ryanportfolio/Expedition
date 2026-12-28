@@ -29,9 +29,8 @@ const orb = (s, miracle) => at(s.orbs[miracle] ?? s.temple);
 
 const settled = (s) => s.step === null && !s.won; // first steps behind the player, the land not yet won
 const running = (s) => s.step === null && !justWon(s);
-const bedsFull = (s) => running(s) && s.home && s.home.cap > 0 && s.home.pop >= s.home.cap && !s.home.houseSite;
-const bedsFew = (s) => running(s) && s.home && s.home.pop === s.home.cap - 1 && !s.home.houseSite;
-const grainLow = (s) => running(s) && s.home && s.home.store && s.home.grain < s.home.pop * 20;
+// What the people want shows on its own button and over their heads, and they and the giant look after
+// themselves, so nobody here nags about beds, grain or a hungry giant.
 const needsWood = (s) => running(s) && s.home && s.home.woodSite !== null;
 const storeFull = (s) => running(s) && s.home && s.home.fullOf !== null && !s.home.storeSite;
 const giantIs = (need, level) => (s) => running(s) && !!s.giant && !s.giant.sent && s.giant[need] >= level;
@@ -169,58 +168,12 @@ export const ADVICE = [
     point: () => null,
   },
   {
-    id: 'lamb-slip', who: 'lamb', priority: 45,
-    when: (s) => settled(s) && s.slipping && canPay(s, 'rain'), done: (s) => s.won || !s.slipping,
-    text: 'They are forgetting you.',
-    point: (s) => s.rival,
-  },
-  {
-    id: 'crow-slip', who: 'crow', priority: 45,
-    when: (s) => settled(s) && s.slipping && s.rivalVillager !== null, done: (s) => s.won || !s.slipping,
-    text: 'They are forgetting you. Remind them.',
-    point: (s) => at(s.rivalVillager),
-  },
-  {
-    id: 'lamb-grain', who: 'lamb', priority: 40,
-    when: (s) => grainLow(s) && s.home.field !== null && s.home.farmersSet === 0,
-    done: (s) => !s.home || s.home.farmersSet > 0 || s.home.grain >= s.home.pop * 30,
-    text: 'Grain is low. Who can farm?',
-    point: (s) => at(s.home?.field),
-  },
-  {
-    id: 'lamb-no-field', who: 'lamb', priority: 40,
-    when: (s) => grainLow(s) && s.home.field === null && !s.home.fieldSite,
-    done: (s) => !s.home || s.home.field !== null || s.home.fieldSite,
-    text: 'Hungry, and not one field.',
-    point: (s) => at(s.temple),
-  },
-  {
-    id: 'crow-grain', who: 'crow', priority: 40, when: grainLow, done: (s) => !s.home || s.home.grain >= s.home.pop * 30,
-    text: 'Grain is low. The sea is deep.',
-    point: () => null,
-  },
-  {
     // The village sends no one to pray while it starves, and the player may have moved the rest.
     id: 'lamb-no-prayer', who: 'lamb', priority: 38,
     when: (s) => settled(s) && !!s.home && s.home.pop > 0 && s.temple !== null && s.praying === 0 && !!s.costs && !canPay(s, 'rain'),
     done: (s) => s.praying > 0,
     text: 'The temple is empty.',
     point: (s) => at(s.temple),
-  },
-  {
-    id: 'lamb-beds-full', who: 'lamb', priority: 35, when: bedsFull, done: (s) => !bedsFull(s),
-    text: 'Every bed is taken.',
-    point: () => null,
-  },
-  {
-    id: 'crow-beds-full', who: 'crow', priority: 35, when: bedsFull, done: (s) => !bedsFull(s),
-    text: 'No beds left. The sea has room.',
-    point: () => null,
-  },
-  {
-    id: 'lamb-beds-few', who: 'lamb', priority: 25, when: bedsFew, done: (s) => !s.home || s.home.houseSite,
-    text: 'One bed left.',
-    point: () => null,
   },
   {
     id: 'lamb-wood', who: 'lamb', priority: 32, when: needsWood, done: (s) => !needsWood(s),
@@ -231,24 +184,6 @@ export const ADVICE = [
     id: 'crow-wood', who: 'crow', priority: 32, when: needsWood, done: (s) => !needsWood(s),
     text: 'No wood. Rip up a tree.',
     point: (s) => at(s.home?.woodSite),
-  },
-  {
-    id: 'crow-giant-hungry', who: 'crow', priority: 30,
-    when: (s) => giantIs('hunger', 0.7)(s) && settled(s) && s.rival !== null, done: giantOk('hunger', 0.5),
-    text: 'The giant is hungry.',
-    point: (s) => at(s.giant?.id),
-  },
-  {
-    id: 'lamb-giant-bored', who: 'lamb', priority: 20,
-    when: (s) => giantIs('boredom', 0.8)(s) && s.home?.field != null, done: giantOk('boredom', 0.6),
-    text: 'The giant wants to help someone.',
-    point: (s) => at(s.giant?.id),
-  },
-  {
-    id: 'crow-giant-bored', who: 'crow', priority: 20,
-    when: (s) => giantIs('boredom', 0.8)(s) && settled(s) && s.rival !== null, done: giantOk('boredom', 0.6),
-    text: 'The giant is bored. Send it to them.',
-    point: (s) => at(s.giant?.id),
   },
   {
     id: 'lamb-giant-tired', who: 'lamb', priority: 18, when: giantIs('fatigue', 0.85), done: giantOk('fatigue', 0.5),

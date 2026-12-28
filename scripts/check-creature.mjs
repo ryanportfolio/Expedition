@@ -256,6 +256,7 @@ for (const key of ['eat:villager', 'throw:villager', 'smash:building', 'eat:grai
   const sum = { with: { wood: 0, grain: 0, watered: 0, sites: 0 }, without: { wood: 0, grain: 0, watered: 0, sites: 0 } };
   for (const seed of [13, 21, 4]) for (const giant of [true, false]) {
     const game = bootGame(seed, { giant });
+    game.systems.village.sim.setDay(0.5); // a whole working day: crops grow while people are there to bring them in
     const { world, events } = game, vs = game.systems.village, c = world.sites.village, o = sum[giant ? 'with' : 'without'];
     for (const b of buildingsOf(game, 'player')) if (b.type === 'store') b.wood = 0;
     const ids = [];

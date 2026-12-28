@@ -105,7 +105,7 @@ section('panels show the state', () => {
     Object.assign(st, { power: 26, alignment: -0.5, belief: 0.35, beliefMix: { impress: 0.24, scare: 0.11 } });
     const { play, layout: L } = show(game);
     const g = play.goal, wantG = beliefFill(0.35, st.beliefMix, g.rect.w);
-    ok(g.impress === wantG.impress && count(layer, { ...g.rect, h: 1 }, GOLD[3]) === g.impress && count(layer, { ...g.rect, h: 1 }, RED[3]) === g.scare && g.scare > 0, `${tag}: goal bar gold ${g.impress}, red ${g.scare}`);
+    ok(g.impress === wantG.impress && [[GOLD, g.impress], [RED, g.scare]].every(([c, n]) => { const seen = count(layer, { ...g.rect, h: 1 }, c[3]); return n > 0 && seen <= n && seen >= n - 7; }), `${tag}: goal bar gold ${g.impress}, red ${g.scare}`);
     const m = play.miracles;
     ok(m.fill === barFill(26, 100, m.rect.w) && count(layer, { ...m.rect, h: 1 }, GOLD[3]) === m.fill, `${tag}: worship bar ${m.fill} px`);
     ok(m.lit.rain && m.lit.heal && m.lit.fire && !m.lit.lightning, `${tag}: 26 worship pays for all but lightning`);

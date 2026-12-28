@@ -28,7 +28,10 @@ import { TUNING, MIRACLES } from './tuning.js';
 import { FX } from './fx.js';
 import { createGlowLayer } from './glow-layer.js';
 
-export function createOrbs(game, { resolve }) {
+/** 0..1 from a release speed in tiles/s: a drop is 0, the hardest throw 1. */
+const forceOf = (speed) => Math.max(0, Math.min(1, (speed - 5) / 13));
+
+export function createOrbs(game, { resolve, show }) {
   const O = TUNING.orbs;
   let pedestals = []; // { miracle, x, y, z, orbId, cooldown }
   let siteKey = null;
@@ -130,7 +133,7 @@ export function createOrbs(game, { resolve }) {
     const px = Number.isFinite(x) ? x : e?.x, py = Number.isFinite(y) ? y : e?.y;
     const pz = e ? e.z : game.world.heightAt(px, py);
     if (e) game.world.remove(id);
-    resolve(o.miracle, px, py, pz);
+    resolve(o.miracle, px, py, pz, o.force ?? 0);
   }
 
   game.events.on('grab', ({ entityId } = {}) => {
@@ -143,7 +146,7 @@ export function createOrbs(game, { resolve }) {
     take(entityId); // a release without a grab still frees the pedestal
     const speed = Math.hypot(vx, vy, vz);
     if (speed <= O.castSpeed) finish(entityId, x, y);
-    else { o.state = 'flying'; o.flight = 0; }
+    else { o.state = 'flying'; o.flight = 0; o.force = forceOf(speed); }
   });
   game.events.on('landed', ({ entityId } = {}) => {
     const o = orbs.get(entityId);
@@ -169,6 +172,7 @@ export function createOrbs(game, { resolve }) {
         game.world.move(e, e.x, e.y, o.pedestal.z + O.hover + bob);
       } else if (o.state === 'flying') {
         o.flight += dt;
+        show.trail(e, o.miracle, o.force ?? 0);
         if (o.flight >= O.flightTimeout) { finish(id); continue; }
       }
       glows.place(id, e.x, e.y, e.z, e.id);

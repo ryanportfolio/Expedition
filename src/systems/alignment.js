@@ -1,6 +1,6 @@
 // Alignment system: the player's good/evil alignment, the world LUT it drives, and the rival
 // village's belief meter that wins the game. Internals in src/alignment/ (numbers in tuning.js,
-// pure math in model.js, ring and belief bar drawing in ring.js).
+// pure math in model.js, ring drawing in ring.js).
 //
 // Alignment (game.state.alignment, -1 evil .. +1 good): every `act` with actor 'player' adds
 // weight * scale to a running sum, and alignment is that sum clamped to [-1, 1]. The sum may bank up
@@ -26,11 +26,9 @@
 // cross the map edge the radius shrinks to the distance from the center to the nearest edge) add
 // |weight| * beliefGain to game.state.belief (0..1), good acts as `impress`, evil acts as `scare` (game.state.beliefMix
 // totals). A player's town more splendid than the rival's (game.state.town) adds to belief slowly, as `impress`. Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
-// of the rival's villagers) counts wherever it happens: the village hears of its dead. Belief fades
-// a little once nothing has added to it for tuning.beliefGrace seconds while the rival's town is the finer
-// one, never below the last step (one of tuning.steps) it reached nor by more than tuning.beliefSlip (the
-// floor). A value written to game.state.belief by a scenario or debug panel is taken up with the floor of
-// that value, also when it is lower. Each step belief crosses sends a group of the rival's people over
+// of the rival's villagers) counts wherever it happens: the village hears of its dead. What is
+// won stays won: belief never falls by itself. A value written to game.state.belief by a scenario or
+// debug panel is taken up as it is. Each step belief crosses sends a group of the rival's people over
 // (migrate in src/village/sim.js), glad or cowed after the larger total. When belief reaches 1 the village converts, once (the last of them set off a little later, src/voyage/feast.js): every rival
 // villager and building becomes the player's, game.state.won = true, game.state.wonHow is the
 // larger total ('impress' on a tie), and `village-converted { village: 'rival', how }` is emitted.
@@ -38,17 +36,16 @@
 // Nothing resets afterwards: belief stays 1 and later acts no longer change it. There is no lose
 // condition anywhere in this system.
 //
-// API: game.systems.alignment.state() -> { alignment, displayAlignment, belief, floor, fading (true
-// while belief is dropping), mix, won, wonHow, ring }, .ring() -> { x, y, r } or null, .bar() -> the belief bar's last drawn rect in view px
+// API: game.systems.alignment.state() -> { alignment, displayAlignment, belief, mix, won, wonHow, ring }, .ring() -> { x, y, r } or null
 // ({ x, y, w, h }) or null, .tuning (this game's copy of the numbers).
-// update(dt) touches only game state; draw(ctx) writes the LUT and paints the ring and belief bar.
+// update(dt) touches only game state; draw(ctx) writes the LUT and paints the ring.
 // Ring per map: ring() reads the loaded map's sites on every call and the drawn ring is rebuilt
 // whenever the map or its center or radius changes; a map without sites.rival has no ring, no bar
 // and no influence. The belief bar sits above the rival temple's sprite top (else above the ring
 // center) and is lifted further over any building sprite it would overlap, so it clears roofs.
 import { TUNING } from '../alignment/tuning.js';
-import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull, decayBelief } from '../alignment/model.js';
-import { buildRing, drawRing, drawBeliefBar, BAR_SIZE } from '../alignment/ring.js';
+import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull } from '../alignment/model.js';
+import { buildRing, drawRing } from '../alignment/ring.js';
 import { makeLut, alignmentStep } from '../art/lut.js';
 
 const LUT_STEPS = 8; // lut.js quantizes alignment to steps of 1/8
@@ -75,11 +72,9 @@ export function create(game) {
 
   let display = alignmentStep(st.alignment); // displayed LUT step, -8..8
   let lutTimer = tuning.lutStepTime; // sim time since the last displayed step (capped)
-  let idle = 0; // sim time since an act last added belief
   let converted = false;
   let sweepT = 0;
   let ringCache = null; // { key, height, samples }
-  let barRect = null; // last drawn belief bar, view px
   const initialLut = game.renderer?.lut ?? null; // renderer LUT at create (terrain's neutral LUT)
   let ownLut = null; // the LUT this system set last
 
@@ -90,26 +85,21 @@ export function create(game) {
   const setBank = (v) => { bank = v; st.alignment = clamp(v, -1, 1); };
   const belief = () => readNumber(st.belief, 0, 1);
   let known = belief(); // belief as this system last left it
-  const floorOf = (b) => Math.max(beliefStep(b, tuning.steps) / tuning.steps, b - tuning.beliefSlip, 0);
-  let floor = floorOf(known), reached = beliefStep(known, tuning.steps);
-  let fading = false;
+  let reached = beliefStep(known, tuning.steps);
   let finest = 0; // the most splendid the rival's town has been
-  /** Takes up a value written to game.state.belief from outside, with its own floor. */
+  /** Takes up a value written to game.state.belief from outside. */
   const syncBelief = () => {
     if (belief() === known) return;
     known = belief();
-    floor = floorOf(known);
     reached = beliefStep(known, tuning.steps);
-    fading = false;
   };
-  const setBelief = (v) => { st.belief = known = v; floor = Math.max(floor, floorOf(v)); };
+  const setBelief = (v) => { st.belief = known = v; };
   /** Adds to belief, sends a group over for each step it crosses, and wins the village once full. */
   function gain(add, kind) {
     const m = mix();
     m[kind] += add;
     syncBelief();
     setBelief(Math.min(1, known + add));
-    fading = false;
     if (known >= 1) { convert(); return; }
     const now = beliefStep(known, tuning.steps);
     if (now <= reached) return;
@@ -158,7 +148,6 @@ export function create(game) {
     converted = true;
     const m = mix();
     setBelief(1);
-    fading = false;
     st.won = true;
     st.wonHow = m.scare > m.impress ? 'scare' : 'impress';
     claimRival();
@@ -173,10 +162,12 @@ export function create(game) {
     if (converted) return;
     const r = ring();
     if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
-    const add = Math.abs(weight) * tuning.beliefGain * patience();
+    // p.awe: how much of a show it was (src/miracles/effects.js): a temple brought down says more than a bang
+    const add = Math.abs(weight) * tuning.beliefGain * patience() * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
-    idle = 0;
-    gain(add, weight > 0 ? 'impress' : 'scare');
+    const how = weight > 0 ? 'impress' : 'scare', before = known;
+    gain(add, how);
+    if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
 
   events.on('act', (p) => {
@@ -202,8 +193,6 @@ export function create(game) {
       alignment: alignment(),
       displayAlignment: display / LUT_STEPS,
       belief: belief(),
-      floor,
-      fading,
       mix: { impress: m.impress, scare: m.scare },
       won: st.won === true,
       wonHow: st.wonHow ?? null,
@@ -215,14 +204,13 @@ export function create(game) {
     tuning,
     state,
     ring,
-    bar: () => (barRect ? { ...barRect } : null),
     get converted() { return converted; },
-    save: () => ({ display, lutTimer, idle, converted, sweepT, bank, known, floor, reached, fading, finest }),
+    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest }),
     /** Takes save()'s state back. With null it starts afresh from what game.state holds. */
     load(s) {
-      ({ display, lutTimer, idle, converted, sweepT, bank, known, floor, reached, fading, finest } = s ?? {
-        display: alignmentStep(st.alignment), lutTimer: tuning.lutStepTime, idle: 0, converted: false, sweepT: 0, bank: alignment(), known: belief(),
-        floor: floorOf(belief()), reached: beliefStep(belief(), tuning.steps), fading: false, finest: 0,
+      ({ display, lutTimer, converted, sweepT, bank, known, reached, finest } = s ?? {
+        display: alignmentStep(st.alignment), lutTimer: tuning.lutStepTime, converted: false, sweepT: 0, bank: alignment(), known: belief(),
+        reached: beliefStep(belief(), tuning.steps), finest: 0,
       });
       ringCache = null;
     },
@@ -240,22 +228,15 @@ export function create(game) {
         return;
       }
       syncBelief();
-      const b = known, m = mix(); // mix() also repairs a corrupt beliefMix
+      const b = known;
+      if (st.belief !== b) st.belief = b; // a corrupt value, read as a number
+      mix(); // repairs a corrupt beliefMix
       if (b >= 1 && ring()) { convert(); return; } // belief written to state directly
       const town = game.systems.village?.ready ? st.town : null;
       // Against the best their town has been: burning it down is feared, not admired.
       if (town) finest = Math.max(finest, town.rivalSplendour ?? 0);
       const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) : 0;
-      if (pull > 0) { idle = 0; gain(pull * dt, 'impress'); return; }
-      const next = town && !(town.rivalSplendour > town.splendour) ? b : decayBelief(b, dt, idle, tuning, floor);
-      fading = next < b;
-      if (fading) {
-        const k = b > 0 ? next / b : 0;
-        m.impress *= k;
-        m.scare *= k;
-      }
-      setBelief(next);
-      idle += dt;
+      if (pull > 0) gain(pull * dt, 'impress'); // what is won stays won
     },
 
     draw(ctx) {
@@ -273,8 +254,7 @@ export function create(game) {
         ctx.lut = ctx.tint ? ctx.tint(ownLut) : ownLut; // in the light of the hour, like the rest of the ground
       }
 
-      // 2. Ring on the ground (after terrain, before entities) and the belief bar.
-      barRect = null;
+      // 2. Ring on the ground (after terrain, before entities).
       const r = ring();
       if (!r || !world.height?.length) return;
       const key = `${r.x},${r.y},${r.r}`;
@@ -284,52 +264,7 @@ export function create(game) {
       if (converted && st.screen === 'play') return; // won: there is nothing left to fill
       const b = converted ? 1 : belief();
       drawRing(ctx, ringCache.samples, b, converted);
-      const temple = rivalTemple(r);
-      ctx.overlay((c) => {
-        const p = c.toView(temple.x, temple.y, temple.z);
-        const top = clearOfBuildings(c, p.vx, p.vy - temple.top - BAR_SIZE.h - 2, temple);
-        barRect = drawBeliefBar(c, p.vx, top, b, mix(), converted);
-      });
     },
   };
 
-  /** Where the belief bar sits: the temple nearest the rival temple site (any owner, so it stays
-   * after the conversion), else the ring center (a map with no temple standing there). */
-  function rivalTemple(r) {
-    const site = world.sites?.rivalTemple;
-    const sx = Number.isFinite(site?.x) ? site.x + 0.5 : r.x, sy = Number.isFinite(site?.y) ? site.y + 0.5 : r.y;
-    let best = null, bd = 16; // within 4 tiles
-    for (const e of world.query({ kind: 'building', x: sx, y: sy, r: 4 })) {
-      if (e.type !== 'temple') continue;
-      const d = (e.x - sx) ** 2 + (e.y - sy) ** 2;
-      if (d < bd) { bd = d; best = e; }
-    }
-    if (best) return { x: best.x, y: best.y, z: Number.isFinite(best.z) ? best.z : world.heightAt(best.x, best.y), top: best.sprite ? best.sprite.ay : 24 };
-    return { x: r.x, y: r.y, z: world.heightAt(r.x, r.y), top: 8 };
-  }
-
-  /** Lifts the bar's top (view px) above every building sprite near the temple that its rect would
-   * overlap, so the bar never sits on a roof. Sprite rects cover both facings (flipX mirrors about
-   * the anchor column). Buildings up to 12 tiles away count: the mine's knoll (step 3) stands about
-   * 10 tiles from the rival centre, and from behind the temple its sprite reaches the bar. */
-  function clearOfBuildings(c, cx, top, at) {
-    const x0 = Math.round(cx - (BAR_SIZE.w >> 1)), x1 = x0 + BAR_SIZE.w;
-    const rects = [];
-    for (const e of world.query({ kind: 'building', x: at.x, y: at.y, r: 12 })) {
-      const s = e.sprite;
-      if (!s || !Number.isFinite(s.w)) continue;
-      const p = c.toView(e.x, e.y, Number.isFinite(e.z) ? e.z : world.heightAt(e.x, e.y));
-      const half = Math.max(s.ax, s.w - 1 - s.ax);
-      if (p.vx + half + 1 <= x0 || p.vx - half >= x1) continue;
-      rects.push({ y0: p.vy - s.ay, y1: p.vy - s.ay + s.h });
-    }
-    let y = Math.round(top);
-    for (let moved = true, n = 0; moved && n < 16; n++) {
-      moved = false;
-      for (const rc of rects) {
-        if (y < rc.y1 && y + BAR_SIZE.h > rc.y0) { y = rc.y0 - BAR_SIZE.h - 2; moved = true; }
-      }
-    }
-    return y;
-  }
 }

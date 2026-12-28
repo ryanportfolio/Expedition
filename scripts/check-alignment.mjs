@@ -2,7 +2,7 @@
 // weights times the scale, clamped; creature acts ignored; drift toward 0 and its rate), the LUT
 // transition (one step per frame at most, rate-limited in sim time), the rival influence ring
 // (acts outside leave belief alone unless they killed one of the rival's, good and evil acts inside
-// both add, impress/scare totals, slow decay by at most beliefSlip, never under the last step reached), the conversion (fires exactly once, flips every rival villager and building, sets won and
+// both add, impress/scare totals, never falling by itself), the conversion (fires exactly once, flips every rival villager and building, sets won and
 // wonHow, nothing resets, the village keeps running), that update() touches no DOM and never calls
 // Math.random, robustness against bad payloads and maps without a rival, LUT ownership (a LUT
 // assigned from outside survives draws; the alignment's own LUT keeps updating), the ring and belief
@@ -20,7 +20,7 @@ import { idx } from '../src/art/palette.js';
 import { pickTile, worldToScreen } from '../src/world/iso.js';
 import { TUNING } from '../src/alignment/tuning.js';
 import { addAct, bankSum } from '../src/alignment/model.js';
-import { buildRing, tileSurface, BAR_SIZE } from '../src/alignment/ring.js';
+import { buildRing, tileSurface } from '../src/alignment/ring.js';
 import { registerPainters } from '../src/art/registry.js';
 
 // Node has no import.meta.glob, so the registry starts empty and every sprite is the 8x8
@@ -276,46 +276,20 @@ const rivalOwned = (game) => game.world.query({}).filter((e) => (e.kind === 'vil
   // Miracles count through their act events.
   const b0 = st.belief;
   game.systems.miracles.cast('heal', ring.x, ring.y, { free: true });
-  check(near(st.belief, b0 + 0.4 * tun.beliefGain), 'a heal cast inside the ring adds belief through its act event');
-  // Decay: nothing for the grace period, then linear.
-  const b1 = st.belief, ratio = st.beliefMix.impress / st.beliefMix.scare;
-  run(game, tun.beliefGrace - 0.5);
-  check(near(st.belief, b1, 1e-12), `no decay during the ${tun.beliefGrace} s grace period`);
-  run(game, 50.5);
-  check(near(st.belief, b1 - tun.beliefDecay * 50, 1e-6), `then linear decay at ${tun.beliefDecay}/s (${b1.toFixed(4)} -> ${st.belief.toFixed(4)})`);
-  check(near(st.beliefMix.impress / st.beliefMix.scare, ratio, 1e-9), 'decay keeps the impress:scare ratio');
-  check(near(st.beliefMix.impress + st.beliefMix.scare, st.belief, 1e-9), 'decay shrinks the impress and scare totals with belief (they still add up to it)');
-  check(1 / tun.beliefDecay >= 240, `decay is slow: a full meter takes ${(1 / tun.beliefDecay / 60).toFixed(1)} minutes to empty`);
+  check(near(st.belief, b0), 'a miracle adds nothing before it lands');
+  const told = [];
+  game.events.on('belief-gain', (p) => told.push(p));
+  for (let i = 0; i < 30 && !told.length; i++) run(game, game.clock.step);
+  const paid = (st.belief - b0) / (0.4 * tun.beliefGain); // more with a crowd watching (TUNING.awe)
+  check(paid >= 1 && paid <= 5, `a heal inside the ring adds belief through its act event once it lands (x${paid.toFixed(2)})`);
+  check(told.length === 1 && told[0].how === 'impress' && near(told[0].amount, st.belief - b0) && near(told[0].x, ring.x), `belief-gain says where, how much and how (${JSON.stringify(told)})`);
+  // What is won stays won.
+  const b1 = st.belief;
   run(game, 600);
-  check(near(st.belief, b1 - tun.beliefSlip) && st.won === false, `belief slips by no more than beliefSlip (${st.belief}); no conversion, no lose state`);
+  check(st.belief === b1 && near(st.beliefMix.impress + st.beliefMix.scare, b1, 1e-9) && st.won === false, `ten quiet minutes take nothing away (${st.belief})`);
   const b2 = st.belief;
   act(game, 'player', 0.5, ring.x, ring.y);
   check(near(st.belief, b2 + 0.5 * tun.beliefGain), 'belief rises again from there');
-}
-
-// ---------------------------------------------------------------- 5b. the floor under fading belief
-{
-  check(TUNING.beliefGrace === 30 && TUNING.beliefDecay === 0.0005, `belief waits 30 s and fades 0.0005/s (${TUNING.beliefGrace}, ${TUNING.beliefDecay})`);
-  const game = newGame(6, { map: false });
-  const st = game.state, al = game.systems.alignment, ring = al.ring();
-  al.tuning.beliefDecay = 0.01; // the same path, 20 times faster
-  const gain = al.tuning.beliefGain, slip = al.tuning.beliefSlip;
-  for (let i = 0; i < 6; i++) act(game, 'player', 1, ring.x, ring.y);
-  const top = 6 * gain; // 0.33: past the second step of eight
-  check(near(st.belief, top) && near(al.state().floor, top - slip) && !al.state().fading, `${top} by acts: floor ${slip} under it, not fading (${JSON.stringify(al.state())})`);
-  run(game, 31);
-  check(al.state().fading === true && st.belief < top, 'fading is true while belief drops');
-  run(game, 30);
-  check(near(st.belief, top - slip) && al.state().fading === false, `belief slips by ${slip} at most, and fading ends (${st.belief})`);
-  act(game, 'player', 0.5, ring.x, ring.y);
-  check(al.state().fading === false && near(al.state().floor, Math.max(top - slip, top - slip + 0.5 * gain - slip)), 'an act adds to it from there');
-  // written from outside: the value brings its own floor, higher or lower, with or without a tick between
-  for (const [v, want] of [[0.8, 0.77], [0.51, 0.5], [0.13, 0.125], [0.02, 0]]) {
-    st.belief = v;
-    check(near(al.state().floor, want), `belief written as ${v}: floor ${want} (${al.state().floor})`);
-    run(game, 90);
-    check(near(st.belief, want), `it fades to ${want} and no further (${st.belief})`);
-  }
 }
 
 // ---------------------------------------------------------------- 5c. the rival's dead count anywhere
@@ -450,7 +424,6 @@ function placeRival(game) {
   let threw = null;
   try { game.renderer.render(); run(game, 2); game.renderer.render(); } catch (e) { threw = e; }
   check(!threw, `render and update run with no map and no ring${threw ? `: ${threw.message}` : ''}`);
-  check(al.bar() === null, 'no belief bar is drawn on a map without sites.rival');
   game.state.beliefMix = 'garbage';
   game.state.belief = NaN;
   game.state.alignment = 'x';
@@ -475,7 +448,7 @@ function placeRival(game) {
   const r0 = al.ring();
   camera.centerOn(r0.x, r0.y, world.heightAt(r0.x, r0.y));
   renderer.render();
-  check(r0.r === al.tuning.ringRadius && ringPx() > 50 && al.bar() !== null, `island: ring r=${r0.r} and the belief bar are drawn`);
+  check(r0.r === al.tuning.ringRadius && ringPx() > 50, `island: ring r=${r0.r} is drawn`);
   // A small map with the rival site near its edge: the ring moves there and shrinks to fit.
   const W = 18, n = W * W;
   const height = new Uint8Array(n).fill(2), ground = new Uint8Array(n).fill(3);
@@ -492,7 +465,7 @@ function placeRival(game) {
   check(samples.n > 50 && outside === 0, `every visible ring point of the small map lies on the map (${samples.n} samples, ${outside} off)`);
   camera.centerOn(r1.x, r1.y, 2);
   renderer.render();
-  check(ringPx() > 20 && al.bar() !== null, 'new map: the ring and bar are drawn at the new site');
+  check(ringPx() > 20, 'new map: the ring is drawn at the new site');
   // Acts are judged against the recomputed ring: just outside the small radius (still well inside
   // the island-size radius) adds nothing, inside adds belief.
   const b0 = game.state.belief;
@@ -503,11 +476,11 @@ function placeRival(game) {
   // sites.rival off the map: no ring, no bar.
   world.loadMap({ w: W, h: W, seaLevel: 1, height, ground, sites: { rival: { x: 40, y: 40, r: 3 } } });
   renderer.render();
-  check(al.ring() === null && al.bar() === null && ringPx() === 0, `sites.rival off the map: no ring and no bar drawn (${ringPx()} ring px)`);
+  check(al.ring() === null && ringPx() === 0, `sites.rival off the map: no ring drawn (${ringPx()} ring px)`);
   // A map without sites: no ring, no bar, no ring pixels.
   world.loadMap({ w: W, h: W, seaLevel: 1, height, ground });
   renderer.render();
-  check(al.ring() === null && al.bar() === null && ringPx() === 0, `map without sites.rival: no ring and no bar drawn (${ringPx()} ring px)`);
+  check(al.ring() === null && ringPx() === 0, `map without sites.rival: no ring drawn (${ringPx()} ring px)`);
   // Back to the island: the ring returns at the island's site and radius.
   world.loadMap(buildIsland());
   const r2 = al.ring();
@@ -520,85 +493,6 @@ function placeRival(game) {
   for (let y = 0; y < world.h && !wet; y++) for (let x = 0; x < world.w; x++) { const i = y * world.w + x; if (world.ground[i] <= 1 && world.height[i] < world.seaLevel) { wet = { x, y }; break; } }
   check(wet && surf(wet.x + 0.5, wet.y + 0.5) === world.seaLevel, 'ring points over water sit at sea level');
 }
-{
-  // The belief bar clears every building sprite near the rival temple, before and after conversion.
-  const game = newGame(16);
-  const { world, renderer, camera } = game;
-  const al = game.systems.alignment, ring = al.ring();
-  camera.centerOn(ring.x, ring.y, world.heightAt(ring.x, ring.y));
-  const overlaps = () => {
-    const b = al.bar();
-    if (!b) return ['no bar'];
-    const out = [];
-    for (const e of world.query({ kind: 'building' })) {
-      const s = e.sprite;
-      if (!s) continue;
-      const p = toViewPx(game, e);
-      const half = Math.max(s.ax, s.w - 1 - s.ax);
-      if (p.vx + half + 1 > b.x && p.vx - half < b.x + b.w && p.vy - s.ay < b.y + b.h && p.vy - s.ay + s.h > b.y) out.push(`${e.type}#${e.id}`);
-    }
-    return out;
-  };
-  renderer.render();
-  const before = overlaps();
-  for (let i = 0; i < 400 && !game.state.won; i++) act(game, 'player', 1, ring.x, ring.y);
-  run(game, 3);
-  renderer.render();
-  const after = overlaps();
-  check(before.length === 0, `belief bar overlaps no building sprite (${before.join(', ') || 'none'})`);
-  check(game.state.won && after.length === 0, `after the conversion the bar still clears every roof (${after.join(', ') || 'none'})`);
-}
-{
-  // Real sprites, counted in pixels: plant a house roof over the spot where the bar sat before it
-  // learned to clear roofs (just above the temple sprite top), prove the roof covers that spot, then
-  // count opaque building pixels under the drawn bar, unmirrored and mirrored (flipX).
-  const game = newGame(7);
-  const { world, renderer, camera } = game;
-  const al = game.systems.alignment, ring = al.ring();
-  const site = world.sites.rivalTemple;
-  camera.centerOn(site.x, site.y, world.heightAt(site.x, site.y));
-  for (let i = 0; i < 400 && !game.state.won; i++) act(game, 'player', 1, ring.x, ring.y);
-  run(game, 3);
-  renderer.render(); // the village system sets building sprites while drawing
-  const T = world.query({ kind: 'building', x: site.x + 0.5, y: site.y + 0.5, r: 4 }).find((e) => e.type === 'temple');
-  const H = world.query({ kind: 'building' }).find((e) => e.type === 'house' && e.sprite);
-  /** Opaque building-sprite pixels inside rect { x, y, w, h } (view px), placed as the draw list blits them. */
-  const coveredIn = (rect) => {
-    let n = 0;
-    for (const e of world.query({ kind: 'building' })) {
-      const s = e.sprite;
-      if (!s?.data) continue;
-      const p = worldToScreen(e.x, e.y, e.z ?? 0);
-      const vx = Math.round(p.sx - Math.round(camera.x)), vy = Math.round(p.sy - Math.round(camera.y)), dir = e.flipX ? -1 : 1;
-      for (let r = 0; r < s.h; r++) for (let c = 0; c < s.w; c++) {
-        if (!s.data[r * s.w + c]) continue;
-        const X = vx + dir * (c - s.ax), Y = vy - s.ay + r;
-        if (X >= rect.x && X < rect.x + rect.w && Y >= rect.y && Y < rect.y + rect.h) n++;
-      }
-    }
-    return n;
-  };
-  check(T?.sprite && H?.sprite && T.sprite.w > 8 && H.sprite.w > 8, `real painters registered: temple ${T?.sprite?.w}x${T?.sprite?.h}, house ${H?.sprite?.w}x${H?.sprite?.h} (not the 8x8 placeholder)`);
-  const tp = toViewPx(game, T);
-  const oldRect = { x: tp.vx - (BAR_SIZE.w >> 1), y: tp.vy - T.sprite.ay - BAR_SIZE.h - 2, w: BAR_SIZE.w, h: BAR_SIZE.h };
-  const planted = world.spawn('building', { type: 'house', owner: 'player', x: T.x - 1.5, y: T.y - 0.6, z: T.z + 1, sprite: H.sprite });
-  const before = coveredIn(oldRect);
-  check(before > 0, `test setup: the planted roof covers ${before} px of the bar's unlifted spot above the temple`);
-  renderer.render();
-  const bar = al.bar();
-  const covered = bar ? coveredIn(bar) : -1;
-  check(game.state.won && bar && covered === 0 && bar.y < oldRect.y, `converted: the bar covers no building pixel (${covered} covered, top ${bar?.y}, unlifted ${oldRect.y})`);
-  planted.flipX = true;
-  renderer.render();
-  const barF = al.bar();
-  const coveredF = barF ? coveredIn(barF) : -1;
-  check(barF && coveredF === 0, `mirrored roof (flipX): the bar covers no building pixel (${coveredF} covered, top ${barF?.y})`);
-}
-function toViewPx(game, e) {
-  const p = worldToScreen(e.x, e.y, Number.isFinite(e.z) ? e.z : game.world.heightAt(e.x, e.y));
-  return { vx: Math.round(p.sx - Math.round(game.camera.x)), vy: Math.round(p.sy - Math.round(game.camera.y)) };
-}
-
 // ---------------------------------------------------------------- 9. ring drawing
 {
   const game = newGame(12);

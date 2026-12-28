@@ -25,7 +25,7 @@ const ease = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 -
 
 export function createFeast(game, lights) {
   const { world, camera } = game;
-  /** { phase, t, how, day, turn, places: Map(villager id -> { ring, i, there }), rings, spot, shown } or null */
+  /** { phase, t, how, turn, places: Map(villager id -> { ring, i, there }), rings, spot, shown } or null */
   let s = null;
   let scene = false; // the view and the panels are ours
   let leave = false; // the player wants them back
@@ -46,11 +46,11 @@ export function createFeast(game, lights) {
   }
 
   function begin(how) {
-    const now = game.motion.dayTime();
-    let turn = DUSK[how] - (((now / DAY) % 1) + 1) % 1;
+    if (!sim()) return;
+    let turn = DUSK[how] - sim().day;
     if (how === 'awe' && turn < 0 && turn > -0.16) turn = 0; // it is night already
     if (turn < -0.5) turn += 1; else if (turn > 0.5) turn -= 1; // the shorter way round
-    s = { phase: 'theirs', t: 0, how, day: now, turn: turn * DAY, places: new Map(), rings: [], spot: null, shown: false };
+    s = { phase: 'theirs', t: 0, how, turn: turn * DAY, places: new Map(), rings: [], spot: null, shown: false };
     front = null; leave = false;
     if (game.state.screen !== 'play') return;
     scene = true;
@@ -124,7 +124,7 @@ export function createFeast(game, lights) {
     const [o] = seats.splice(k, 1), p = at(o);
     if (sim().send(v, Math.floor(p.y) * world.w + Math.floor(p.x))) s.places.set(v.id, { ...o, there: false });
   }
-  const guests = () => world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0 && !v.held && !v.airborne && !v.migrant && !(v.flee > 0) && !s.places.has(v.id)).slice(0, CROWD - s.places.size);
+  const guests = () => world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.job !== 'child' && v.hp > 0 && !(v.dying > 0) && !v.held && !v.airborne && !v.migrant && !(v.flee > 0) && !s.places.has(v.id)).slice(0, CROWD - s.places.size);
 
   /** Newcomers find a place while the feast lasts. */
   function seatLate() {
@@ -161,10 +161,9 @@ export function createFeast(game, lights) {
   }
 
   function sky(dt) {
-    const m = game.motion;
-    if (!m.enabled) return;
     const at = (t) => (s.phase === 'theirs' ? 0 : s.phase === 'coming' ? ease(t / 24) : 1), k = at(s.t), before = at(s.t - dt);
-    if (k !== before) m.setDayTime(m.dayTime() + s.turn * (k - before));
+    if (k !== before) sim().shiftDay(s.turn * (k - before));
+    if (!game.motion.enabled) return;
     const show = game.systems.miracles.show.sky;
     if (s.how === 'awe') { show.hold = null; return; }
     const red = Math.min(k, ease((FEAST - s.t) / 5));

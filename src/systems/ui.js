@@ -43,7 +43,7 @@ import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawBands, WIN_LINE } from '../ui/screens.js';
 import { icon, textWidth } from '../ui/theme.js';
-import { drawGesture } from '../ui/show.js';
+import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
 import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
@@ -52,9 +52,9 @@ const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and s
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
+const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
-const HIGH = 0.66; // the brain's "high" need
 
 const MIRACLE_TIP = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, [m.name, m.blurb]]));
 /** What the people ask for, in their words, and the building a click takes in hand when they name none. */
@@ -64,7 +64,7 @@ const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A b
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering', build: 'putting up' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
-const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer', breeder: 'A new parent' };
+const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer' };
 /** A brain action key ('eat:grain') in words. */
 export function actionText(key) {
   const [verb, target] = String(key).split(':');
@@ -98,6 +98,8 @@ export function create(game) {
   let arrival = null; // name of the island just reached, until everybody is ashore
   let sure = false; // the title's New button has been pressed once
   const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
+  let flights = [], swayed = 0, crowd = null; // hearts and skulls on their way to the goal bar; belief last seen; where it was won
+  let bump = -9; // when the last one arrived
   const build = { kind: null, placed: [], lastTry: null };
 
   const playing = () => st.screen === 'play';
@@ -120,10 +122,9 @@ export function create(game) {
       lean: Number.isFinite(s.lean) ? s.lean : (brain?.alignmentLean?.() ?? 0),
     };
   }
+  /** It looks after itself, so only real trouble is worth a badge. */
   function mood(info) {
     if (info.weak) return { mood: 'Weak with hunger', urgent: true, need: 'hunger' };
-    const n = info.needs, top = P.NEEDS.reduce((a, b) => ((n[b] ?? 0) > (n[a] ?? 0) ? b : a));
-    if ((n[top] ?? 0) >= HIGH) return { mood: { hunger: 'Hungry', fatigue: 'Tired', boredom: 'Bored' }[top], urgent: true, need: top };
     if (String(st.creatureThought?.key).startsWith('sleep')) return { mood: 'Asleep', urgent: false };
     return { mood: 'Content', urgent: false };
   }
@@ -187,6 +188,7 @@ export function create(game) {
         if (side) L.edges.push({ who, side, rect: P.edgeRect(L, side, who, rows[side]++) });
       }
     }
+    L.tales = [];
     // the advisors, one under the other; one with no room above the giant's card waits
     L.advice = { ...L.advice, lamb: null, crow: null };
     if (playing()) {
@@ -213,6 +215,7 @@ export function create(game) {
         while (taken.some((r) => overlaps(e.rect, r))) e.rect.y += 1;
         taken.push({ ...e.rect, h: e.rect.h + 4 });
       }
+      L.tales = game.systems.tales?.badges?.(L, layer) ?? [];
     }
     return L;
   }
@@ -229,6 +232,7 @@ export function create(game) {
     const out = [{ id: 'pause', rect: L.pause }, { id: 'sound', rect: L.sound }];
     for (const w of ['lamb', 'crow']) if (L.advice[w]?.box) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
+    for (const b of L.tales) out.push({ id: `tale:${b.id}`, rect: b.rect });
     miracles().forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
     if (L.tray) BUILD_KINDS.forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
     if (village()) out.push({ id: 'tray', rect: withRibbon(L.build) });
@@ -240,7 +244,7 @@ export function create(game) {
   const hitAt = (L, p) => (p ? hits(L).find((h) => contains(h.rect, p.x, p.y))?.id ?? null : null);
   function onPanel(L, p) {
     if (!p) return false;
-    return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y))
+    return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y)) || L.tales.some((b) => contains(b.rect, p.x, p.y))
       || ['lamb', 'crow'].some((w) => L.advice[w] && ((L.advice[w].box && contains(L.advice[w].box, p.x, p.y)) || contains(L.advice[w].face, p.x, p.y)));
   }
   const overPanel = () => playing() && !scene() && onPanel(currentLayout(), pointer());
@@ -309,7 +313,7 @@ export function create(game) {
   events.on('stroke', () => { judge = 'stroke'; });
   events.on('slap', () => { judge = 'slap'; });
   // a slow drop sets a villager's job for good (dropAssign in src/village/sim.js): say which one, or a
-  // miss by a few px turns a worshipper into a parent and nobody knows
+  // miss by a few px turns a worshipper into a farmer and nobody knows
   let dropped = null;
   const lifted = new Map(); // villager id -> the job the player had given them when the hand took them
   events.on('grab', (p) => {
@@ -354,14 +358,41 @@ export function create(game) {
     if (!banner && !scene() && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
   }
 
+  // Winning people over shows: what they felt flies from the crowd to the goal bar.
+  events.on('act', (p) => { if (p?.actor !== 'nature' && Number.isFinite(p?.x) && Number.isFinite(p?.y)) crowd = { x: p.x, y: p.y, name: p.weight < 0 ? 'skull' : 'heart' }; });
+  events.on('belief-gain', (p) => { if (Number.isFinite(p?.x)) crowd = { x: p.x, y: p.y, name: p.how === 'scare' || p.how === 'fear' ? 'skull' : 'heart' }; });
+  function sway() {
+    const b = Number.isFinite(st.belief) ? st.belief : 0, won = b - swayed;
+    if (won > 0.004 && crowd) {
+      const v = camera.worldToView(crowd.x, crowd.y, game.world.heightAt(crowd.x, crowd.y)), p = layer.fromView(display, v.sx, v.sy);
+      const n = Math.min(16, Math.max(5, Math.round(won * 130)));
+      if (p.x > -40 && p.y > -40 && p.x < layer.w + 40 && p.y < layer.h + 40)
+        for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: crowd.name, x: p.x + ((i * 37) % 41) - 20, y: p.y + ((i * 23) % 25) - 16, at: time + 0.25 + i * 0.07, side: ((i * 53) % 21) / 10 - 1 });
+      swayed = b;
+    } else if (b < swayed || won > 0.02) swayed = b;
+    flights = flights.filter((f) => { if (time - f.at < FLIGHT) return true; bump = f.at + FLIGHT; return false; });
+  }
+
   // ---------------------------------------------------------------- build
+  const near = { kind: null }; // the closest good spot to the last tile that would not do
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
   function hoverPlacement() {
     const p = input.pointer;
     if (!build.kind || !playing() || scene() || menu || !p.inside || !p.hit || overPanel()) return null;
     const tx = Math.floor(p.x), ty = Math.floor(p.y);
-    const v = village()?.validate?.(build.kind, tx, ty, 'player') ?? { ok: false, reason: 'no village' };
-    return { kind: build.kind, tx, ty, ok: !!v.ok, reason: v.ok ? null : v.reason };
+    const fits = (x, y) => village()?.validate?.(build.kind, x, y, 'player') ?? { ok: false, reason: 'no village' };
+    const v = fits(tx, ty);
+    if (v.ok) return { kind: build.kind, tx, ty, ok: true, reason: null };
+    // near enough is good enough: the plan jumps to the closest spot that takes it
+    if (near.kind !== build.kind || near.tx !== tx || near.ty !== ty || time - near.at > 0.5) {
+      Object.assign(near, { kind: build.kind, tx, ty, at: time, spot: null });
+      let bd = SNAP * SNAP + 0.1;
+      for (let dy = -SNAP; dy <= SNAP; dy++) for (let dx = -SNAP; dx <= SNAP; dx++) {
+        const d = (tx + dx + 0.5 - p.x) ** 2 + (ty + dy + 0.5 - p.y) ** 2;
+        if (d < bd && fits(tx + dx, ty + dy).ok) { bd = d; near.spot = { tx: tx + dx, ty: ty + dy }; }
+      }
+    }
+    return near.spot ? { kind: build.kind, ...near.spot, ok: true, reason: null } : { kind: build.kind, tx, ty, ok: false, reason: v.reason };
   }
   const handFull = () => !!game.systems.hand?.state?.held?.length;
   /** Picks a kind for placing (the picked kind again puts it away). Returns the picked kind. */
@@ -425,6 +456,7 @@ export function create(game) {
     else if (what === 'sound') game.systems.audio?.toggleMute?.();
     else if (what === 'hide') guide.dismiss(arg);
     else if (what === 'go') travel(arg);
+    else if (what === 'tale') game.systems.tales.visit(arg);
     else if (what === 'goal') travel(shipView() ? 'ship' : 'rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);
@@ -521,7 +553,7 @@ export function create(game) {
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
       const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? 'Your town is finer. They keep coming.' : 'Amaze them, scare them, or build a finer town.') : '';
       if (slow) return { title: 'Win over their people', text: slow };
-      return { title: 'Win over their village', text: s.fading ? `They are forgetting you. Do something there again.${how}` : `Help or hurt them until they believe in you.${how} Each quarter you reach is safe.` };
+      return { title: 'Win over their village', text: `Amaze them or scare them.${how}` };
     }
     if (arg === 'home') return { title: 'Your village', text: 'Key H' };
     if (what === 'giant') return giantTip();
@@ -548,6 +580,7 @@ export function create(game) {
     const it = e ?? b, key = it ? `${it.kind}${it.id}` : '';
     if (key !== look.key) look = { key, since: time };
     if (!it || time - look.since < LOOK_DELAY) return null;
+    if (it.tip) return { title: it.tip[0], text: it.tip[1] }; // a keepsake of a tale
     if (it.kind === 'creature') return giantTip();
     if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: words } : null; }
     if (it.kind !== 'building') return null;
@@ -624,7 +657,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
-      fading: !!al.fading, won: st.won === true, ship: shipView(),
+      won: st.won === true, ship: shipView(),
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };
@@ -636,6 +669,7 @@ export function create(game) {
     P.drawButton(c, L.pause, 'pause', hot === 'pause');
     P.drawButton(c, L.sound, v.muted ? 'mute' : 'sound', hot === 'sound');
     for (const e of L.edges) P.drawEdge(c, e.rect, e.side, e.who, hot === `go:${e.who}`);
+    for (const b of L.tales) game.systems.tales.paintBadge(c, b, hot === `tale:${b.id}`);
     for (const w of ['lamb', 'crow']) if (L.advice[w]) P.drawAdvice(c, w, L.advice[w], hot === `hide:${w}`);
     if (L.want && v.want) P.drawWant(c, L.want, v.want, hot === 'want');
     if (L.giant && v.giant) P.drawGiant(c, L, v.giant, hot === 'giant');
@@ -665,6 +699,7 @@ export function create(game) {
   }
   function paintLayer(ctx) {
     const L = currentLayout(), hot = hitAt(L, pointer());
+    if (time - bump < 0.12) L.goal = { ...L.goal, y: L.goal.y + 1 }; // the card gives a little as each one lands
     // an orb on its way out of the card: the panels lie over the world, so this layer draws it there
     const held = playing() && overPanel() ? game.world.get(game.systems.hand?.state?.heldId) : null, at = pointer();
     const orb = held?.kind === 'orb' && at ? { miracle: held.miracle, x: at.x, y: at.y } : null;
@@ -684,10 +719,11 @@ export function create(game) {
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, h, banner && [banner.title, banner.text], orb, g && beat]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, L.tales, mind, set, h, banner && [banner.title, banner.text], orb, g && beat, flights.length || time - bump < 0.3 ? Math.floor(time * 30) : 0]);
       paint = (c) => {
         if (h) drawBands(c, h);
         base.play = paintPlay(c, L, v, hot, tip);
+        if (flights.length) { const G = base.play.goal, to = { x: G.rect.x + Math.max(4, G.fill) - 3, y: G.rect.y }; for (const f of flights) drawFlight(c, f, to, time); }
         if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
@@ -739,7 +775,7 @@ export function create(game) {
         judge = null;
       }
       if (dropped) tellJob();
-      if (playing()) { guide.update(dt); celebrate(); }
+      if (playing()) { guide.update(dt); celebrate(); sway(); }
       bands = Math.max(0, Math.min(1, bands + (playing() && scene() ? dt : -dt) / BAND_TIME));
     },
     draw(ctx) {
@@ -756,6 +792,7 @@ export function create(game) {
       size = s?.size ?? 0; came = s?.came ?? 0;
       news = banner = judge = dropped = stats = null;
       banners = []; tray = false; lifted.clear(); cancelBuild();
+      flights = []; crowd = null; swayed = Number.isFinite(st.belief) ? st.belief : 0;
       guide.load(s?.guide ?? {});
     },
     /** Panel rects for the current window, in layer px. */

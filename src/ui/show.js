@@ -59,3 +59,21 @@ function ring(c, cx, cy, r) {
     px(c, x, y, GOLD[3]);
   }
 }
+
+/** Seconds one heart or skull takes from the crowd to the goal bar. */
+export const FLIGHT = 1.1;
+/** What the crowd felt, on its way to the goal bar: f = { name, x, y (layer px), at, side }, `to` the end
+ * of the bar's fill. Returns true once it has arrived. */
+export function drawFlight(c, f, to, time) {
+  const k = (time - f.at) / FLIGHT;
+  if (k < 0) return false;
+  if (k >= 1) return true;
+  const e = k * k * (3 - 2 * k), bow = Math.sin(k * Math.PI);
+  const x = Math.round(f.x + (to.x - f.x) * e + f.side * bow * 26), y = Math.round(f.y + (to.y - f.y) * e - bow * 12);
+  for (let i = 1; i < 4; i++) { // a short tail
+    const q = Math.max(0, k - i * 0.035), g = q * q * (3 - 2 * q), b = Math.sin(q * Math.PI);
+    round(c, Math.round(f.x + (to.x - f.x) * g + f.side * b * 26) + 2, Math.round(f.y + (to.y - f.y) * g - b * 12) + 2, 3 - (i >> 1), 3 - (i >> 1), 0, f.name === 'heart' ? GOLD[3] : INK[3]);
+  }
+  icon(c, f.name, x, y);
+  return false;
+}
