@@ -28,12 +28,12 @@ export const TUNING = {
   ringRadius: 10,
   /** Belief added per unit of |weight| for an act inside the ring: 38 full-weight acts fill it
    * (fewer with a crowd watching: TUNING.awe in src/miracles/tuning.js). Good acts impress, evil acts scare; both count. The fast road. */
-  beliefGain: 0.026,
+  beliefGain: 0.028,
   /** The same deed again soon counts for less, and the others of its kind a little less too: each deed adds 1
    * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
    * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds,
    * and never for less than `tiredLeast`. */
-  tired: 1, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.15,
+  tired: 0.8, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.18,
   /** The right answer to what their village needs just now (src/village/needs.js) wins this much, or a quarter more
    * than the deed would fresh when that is better. It never tires them. Two to three plain deeds. */
   needGain: 0.038, needMore: 1.25,
