@@ -26,6 +26,9 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/world/world.js` | Tile grid, bilinear `heightAt`, entity store with a spatial grid, `loadMap`. |
 | `src/render/blit.js` | Sprite blit in the shared sprite format. |
 | `src/render/buffer.js` | View buffer: a `Uint32Array` that shares memory with an `ImageData`. |
+| `src/render/simd.js` | Darkens four pixels at a time in WebAssembly, for shadows, clouds and the view's edges. Without it `light.js` does the same sums in JavaScript. |
+| `src/render/warm.js` | Gets the first of everything ready between frames while the title shows. |
+| `src/audio/bank-worker.js` | Builds the sound bank off the main thread. |
 | `src/render/drawlist.js` | Per-frame list of world items, sorted by depth before drawing. |
 | `src/render/fx.js` | World-anchored pixelfx layer. |
 | `src/render/renderer.js` | Frame order: clear, terrain passes, systems, entities, effects, overlays, present. |
@@ -213,6 +216,40 @@ Measured on this machine (100 Hz display, 2026-11-02), seed 1, three runs one af
 Everything else in a render costs about 3 ms at 600 villagers: sort and blit 1.6 (about 800 sprites in view), terrain 0.5, systems draw 0.3, overlays 0.2. Sim ticks take about 0.5 to 0.6 ms each.
 
 A town of 1,000 does not fit round the start village with its 67 open house sites: the village stands about 20 tiles from the south coast, and with `--town 1000 --rival 200` the scene stops at its setup asserts (47 of 67 sites open). A run before those asserts existed measured p95 10.2 ms at that size, but it had only 47 of its 67 fields and no open sites, so it was a lighter scene than its size suggests. Rain falls on the player building in view farthest from the first fire; before that rule the farthest building of all was chosen, which in the town stands off screen, and the clouds were not drawn (work p95 was 15.2 ms then).
+
+### What a frame costs, stage by stage
+
+Frame times in Chrome move with whatever else the machine is doing. `scripts/perf-stages.mjs` measures the work itself: it draws the same seeded frames in fresh node processes, several versions taking turns, and keeps the quickest run of each frame. It also hashes every picture, so it shows whether a change altered one.
+
+```bash
+git archive <commit> | tar -x -C .tmp/old
+node scripts/perf-stages.mjs --root old=.tmp/old,now=. --groups town,storm
+```
+
+Measured 2026-12-28 with four runs a version, on a machine about 85% busy with other work: median / p95 of `game.frame` in ms. "Joined game" is commit 0da576d; "now" draws the same picture on every one of the 2,260 frames compared.
+
+| Scene | 8eb6a71 | Joined game | Now |
+|---|---|---|---|
+| Opening view, 1920 x 1080 | 1.9 / 6.5 | 3.3 / 5.5 | 1.5 / 3.4 |
+| 16-minute town, scale 3 | 2.2 / 7.1 | 3.9 / 7.3 | 2.3 / 5.7 |
+| 16-minute town, scale 2 | 3.0 / 5.4 | 5.8 / 11.0 | 2.8 / 6.2 |
+| 16-minute town, 2880 x 1620, scale 2 | 4.3 / 8.9 | 9.8 / 19.2 | 5.9 / 13.3 |
+| Town in rain, fire and a meteor, scale 3 | 3.9 / 13.3 | 9.2 / 17.0 | 5.3 / 11.3 |
+| The same, 2880 x 1620, scale 3 | 5.0 / 12.5 | 13.2 / 23.1 | 8.4 / 14.6 |
+| 720 people, scale 2 | 12.9 / 18.8 | 16.1 / 24.2 | 6.4 / 12.9 |
+| 720 people in the storm, scale 2 | 20.2 / 35.8 | 22.9 / 38.1 | 13.3 / 24.8 |
+
+8eb6a71 has a smaller town (35 people against 59) and no meteor, so its column is a yardstick and not a like-for-like comparison.
+
+What keeps it cheap, largest first:
+
+- **Sprites** are drawn by their opaque runs from the second time on (`blit.js`), so a sprite's data must not change once drawn. The draw list works out each depth once, and sorts what flies over the whole world apart from the rest: one bird used to send the list to the slow sort.
+- **The ground** is kept from frame to frame (`drawKept` in `src/terrain/pass.js`). A new water step repaints the pixels that move, and a pan shifts the picture and paints the strips that came into view.
+- **Darkening** goes through `simd.js`.
+- **Effects**: pixelfx's painter methods that blasts lean on have faster versions with the same output (`src/render/glow.js`), empty parts of a frame are skipped eight pixels at a time, and orb glows are repainted only on a tick.
+- **First times**: the title warms the edges of each zoom step, the ground a zoom step out would show, the giant's walking map, the rain and flame pictures and the effects' code (`warm.js`). The sound bank is built in a worker.
+
+`scripts/check-render.mjs` compares the WebAssembly sums and the kept ground with the plain versions; `PLANT=1` spoils a byte to show both can fail.
 
 ### Crowds (step 2)
 
