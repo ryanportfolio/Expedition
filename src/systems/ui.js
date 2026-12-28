@@ -43,7 +43,7 @@ import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawWin, winRects } from '../ui/screens.js';
 import { icon, textWidth } from '../ui/theme.js';
-import { drawGesture } from '../ui/show.js';
+import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
 import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
@@ -97,6 +97,8 @@ export function create(game) {
   let size = 0; // SIZES reached
   let tray = false;
   const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
+  let flights = [], swayed = 0, crowd = null; // hearts and skulls on their way to the goal bar; belief last seen; where it was won
+  let bump = -9; // when the last one arrived
   const build = { kind: null, placed: [], lastTry: null };
 
   const playing = () => st.screen === 'play';
@@ -342,6 +344,21 @@ export function create(game) {
     }
     if (banner && time >= banner.until) banner = null;
     if (!banner && !win && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
+  }
+
+  // Winning people over shows: what they felt flies from the crowd to the goal bar.
+  events.on('act', (p) => { if (p?.actor !== 'nature' && Number.isFinite(p?.x) && Number.isFinite(p?.y)) crowd = { x: p.x, y: p.y, name: p.weight < 0 ? 'skull' : 'heart' }; });
+  events.on('belief-gain', (p) => { if (Number.isFinite(p?.x)) crowd = { x: p.x, y: p.y, name: p.how === 'scare' || p.how === 'fear' ? 'skull' : 'heart' }; });
+  function sway() {
+    const b = Number.isFinite(st.belief) ? st.belief : 0, won = b - swayed;
+    if (won > 0.004 && crowd) {
+      const v = camera.worldToView(crowd.x, crowd.y, game.world.heightAt(crowd.x, crowd.y)), p = layer.fromView(display, v.sx, v.sy);
+      const n = Math.min(16, Math.max(5, Math.round(won * 130)));
+      if (p.x > -40 && p.y > -40 && p.x < layer.w + 40 && p.y < layer.h + 40)
+        for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: crowd.name, x: p.x + ((i * 37) % 41) - 20, y: p.y + ((i * 23) % 25) - 16, at: time + 0.25 + i * 0.07, side: ((i * 53) % 21) / 10 - 1 });
+      swayed = b;
+    } else if (b < swayed || won > 0.02) swayed = b;
+    flights = flights.filter((f) => { if (time - f.at < FLIGHT) return true; bump = f.at + FLIGHT; return false; });
   }
 
   // ---------------------------------------------------------------- build
@@ -665,6 +682,7 @@ export function create(game) {
   }
   function paintLayer(ctx) {
     const L = currentLayout(), hot = hitAt(L, pointer());
+    if (time - bump < 0.12) L.goal = { ...L.goal, y: L.goal.y + 1 }; // the card gives a little as each one lands
     // an orb on its way out of the card: the panels lie over the world, so this layer draws it there
     const held = playing() && overPanel() ? game.world.get(game.systems.hand?.state?.heldId) : null, at = pointer();
     const orb = held?.kind === 'orb' && at ? { miracle: held.miracle, x: at.x, y: at.y } : null;
@@ -679,9 +697,10 @@ export function create(game) {
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, L.tales, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb, g && beat]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, L.tales, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb, g && beat, flights.length || time - bump < 0.3 ? Math.floor(time * 30) : 0]);
       paint = (c) => {
         base.play = paintPlay(c, L, v, hot, tip);
+        if (flights.length) { const G = base.play.goal, to = { x: G.rect.x + Math.max(4, G.fill) - 3, y: G.rect.y }; for (const f of flights) drawFlight(c, f, to, time); }
         if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
@@ -732,7 +751,7 @@ export function create(game) {
         judge = null;
       }
       if (dropped) tellJob();
-      if (playing()) { guide.update(dt); celebrate(); }
+      if (playing()) { guide.update(dt); celebrate(); sway(); }
       checkWon();
     },
     draw(ctx) {
