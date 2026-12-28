@@ -215,7 +215,7 @@ export function create(game) {
     const G = tuning.gift;
     const lying = world.query({ x: r.x, y: r.y, r: r.r }).filter((o) => o.gift && o.amount > 0 && !o.held && o !== e).length; // the last ones are still uneaten
     e.gift = true;
-    events.emit('act', { actor: 'player', verb: 'gift', target: 'gift', weight: Math.min(G.max, G.any + e.amount * G.unit) / (1 + lying), x: p.x, y: p.y });
+    events.emit('act', { actor: 'player', verb: 'gift', target: 'gift', weight: Math.min(G.max, G.any + e.amount * G.unit) / (1 + lying), lying, x: p.x, y: p.y });
   });
 
   // After the conversion a building placed as 'rival' (a village sim without the record above, or a

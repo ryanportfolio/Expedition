@@ -72,6 +72,7 @@ export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND)
 /** What sort of thing e is to the hand: a key of HAND.catch. */
 export function sortOf(e) {
   if (e.tale && e.kind !== 'tree') return 'tale';
+  if (e.part === 'rope') return 'rope';
   if (e.kind === 'relic' && e.madeBy === 'rival') return 'tale'; // what the other god holds out or carries off is what the press is meant for
   if (e.kind === 'villager' || e.kind === 'guest') return 'person';
   if (e.kind === 'beast') return 'beast';
@@ -106,7 +107,7 @@ export function pickReach(world, camera, sx, sy, filter, near, { scale = 3, keep
     const sort = sortOf(e), { reach, late } = T.catch[sort];
     if (reach === 0 || !filter(e)) continue;
     const { d, mid } = distanceTo(e, sx, sy, camera, world, scale, T), stick = e.id === keepId ? T.stick : 0;
-    if (d - stick > (sort === 'tale' ? reach : Math.min(reach, crowdReach))) continue;
+    if (d - stick > (sort === 'tale' || sort === 'rope' ? reach : Math.min(reach, crowdReach))) continue;
     const c = d + mid * 0.15 + late - stick;
     if (c < cost) { best = e; cost = c; }
   }

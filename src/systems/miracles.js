@@ -27,6 +27,7 @@ import { createOrbs } from '../miracles/orbs.js';
 import { add } from '../miracles/paint.js';
 import { createShow } from '../miracles/show.js';
 
+const HEARTH = 6; // tiles from which a fire meant for their cold hearth finds it
 const FLASH = { r: 190, g: 176, b: 220 }; // light added by a flash of strength 1
 
 export function create(game) {
@@ -62,7 +63,9 @@ export function create(game) {
     show.sync();
     if (game.systems.rival?.parry(miracle, x, y, mighty)) return true; // their god has caught it (src/rival/shield.js)
     const { radius } = MIRACLE_LIST.find((m) => m.id === miracle);
-    const needs = game.systems.village?.sim?.needs, need = needs?.match(miracle, x, y, radius * (mighty ? TUNING.mighty.reach : 1));
+    const needs = game.systems.village?.sim?.needs, hearth = miracle === 'fire' && needs?.list?.find((n) => n.kind === 'cold' && n.state === 'on' && Math.hypot(n.x - x, n.y - y) < HEARTH);
+    if (hearth) { x = hearth.x; y = hearth.y; } // a fire brought to people who sit in the cold never burns their roofs
+    const need = needs?.match(miracle, x, y, radius * (mighty ? TUNING.mighty.reach : 1));
     const joke = home.find(miracle, x, y, radius, need), due = !joke && !need && KIND[miracle] && amends.due(x, y, radius);
     const { at, awe } = effects.apply[miracle](x, y, { big: mighty, joke: !!joke, due });
     if (force > 0.15) show.flare(miracle, x, y, force);

@@ -283,7 +283,7 @@ export function tipRect(L, tip, near) {
   if (near) {
     x = near.x + (near.w >> 1) - (w >> 1);
     y = near.y < L.H / 2 ? near.y + near.h + 5 : near.y - 4 - h;
-  } else { x = Math.round((L.W - w) / 2); y = L.miracles.y - 14 - h; if (L.tray && x + w > L.tray.x - 4) x = L.tray.x - 6 - w; }
+  } else { x = Math.round((L.W - w) / 2); y = L.miracles.y - (L.banner ? 66 : 14) - h; if (L.tray && x + w > L.tray.x - 4) x = L.tray.x - 6 - w; }
   return { r: { x: Math.max(MARGIN, Math.min(L.W - MARGIN - w, x)), y, w, h }, lines };
 }
 export function drawTip(c, { r, lines }, tip) {

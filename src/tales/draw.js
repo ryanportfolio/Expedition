@@ -261,7 +261,7 @@ export function createTaleDraw(game, director) {
       const k2 = zoom() === 2 ? 3 : 2, rows = Math.max(0, ...director.floats.map((f) => f.row));
       for (const f of director.floats) {
         if (f.lag > 0) continue;
-        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = Math.max(free.y0 + (rows - f.row) * 9 * k2, q.vy - 58 * z - f.row * 9 * k2 - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2))), w = textWidth(f.text, k2);
+        const q = k.toView(f.x, f.y, f.z), z = zoom(), talk = director.speech.some((s) => Math.hypot(at(s.e).x - f.x, at(s.e).y - f.y) < 3), y = talk ? q.vy + 14 * z + (rows - f.row) * 9 * k2 : Math.max(free.y0 + (rows - f.row) * 9 * k2, q.vy - 58 * z - f.row * 9 * k2 - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2))), w = textWidth(f.text, k2);
         if (f.t > 2 && Math.floor(f.t * 16) & 1) continue; // blinks out
         const iw = f.icon ? 11 * z : 0, x = q.vx - ((w + iw) >> 1);
         if (f.icon) onSheet(k, 12, 12, z, (o) => { if (f.icon === 'flame' || f.icon === 'person') icon(o, f.icon, 0, 0); else picture(o, getSprite(f.icon), 0, 0); }, x, y + (k2 >> 1) * z);

@@ -236,6 +236,7 @@ export function create(game) {
       }
     }
     L.tales = [];
+    L.banner = !!banner;
     // the advisors, one under the other; one with no room above the giant's card waits
     L.advice = { ...L.advice, lamb: null, crow: null };
     if (playing()) {
@@ -569,8 +570,8 @@ export function create(game) {
     else if (what === 'ashore') game.systems.voyage.ship.callOff();
     else if (what === 'sound') game.systems.audio?.toggleMute?.();
     else if (what === 'hide') guide.dismiss(arg);
-    else if (what === 'go') travel(arg);
-    else if (what === 'tale') game.systems.tales.visit(arg);
+    else if (what === 'go') { if (arg !== 'home') cancelBuild(); travel(arg); } // nothing can be built over there
+    else if (what === 'tale') { cancelBuild(); game.systems.tales.visit(arg); }
     else if (what === 'goal') travel(shipView() ? 'ship' : 'rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);

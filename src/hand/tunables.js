@@ -13,6 +13,8 @@ export const HAND = {
   throwGain: 0.5, // multiplies the ground velocity of the pointer
   throwMin: 3, // tiles/s: slower releases drop straight down (no throw), so a hand still drifting sets things down
   throwMax: 16, // tiles/s: cap on horizontal throw speed
+  rest: 50, // ms the pointer has to lie still before letting go for it to be a drop
+  flickMin: 10, // view px it has to move while the button is down for a click to be a throw
   loft: 1.0, // vertical launch speed (height units/s) per tile/s of horizontal speed
 
   // ---- flight
@@ -46,9 +48,10 @@ export const HAND = {
   // late: screen px it is held back, so of two things the one with the smaller distance + late is taken.
   catch: {
     tale: { reach: 48, late: -14 }, // people and things of a tale that is on
+    rope: { reach: 64, late: -30 }, // the rope the other god holds out
     person: { reach: 34, late: 0 },
     beast: { reach: 34, late: 2 },
-    orb: { reach: 26, late: 8 },
+    orb: { reach: 14, late: 14 },
     loose: { reach: 16, late: 16 },
     rock: { reach: 0, late: 24 },
     tree: { reach: 0, late: 30 },

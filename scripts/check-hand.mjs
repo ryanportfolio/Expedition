@@ -828,6 +828,7 @@ section('the hand in bulk', () => {
   moveTo(middle(rocks[1])); step(1 / 30);
   ok(H.held.length === 1 && !rocks[1].held, `rocks are never swept up together (${H.held.length}: ${H.held.map((id) => world.get(id)?.kind)})`);
   s.up(0); step(1);
+  world.move(rocks[0], vx - 5, vy + 5, world.heightAt(vx - 5, vy + 5)); // it was set down on the other one
 
   // shake: fast side-to-side while holding empties the hand
   const v2 = rocks[1];
@@ -1049,6 +1050,22 @@ section('takeOrb: an orb straight from its card', () => {
   ok(hs.takeOrb('heal') === true && H.stowed, 'taken with no button down it stays in the hand');
   step(0.2); s.down(0); s.up(0); step(0.2);
   ok(!H.held.length && seen.at(-1)[0] === 'miracle-cast', 'until a click casts it');
+  // the click lands where it is made, however fast the pointer got there; a flick with the button down throws
+  const click = (flick) => {
+    game.state.power = 100;
+    moveTo({ sx: far.sx - 160, sy: far.sy }); step(0.4);
+    hs.takeOrb('rain');
+    for (const k of [120, 80, 40, 0]) moveTo({ sx: far.sx - k, sy: far.sy });
+    s.down(0);
+    if (flick) for (const k of [25, 50]) moveTo({ sx: far.sx + k, sy: far.sy });
+    const n = seen.length, p = game.input.pointer, to = { x: p.x, y: p.y };
+    s.up(0);
+    step(1.6);
+    return seen.length > n ? Math.hypot(seen[n][1] - to.x, seen[n][2] - to.y) : NaN;
+  };
+  const placed = click(false), thrown = click(true);
+  ok(placed < 0.6, `a click on arrival casts at the pointer (${placed.toFixed(2)} tiles off)`);
+  ok(thrown > 2, `a flick throws the orb on (${thrown.toFixed(2)} tiles)`);
   delete ui.overPanel;
 });
 

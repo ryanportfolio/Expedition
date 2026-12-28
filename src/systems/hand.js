@@ -232,7 +232,7 @@ export function create(game) {
 
   function leftDown() {
     if (hand.held.length) {
-      if (hand.stowed) press = { mode: 'put', t: 0, next: 0, put: false };
+      if (hand.stowed) press = { mode: 'put', t: 0, next: 0, put: false, sx: p.sx, sy: p.sy };
       return;
     }
     const { e = null, b, kind } = pressTarget();
@@ -246,6 +246,9 @@ export function create(game) {
     tracker.reset();
   }
 
+  /** How fast what the hand lets go of flies. A hand that has come to rest throws nothing, however fast it got there. */
+  const letGoSpeed = () => (p.still >= HAND.rest ? STILL : releaseVelocity(p.vsx, p.vsy));
+
   function leftUp() {
     const pr = press, g = gesture;
     press = null;
@@ -253,7 +256,7 @@ export function create(game) {
     if (pr?.mode === 'shaken' || pr?.mode === 'pending') return; // a click on a tree or an ore rock does nothing
     if (pr?.mode === 'put') {
       // one click puts one out: dropped, or thrown when the click flicks
-      if (!pr.put) { const e = heldList()[0]; if (e) releaseOne(e, releaseVelocity(p.vsx, p.vsy)); }
+      if (!pr.put) { const e = heldList()[0]; if (e) releaseOne(e, Math.hypot(p.sx - pr.sx, p.sy - pr.sy) < HAND.flickMin ? STILL : letGoSpeed()); }
       return;
     }
     // a click on a miracle card, not a drag: the orb stays in the hand and the next click casts it
@@ -262,7 +265,7 @@ export function create(game) {
     // the same for an orb clicked on its pedestal: it never goes off where it was picked up
     if (list[0]?.kind === 'orb' && !hand.stowed && pr?.mode === 'grab' && pr.t < CARD_CLICK && Math.hypot(p.sx - pr.sx, p.sy - pr.sy) < 8) { hand.stowed = true; return; }
     if (list.length && !hand.stowed) {
-      const v = releaseVelocity(p.vsx, p.vsy);
+      const v = letGoSpeed();
       // release speed decides for a group too: a flick throws everything held
       for (const e of list) releaseOne(e, v.thrown || list.length === 1 ? v : STILL);
       return;
@@ -359,6 +362,8 @@ export function create(game) {
     if (e.kind === 'orb' && overPanel()) { cancelOrb(e); return; }
     setHeld(hand.held.filter((id) => id !== e.id));
     e.held = false;
+    // what is held trails the hand a little: set down in a hurry it still goes where the hand points
+    if (!v.thrown && !shaken && p.hit && !hand.held.length) world.move(e, p.x, p.y, Math.max(e.z, world.heightAt(p.x, p.y)));
     launch(e, v.vx, v.vy, v.vz, v.thrown);
     if (!v.thrown && !shaken) stackOn(e);
     events.emit('release', { entityId: e.id, kind: e.kind, miracle: e.miracle, x: e.x, y: e.y, z: e.z, vx: v.vx, vy: v.vy, vz: v.vz, thrown: !!v.thrown, shaken });

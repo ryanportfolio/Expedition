@@ -57,10 +57,10 @@ export function createReactions(game, { scare, hurry = () => true }) {
 
   /** Nobody only watches a kindness from afar: those farther off run in, take a place round the spot, and
    * kneel or dance there. */
-  function awe(x, y, r, what = null) {
+  function awe(x, y, r, what = null, enough = false) {
     turn++;
     rouse(x, y, r + SEE);
-    const list = crowd(x, y, r + SEE + 3, 2), blase = jaded(what);
+    const list = crowd(x, y, r + SEE + 3, 2), blase = enough || jaded(what);
     let hearts = 0;
     list.forEach((v, i) => {
       const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn), wait = 0.25 + d * RIPPLE + k * 0.25;
@@ -157,7 +157,7 @@ export function createReactions(game, { scare, hurry = () => true }) {
     tell(x, y, side === 'cruel' ? 'fear' : 'awe', list.length);
   });
   events.on('strike', ({ x, y, r = 1, power = 1 } = {}) => dread(x, y, r, false, power > 1 ? 'meteor' : 'lightning'));
-  events.on('act', (p) => { if (p?.verb === 'gift') awe(p.x, p.y, 1.5, 'gift'); });
+  events.on('act', (p) => { if (p?.verb === 'gift') awe(p.x, p.y, 1.5, 'gift', p.lying > 0); });
   events.on('bounty', ({ x, y, r } = {}) => {
     turn++;
     for (const v of crowd(x, y, r + 5, 1.5)) feel(v, x, y, [['cheer', 1.2 + pick(v.id, turn) * 0.8, pick(v.id, turn) < 0.6 ? 'heart' : 'note']], pick(v.id, turn + 3) * 0.4);
