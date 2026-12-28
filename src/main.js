@@ -34,7 +34,7 @@ installDevHooks(game);
 /**
  * Real play: the title screen opens over the island with both villages set up, so it shows the town
  * the player is about to look after. The UI's `game-start` (a click or Enter on the title) brings the
- * creature, once: it stays away until then, or it would wreck homes while nobody plays.
+ * creature, once: it arrives when somebody is there to see it.
  * The camera frames the player's temple and houses when the bootstrap is installed and again on
  * `game-start`, since keys may pan it while the title is up. It aims between the temple and the
  * village centre: centred on the temple, the houses sat under the cards along the bottom.

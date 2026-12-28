@@ -144,7 +144,10 @@ section('tips', () => {
     ok(tip?.text && play.tip.lines.every((l) => textWidth(l) <= play.tip.r.w - 14) && play.tip.r.x >= 0 && play.tip.r.y >= 0 && play.tip.r.x + play.tip.r.w <= ui.layer.w && play.tip.r.y + play.tip.r.h <= ui.layer.h, `${id}: a tip inside the window ("${tip?.title}")`);
     ok(!overlaps(play.tip.r, r), `${id}: the tip does not cover what it explains`);
   }
-  for (const e of [...game.world.query({ kind: 'villager' }), game.systems.creature.entity]) game.world.remove(e.id); // nobody walks between the hand and the store
+  // nobody walks between the hand and the store
+  for (const e of game.world.query({ kind: 'villager' })) game.world.remove(e.id);
+  game.systems.creature.debug.candidateFilter = (c) => c.key === 'idle:none';
+  game.world.move(game.systems.creature.entity, game.world.sites.rival.x, game.world.sites.rival.y);
   // in the world: the store tells what it holds, after the hand has rested on it
   const store = game.world.query({ kind: 'building' }).find((b) => b.type === 'store' && b.owner === 'player');
   game.camera.centerOn(store.x, store.y, store.z);

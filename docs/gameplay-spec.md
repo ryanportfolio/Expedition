@@ -488,10 +488,10 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 
 | Reference | Expedition today | Gap |
 |---|---|---|
-| Per-action never-to-always values, raised by strokes and lowered by slaps | Present: a learned score per verb and target, credit to the last 5 actions within 10 s, one slap forbids | None |
+| Per-action never-to-always values, raised by strokes and lowered by slaps | Present: a learned score per verb and target, credit to the last 5 actions within 10 s; a slap stops the act for 30 s, two or three right after it forbid it. Harm to the player's own village is ruled out whatever it learns | None |
 | Thought bubble before acting; ping on new things | Bubble present; no ping | Small |
 | Learning menu to change any lesson directly | Debug panel only (backquote), read-only | Medium |
-| Roles with a tied work area: gatherer, builder, entertainer, soldier, free will | One point tether: 3-tile radius, 20 s, no roles | Large |
+| Roles with a tied work area: gatherer, builder, entertainer, soldier, free will | One point tether: 3-tile radius, 20 s, no roles; untethered it does what the village needs most | Large |
 | Free-will bar lowered by role service | Absent | Small (with roles) |
 | Needs: hunger, sleep, boredom, dung that fertilises | Present: hunger, fatigue, boredom, sleep, dung that boosts a field | None |
 | Pen for sleep, healing, growth | Absent | Small |
@@ -499,7 +499,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Look follows its own alignment | Present: sprite and palette change at a lean of plus or minus 0.33 | None |
 | Growth over time | Absent | Medium |
 | Creature miracles bought with tribute | Absent | Medium |
-| Fights rival creatures and armies; faints and comes back | Smashes buildings and throws villagers; no health, no fighting, no rival creature | Large |
+| Fights rival creatures and armies; faints and comes back | Smashes buildings and throws villagers only at the rival village, when sent there; no health, no fighting, no rival creature | Large |
 | Toys | Absent | Optional |
 
 ### Armies

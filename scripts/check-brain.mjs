@@ -465,6 +465,20 @@ check('11 credit time at completion', () => {
   return `haul:wood credit age ${late['haul:wood']} s with now, ${plain['haul:wood']} s without; idle:none ${late['idle:none']} s either way`;
 });
 
+check('12 use: the worth of a job now', () => {
+  const b = createBrain({ rng: mulberry32(1), params: { temperature: 0.1 } });
+  const offer = [{ key: 'haul:wood', use: 1 }, { key: 'water:field', use: 0.4 }, { key: 'idle:none' }];
+  const n = countPicks(b, offer, 'haul:wood', 1000, 0).picks;
+  assert(n > 950, `the more useful job was chosen ${n}/1000`);
+  for (let i = 0; i < 20; i++) { b.recordAction('water:field', i * 20); b.feedback('stroke', 1, i * 20); }
+  const m = countPicks(b, offer, 'water:field', 1000, 500).picks;
+  assert(m > 500, `stroked, the other job was chosen only ${m}/1000`);
+  let threw = false;
+  try { b.choose([{ key: 'haul:wood', use: NaN }], 0); } catch { threw = true; }
+  assert(threw, 'a non-finite use must throw');
+  return `useful job ${n}/1000; after strokes for the other one, that one ${m}/1000`;
+});
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`${results.length - failed}/${results.length} checks passed`);
 process.exitCode = failed ? 1 : 0;

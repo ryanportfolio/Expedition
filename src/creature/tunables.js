@@ -4,7 +4,7 @@ export const CREATURE = {
   maxStep: 2, // largest tile height change one step may cross (villagers: 1)
   decisionInterval: 1.5, // seconds of idle between finishing one action and choosing the next
   senseRadius: 10, // candidates come from things this close to the creature
-  farFoodHunger: 0.66, // at this hunger with no food in senseRadius, grain anywhere is offered
+  farFoodHunger: 0.66, // at this hunger with no food in senseRadius, food farther off is offered
   tetherRadius: 3, // while tethered: candidates and wandering stay this close to the tether point
   tetherTime: 20, // seconds the creature stays by the tether point after arriving
   reach: 1.6, // the creature acts on targets this close to the tile centre it stands on
@@ -20,13 +20,16 @@ export const CREATURE = {
   // Need relief per action, for the brain's utility (needs * satisfies) and completeAction.
   satisfies: {
     'eat:grain': { hunger: 0.6 },
+    'eat:tree': { hunger: 0.5 }, // leaves: the tree is none the worse
     'eat:villager': { hunger: 0.8 },
     'throw:rock': { boredom: 0.5 },
     'throw:villager': { boredom: 0.5 },
     'throw:tree': { boredom: 0.5 },
     'smash:building': { boredom: 0.5 },
     'haul:wood': { boredom: 0.3 },
+    'haul:rock': { boredom: 0.3 },
     'water:field': { boredom: 0.3 },
+    'water:building': { boredom: 0.3 },
     'play:none': { boredom: 0.6 },
     'sleep:none': { fatigue: 1 },
     'poop:none': { boredom: 0.05 },
@@ -36,15 +39,32 @@ export const CREATURE = {
   grainBite: 60, // grain taken from a store per meal
   waterGrowth: 0.3, // field growth added by one watering
   smashDamage: 0.5, // building hp removed by one smash (a temple never goes below VILLAGE.templeMinHp)
-  // Untrained restraint, the slice's design default: training decides once the player trains it.
-  // Each harmful key names its victim kind. While the brain's aggregate for a key is at or below 0
-  // (never stroked for it on balance), the key is not offered for harmCooldown[victim] seconds after
-  // the creature last harmed that kind, and eat:villager is not offered while eat:grain is (it
-  // prefers grain when grain is reachable). A stroke lifts the restraint for that key; a slap
-  // forbids it through the brain as before. A debug candidateFilter sees every candidate.
-  harm: { 'eat:villager': 'villager', 'throw:villager': 'villager', 'smash:building': 'building' },
-  harmCooldown: { villager: 160, building: 120 },
-  pileHaul: 50, // wood the creature takes from a store per haul (a felled tree yields its woodIn, as a forester's chop)
+  // The no-harm rule (src/creature/care.js).
+  townEdge: 5, // tiles round a building that count as its village's land (a temple: VILLAGE.influenceR)
+  orderRadius: 6, // an order at the rival village covers its things this close to the spot
+  peopleClear: 2, // a thrown thing lands at least this far from people, plus how far they can run meanwhile
+  throwTries: 12, // directions tried for a safe landing before it puts the thing back
+  // How much each job is worth to the village now, added to the choice score (needs reach about 1).
+  // A trip costs tripCost per tile, up to tripMax.
+  use: { fire: 3, site: 1.1, waterHungry: 0.95, water: 0.6, wood: 0.8, ore: 0.45, orderRough: 0.2, orderKind: 0.3, goHome: 0.3 },
+  tripCost: 0.01,
+  tripMax: 0.4,
+  // Above needStart a pressing need (hunger with food on offer, or fatigue) takes up to needCut of a
+  // job's worth away, so it eats and sleeps between jobs. Fires are exempt.
+  needStart: 0.6,
+  needCut: 0.7,
+  fieldDone: 0.9, // a field this grown needs no water
+  wetTime: 15, // seconds a field it has watered stays wet: not watered again meanwhile
+  woodRange: 14, // wood and trees are looked for this close to the giant and to where the wood is wanted
+  oreRange: 25, // ore rocks, from the giant and from home
+  browseRange: 40, // hungry, it looks this far for a tree to browse
+  tetherFetch: 8, // sent to a building site short of wood, it fetches wood from this far round it
+  fireRange: 24, // it drops what it does for a player building on fire this close
+  recheck: 1, // seconds between looks at whether the job it walks to still needs doing
+  avoidTime: 20, // seconds a target it could not reach or use is left out
+  slapPause: 30, // seconds the thing it was slapped for is left out
+  homeRadius: 14, // with nothing to do it drifts back when farther than this from home
+  pileHaul: 150, // wood the creature takes from a store per haul, as a builder does (a felled tree yields its woodIn, as a forester's chop)
   gutPerMeal: 1, // poop is offered once the gut holds at least 1
   dungTime: 60, // seconds a dung item fertilizes before it is used up
   dungRadius: 4, // it boosts the nearest field within this many tiles
@@ -52,8 +72,8 @@ export const CREATURE = {
   carryZ: 6, // height units above the ground at which the creature holds things
   throwSpeed: 10, // tiles/s horizontal launch speed
   throwLift: 14, // height units/s vertical launch speed (landing about 17 > the hand's lethal 16)
-  // Brain parameters for this creature. One full slap right after an action (credit age up to about
-  // 2.7 s, learnRate 0.2) moves its score by at least 0.1, so a punished act is forbidden after one
-  // slap; the brain's own default (-0.35) needs two slaps at age 0.
-  brainParams: { forbidThreshold: -0.1 },
+  // Brain parameters for this creature. A low temperature: it nearly always takes the best option, and
+  // near ties still vary. Two full slaps right after an act forbid it for good; the first only makes
+  // it less likely (and stops the act, see slapPause), since a stray right click is a slap too.
+  brainParams: { forbidThreshold: -0.25, temperature: 0.1 },
 };

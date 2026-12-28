@@ -32,8 +32,8 @@ Two advisors speak on the left. The lamb suggests something kind and the crow so
 - With the left button held, sweep across villagers or trees to pick up several at once (never rocks). Let go with the mouse still and they stay in your hand: click to put them down one at a time, or hold the button to let them out as you move. Let go while moving to throw them all. Trees let go over your store all go in at once; over a building plan, they pay in what it still needs.
 - Shake the hand quickly from side to side, or press Esc, to drop everything it holds (Esc puts a picked building away first). A miracle orb shaken out is cancelled without casting, and its pedestal gets a new orb a few seconds after it was taken. Letting go of an orb over a panel cancels it the same way.
 - Move back and forth over the creature with the left button held to stroke it.
-- Right-click the creature to slap it.
-- Click the creature, then right-click the ground to send it there. Esc cancels the selection when the hand is empty.
+- Right-click the creature to slap it. It stops what it is doing.
+- Click the creature, then right-click the ground to send it there; it helps round that spot for a while. On its own it waters fields, carries wood and ore and puts out fires, and it never harms your village. It leaves the rival village alone unless you send it there, where it may smash buildings and hurt people. Esc cancels the selection when the hand is empty.
 - Take a miracle orb (rain, fire, heal or lightning) from its pedestal at your temple and drop or throw it to cast that miracle. Each cast costs worship power, and a new game starts with enough for a first rain, fire or heal.
 - Press a number key from 1 to 3, or click a picture on the Build card, to pick a building, then click the ground to place it. Right-click or Esc cancels.
 - Scroll the mouse wheel to zoom. Pan with WASD, the arrow keys, the middle button or by moving the mouse to the edge of the window, also while the hand carries something.

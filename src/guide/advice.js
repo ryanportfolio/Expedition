@@ -220,12 +220,6 @@ export const ADVICE = [
     point: (s) => at(s.home?.woodSite),
   },
   {
-    id: 'lamb-giant-hungry', who: 'lamb', priority: 30,
-    when: (s) => giantIs('hunger', 0.7)(s) && s.home?.grainStore != null, done: giantOk('hunger', 0.5),
-    text: 'The giant is hungry. Click it, then right-click by your grain store.',
-    point: (s) => at(s.giant?.id),
-  },
-  {
     id: 'crow-giant-hungry', who: 'crow', priority: 30,
     when: (s) => giantIs('hunger', 0.7)(s) && settled(s) && s.rival !== null, done: giantOk('hunger', 0.5),
     text: 'The giant is hungry. Click it, then right-click their village.',

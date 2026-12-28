@@ -994,16 +994,20 @@ const overlaps = (game) => {
       `${owner} temple under six thrown rocks: chipped to ${t.hp.toFixed(2)}, lowest ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
   }
 
-  // the creature, set on the player temple and offered only smash:building on it
+  // the creature, sent to the rival village (without that order it smashes nothing, and never anything
+  // of the player's: check-creature), set on the temple there and offered only smash:building on it
   const cs = game.systems.creature;
   cs.setup();
-  const t = buildings(game, 'player', 'temple')[0];
+  const t = buildings(game, 'rival', 'temple')[0];
   t.hp = 1;
+  const send = () => game.events.emit('tether', { creatureId: cs.entity.id, x: t.x, y: t.y });
   world.move(cs.entity, t.x, t.y, world.heightAt(t.x, t.y));
+  send();
   let smashes = 0, low = t.hp, reset = false;
   game.events.on('act', (a) => { if (a.actor === 'creature' && a.verb === 'smash') smashes++; });
   cs.debug.candidateFilter = (c) => c.key === 'smash:building' && c.target?.id === t.id;
   for (let i = 0; i < 60 * 30; i++) {
+    if (!cs.state().tether && !cs.state().action) send(); // the order runs out after a while
     // Room for one more smash: to the floor, not below. Set back on the temple only between actions:
     // a creature moved mid-walk walks on along its old path and decides far from the temple.
     if (!reset && i >= 30 * 30 && !cs.state().action) { reset = true; t.hp = 0.7; world.move(cs.entity, t.x, t.y, world.heightAt(t.x, t.y)); }
@@ -1012,7 +1016,7 @@ const overlaps = (game) => {
   }
   cs.debug.candidateFilter = null;
   check(smashes >= 2 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked',
-    `creature smash on the player temple: ${smashes} smashes, lowest hp ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
+    `creature sent to smash the rival temple: ${smashes} smashes, lowest hp ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
   check(!log['building-destroyed'].some((p) => world.get(p.buildingId)?.type === 'temple'), 'no temple was destroyed by throws or smashes');
 }
 

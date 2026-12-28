@@ -22,7 +22,8 @@ export const DEFAULTS = Object.freeze({
   // Situation level boundaries: below lowMax = low, below midMax = mid, else high.
   levelLowMax: 0.33,
   levelMidMax: 0.66,
-  // Choice: score = utilityWeight * utility + learnedWeight * learned, softmax at `temperature`.
+  // Choice: score = utilityWeight * utility + use + learnedWeight * learned, softmax at `temperature`.
+  // `use` (optional, on the candidate) is how much the job is worth to the village right now.
   utilityWeight: 1,
   learnedWeight: 1,
   temperature: 0.25,
@@ -201,7 +202,8 @@ export function createBrain({ rng, params, state } = {}) {
       if (weak && verb === 'throw') { excluded.push({ key: c.key, why: 'weak' }); continue; }
       const u = utility(c.satisfies);
       const l = learned(c.key, sit);
-      considered.push({ c, utility: u, learned: l, score: P.utilityWeight * u + P.learnedWeight * l });
+      const use = finite('use', c.use ?? 0);
+      considered.push({ c, utility: u, use, learned: l, score: P.utilityWeight * u + use + P.learnedWeight * l });
     }
     if (considered.length === 0) {
       return {
@@ -225,9 +227,10 @@ export function createBrain({ rng, params, state } = {}) {
       reason: {
         situation: sit,
         utility: pick.utility,
+        use: pick.use,
         learned: pick.learned,
         probability: pick.w / total,
-        options: considered.map((x) => ({ key: x.c.key, utility: x.utility, learned: x.learned, probability: x.w / total })),
+        options: considered.map((x) => ({ key: x.c.key, utility: x.utility, use: x.use, learned: x.learned, probability: x.w / total })),
         excluded,
         now,
       },
