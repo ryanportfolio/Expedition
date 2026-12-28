@@ -22,6 +22,7 @@ const HAND_R = 5, HAND_REST = 14; // they point at someone in the hand this near
 const GIANT_R = 3, GIANT_REST = 45;
 const TURNS = ['se', 'sw', 'nw', 'ne'];
 const HARD_LANDING = 5; // tiles/s: a landing that leaves you seeing stars
+const GASP_R = 7, HELPERS = 4; // tiles from which people see someone come down, and how many run over
 
 const BY_ID = new Map(MIRACLE_LIST.map((m) => [m.id, m]));
 
@@ -96,13 +97,28 @@ export function createReactions(game, { scare, hurry = () => true }) {
     turn++;
     for (const v of crowd(x, y, r + 5, 1.5)) feel(v, x, y, [['cheer', 1.2 + pick(v.id, turn) * 0.8, pick(v.id, turn) < 0.6 ? 'heart' : 'note']], pick(v.id, turn + 3) * 0.4);
   });
-  events.on('landed', ({ entityId, speed = 0, water } = {}) => {
+  events.on('landed', ({ entityId, speed = 0, water, thrown = true } = {}) => {
     const v = world.get(entityId);
-    if (v?.kind !== 'villager' || water || !free(v)) return;
-    if (speed < HARD_LANDING) return;
+    if (v?.kind !== 'villager' || !thrown || speed < HARD_LANDING) return;
+    rush(v, water);
+    if (water || !free(v)) return;
     v.flee = 0; // whatever they were running from, first they see stars
     feel(v, v.x + 1, v.y, [['dizzy', 5.5, 'spark'], ['angry', 1.5, 'anger']]);
   });
+  /** Someone came down hard: everyone near gasps, and the closest run over. They help the hurt up, and stand
+   * by the dead. Nobody can follow into the water. */
+  function rush(v, water) {
+    turn++;
+    const dead = !(v.hp > 0), list = crowd(v.x, v.y, GASP_R, 1).filter((o) => o !== v && !o.migrant).sort((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y) || a.id - b.id);
+    list.forEach((o, i) => {
+      const k = pick(o.id, turn), wait = Math.hypot(o.x - v.x, o.y - v.y) * RIPPLE;
+      if (i >= HELPERS || water) { feel(o, v.x, v.y, [['point', 0.9 + k * 0.4, k < 0.6 ? 'shouts' : 'shout'], [dead ? 'mourn' : 'point', dead ? 2.4 : 0.4, null]], wait); return; }
+      const a = (i / Math.min(HELPERS, list.length)) * Math.PI * 2 + 0.6, at = 0.75 + (i % 2) * 0.25;
+      feel(o, v.x, v.y, [['point', 0.35, 'shouts'], ['come', 3.2], ...(dead ? [['cower', 0.8, null], ['mourn', 3.4, null]] : [['reach', 1.2, i ? null : 'heart'], ['wave', 0.8, null]])], wait);
+      o.react.tx = v.x + Math.cos(a) * at; o.react.ty = v.y + Math.sin(a) * at;
+    });
+    tell(v.x, v.y, 'fear', list.length);
+  }
   events.on('building-destroyed', ({ buildingId } = {}) => { // the temple itself: everyone sees that
     const b = world.get(buildingId);
     if (b?.type === 'temple') dread(b.x, b.y, 6);

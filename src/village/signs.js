@@ -127,6 +127,7 @@ export function createSigns(game, sim) {
   function bubble(ctx, vx, vy) {
     const s = getSprite('ui-bubble', { slots: 1 });
     ctx.blit(s, vx, vy);
+    ctx.keep?.push([vx - s.ax, vy - s.ay, vx - s.ax + s.w, vy - s.ay + s.h]);
     ctx.blit(getSprite('want', { need: this.a }), vx - s.ax + BUBBLE.pad, vy - s.ay + BUBBLE.top + BUBBLE.pad);
   }
   function fire(ctx, vx, vy) { ctx.blit(getSprite('campfire', { f: Math.floor(game.clock.time * 7) & 3 }), vx, vy); }

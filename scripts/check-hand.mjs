@@ -1069,6 +1069,104 @@ section('the land: right drag, order, double click', () => {
   ok(Math.hypot(mid.sx - game.display.w / 2, mid.sy - game.display.h / 2) < 12, `two quick clicks on empty ground travel there (${mid.sx}, ${mid.sy})`);
 });
 
+// Throws have somewhere to end: someone thrown rolls on and is put where they stop before anyone hears of
+// it, stones skip, rocks stack and fall when the lower one goes, a flying rock bowls people over.
+section('landings: slide, skip, stack, bowl, lie', () => {
+  const f = setup();
+  const { game, world, s, step, sp, grab, flick, moveTo, middle } = f;
+  const heard = [];
+  for (const type of ['landed', 'skip', 'hit', 'release']) game.events.on(type, (e) => heard.push({ type, ...e, at: world.get(e.entityId) && { x: world.get(e.entityId).x, y: world.get(e.entityId).y, air: world.get(e.entityId).airborne } }));
+  const last = (type, id) => heard.filter((e) => e.type === type && e.entityId === id).at(-1);
+  const fig = getSprite('test-figure'), ball = getSprite('test-sphere', { ramp: 'rock', r: 3 });
+  const flat = (() => { // open level ground, 6 x 3 tiles
+    const { x: vx, y: vy } = f.site;
+    let best = null;
+    for (let y = 4; y < world.h - 4; y++) for (let x = 4; x < world.w - 12; x++) {
+      const d = Math.hypot(x - vx, y - vy);
+      if (best && d >= best.d) continue;
+      let ok = true;
+      for (let j = -1; j <= 1 && ok; j++) for (let i = -1; i <= 8; i++) { const g = world.ground[(y + j) * world.w + x + i]; if (g < 3 || g > 4 || world.heightAt(x + i, y + j) !== world.heightAt(x, y)) { ok = false; break; } }
+      if (ok) best = { x: x + 0.5, y: y + 0.5, d };
+    }
+    return best;
+  })();
+  f.camera.centerOn(flat.x, flat.y, world.heightAt(flat.x, flat.y));
+  const put = (kind, dx, dy, more) => { const e = sp(kind, flat.x + dx, flat.y + dy, more); step(1 / 30); return e; };
+  // a throw slides, and the listener finds the villager at rest where they stop
+  const v = put('villager', 0, 0, { hp: 1, sprite: fig });
+  world.move(v, flat.x, flat.y, world.heightAt(flat.x, flat.y));
+  game.systems.hand.launch(v, 7, 0, 5, true);
+  step(2);
+  const l = last('landed', v.id);
+  ok(l && l.thrown && l.at.x - l.x > 0.5 && l.at.x - l.x <= HAND.slideMax + 0.01 && l.at.air === false && v.x === l.at.x, `someone thrown rolls on, and is at rest when the landing is told (${l && (l.at.x - l.x).toFixed(2)} tiles past ${l?.x.toFixed(2)}, airborne ${l?.at.air})`);
+  game.systems.hand.launch(v, 0, 0, 5);
+  step(2);
+  ok(last('landed', v.id).x === v.x && !last('landed', v.id).thrown, 'set down gently they stay where they land');
+  // bowling
+  world.move(v, flat.x + 3, flat.y, world.heightAt(flat.x, flat.y));
+  const r = put('rock', 0, 0, { sprite: ball });
+  world.move(r, r.x, r.y, r.z + 0.6);
+  game.systems.hand.launch(r, 12, 0, 3, true);
+  const hp = v.hp;
+  step(0.5);
+  ok(last('release', v.id)?.by === 'rock' && v.hp === hp, `a flying rock bowls someone over without killing them (hp ${v.hp})`);
+  step(2);
+  // stacking
+  const rocks = [0, 1, 2].map((i) => put('rock', i * 1.5, 1, { sprite: ball }));
+  const setOn = (e, on) => { moveTo(middle(e)); s.down(0); s.move(game.input.pointer.sx + 4, game.input.pointer.sy); step(0.2); moveTo(f.camera.worldToView(on.x, on.y, world.heightAt(on.x, on.y))); step(0.8); s.up(0); step(0.8); };
+  setOn(rocks[1], rocks[0]);
+  ok(rocks[1].on === rocks[0].id && rocks[1].z > rocks[0].z + 0.2 && Math.hypot(rocks[1].x - rocks[0].x, rocks[1].y - rocks[0].y) < 1e-6, `a rock set down on a rock stays on it (z ${rocks[1].z.toFixed(2)} over ${rocks[0].z.toFixed(2)})`);
+  setOn(rocks[2], rocks[0]);
+  ok(rocks[2].on === rocks[1].id && rocks[2].z > rocks[1].z + 0.2, 'and a third on both');
+  world.remove(rocks[0].id);
+  step(1.5);
+  ok(rocks[1].on == null && rocks[2].on == null && onTerrain(world, rocks[1]) && onTerrain(world, rocks[2]), 'with the lowest gone the others come down');
+  // skipping: over 14 tiles of open water
+  let sea = null;
+  for (let y = 3; y < world.h - 3 && !sea; y++) for (let x = 3; x < world.w - 18 && !sea; x++) { let n = 0; while (n < 14 && world.ground[y * world.w + x + n] <= HAND.waterGround) n++; if (n === 14) sea = { x: x + 0.5, y: y + 0.5 }; }
+  const throwAt = (size, vx) => { const e = world.spawn('rock', { x: sea.x, y: sea.y, size }); world.move(e, sea.x, sea.y, world.heightAt(sea.x, sea.y) + 1); game.systems.hand.launch(e, vx, 0, 2, true); const n = heard.length; step(3); return { skips: heard.slice(n).filter((q) => q.type === 'skip').length, gone: !world.get(e.id), wet: heard.slice(n).find((q) => q.type === 'landed')?.water }; };
+  const small = throwAt(1, 12), slow = throwAt(1, 4), big = throwAt(3, 12);
+  ok(small.skips >= 2 && small.gone && small.wet === true, `a small stone thrown flat skips, then sinks (${JSON.stringify(small)})`);
+  ok(slow.skips === 0 && big.skips === 0, `a slow or a big one just sinks (${slow.skips}, ${big.skips})`);
+  // a thrown tree lies down; picked up again it does not
+  const tree = put('tree', 0, -0.5, { sprite: getSprite('test-tree') });
+  game.systems.hand.launch(tree, 6, 0, 4, true);
+  step(2);
+  ok(tree.lying === 1, `a thrown tree lies on its side (${tree.lying})`);
+  moveTo(middle(tree)); s.down(0); s.move(game.input.pointer.sx + 5, game.input.pointer.sy); step(0.2);
+  ok(!tree.held || tree.lying === 0, 'and hangs straight again in the hand');
+  s.up(0); step(1);
+});
+
+section('people run to someone who comes down hard, and a tickle makes them laugh', () => {
+  const f = setup();
+  const { game, world, s, step, middle, moveTo } = f;
+  game.systems.village.setup();
+  step(0.2);
+  const all = world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.job !== 'child');
+  const [v, ...rest] = all, c = f.site, z = world.heightAt(c.x, c.y);
+  all.forEach((u, i) => { u.path = u.work = u.react = u.plan = u.task = null; u.inside = null; u.wait = 60; world.move(u, c.x + (i ? 2.5 + (i % 3) * 0.6 : 0), c.y + (i ? i % 4 : 0), z); });
+  const thrown = (dead) => { v.hp = dead ? 0 : 1; game.events.emit('landed', { entityId: v.id, speed: dead ? 18 : 9, kind: 'villager', x: v.x, y: v.y, z, water: false, thrown: true }); return rest.filter((u) => u.react).map((u) => u.react.steps.map((q) => q[0])); };
+  game.events.emit('landed', { entityId: v.id, speed: 10, kind: 'villager', x: v.x, y: v.y, z, water: false, thrown: false });
+  ok(!v.react && !rest.some((u) => u.react), 'a gentle set-down alarms nobody');
+  const help = thrown(false);
+  ok(v.react?.steps[0][0] === 'dizzy' && help.length > 1 && help.some((q) => q.includes('come') && q.includes('reach')), `thrown, he sees stars and others run over to help (${help.length} of ${rest.length})`);
+  for (const u of all) { u.react = null; u.reactAt = -99; }
+  const grief = thrown(true);
+  ok(grief.some((q) => q.includes('come') && q.includes('mourn')), 'killed, they stand by him');
+  for (const u of all) { u.react = null; u.reactAt = -99; }
+  const t = rest[0];
+  f.camera.centerOn(t.x, t.y, z);
+  world.move(t, c.x - 3, c.y - 3, world.heightAt(c.x - 3, c.y - 3));
+  let laughs = 0;
+  game.events.on('tickle', (e) => { if (e.entityId === t.id) laughs++; });
+  t.sprite = getSprite('test-figure');
+  const q = middle(t);
+  moveTo(q); step(0.3);
+  for (let i = 0; i < 6; i++) { s.move(q.sx + (i % 2 ? 4 : -4), q.sy); step(1 / 30); step(1 / 30); }
+  ok(laughs === 1 && t.react?.steps[0][0] === 'cheer', `quick little moves over someone tickle (${laughs})`);
+});
+
 section('update and input handlers never touch the DOM or Math.random', () => {
   const f = setup();
   const { sp, s, game } = f;

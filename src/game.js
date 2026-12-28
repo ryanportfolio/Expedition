@@ -81,7 +81,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
         // no time passes, but the drawn hand is the pointer and must keep following the mouse
         if (game.motion.enabled) game.motion.frame(game.clock.alpha, 0);
       } else {
-        game.clock.advance(realDt, game.tick);
+        game.clock.advance(realDt * (game.motion.enabled ? game.motion.impact.pace(realDt) : 1), game.tick); // time stops for a blink after a heavy blow
         if (game.motion.enabled) {
           camera.update(realDt);
           game.motion.frame(game.clock.alpha, realDt);

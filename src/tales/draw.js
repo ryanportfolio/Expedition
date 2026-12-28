@@ -108,6 +108,7 @@ export function createTaleDraw(game, director) {
       if (cost < bad) { bad = cost; best = p; }
     }
     const { x, y, tail } = best;
+    ctx.keep?.push([x, y + OVER * k, x + W * k, y + H * k]);
     onSheet(ctx, W, H, k, (c) => {
       const y0 = OVER;
       round(c, 1, y0 + 2, w, h, 4, INK[0]);

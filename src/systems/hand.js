@@ -37,10 +37,16 @@
 // - Over a panel the empty hand is not drawn (nor its shadow or the hover outline): the pointer is
 //   the interface's there.
 //
+// Throws and landings. Someone thrown rolls on from where they come down (slideFrom) and is put where they
+// end up at once; src/motion/impact.js draws the tumble there. A small stone thrown flat at water skips, a
+// flying rock bowls people over, a rock set down on another stays on top of it (e.on) until that one goes,
+// and a thrown tree lies on its side (e.lying). An empty hand moved quickly to and fro over someone tickles.
+//
 // Events (spec): grab { entityId, kind, miracle, x, y, z, vx, vy, vz }, release (the same, plus
 // thrown and shaken: a villager dropped slowly takes the job of the place it lands by, a shaken one
 // loses a job set by hand; src/village/sim.js), landed { entityId,
-// speed, kind, x, y, z, water }, stroke / slap { creatureId, strength }, tether { creatureId, x, y },
+// speed, kind, x, y, z, water, thrown, from { vx, vy } }, skip { entityId, x, y, z, n }, bounce { entityId, x,
+// y, z, speed, vx, vy }, hit { entityId, buildingId, x, y, z, speed }, stroke / slap { creatureId, strength }, tether { creatureId, x, y },
 // act { actor: 'player', verb: 'throw'|'drop'|'uproot', target, weight, x, y } (plus owner, the
 // victim's, when a landing killed a villager), shake { count, kind },
 // pour { buildingId, amount }. A drawn pile is announced with grab when it first appears.
@@ -58,6 +64,7 @@ import { stepBody, predictLanding } from '../hand/flight.js';
 import { pickEntity, pickReach } from '../hand/pick.js';
 import { MIRACLE_RAMP, areaOf, affects, createCircle, drawArc, drawTip } from '../hand/aim.js';
 import { TUNING } from '../miracles/tuning.js';
+import { createAside } from '../hand/aside.js';
 import { createStrokeTracker } from '../hand/stroke.js';
 import { shadowFor, shadowItem, drawOutline, drawTop } from '../hand/draw.js';
 import { getSprite, listSprites } from '../art/registry.js';
@@ -88,6 +95,7 @@ export function create(game) {
 
   const hand = {
     x: 0, y: 0, z: 0, ground: 0,
+    petting: null, // id of the giant being stroked
     pose: 'hand-open',
     heldId: null, // the first held entity (the one a single grab holds)
     held: [], // ids of everything in the hand, all of one kind
@@ -112,7 +120,10 @@ export function create(game) {
   let order = null; // a right press on the ground with the giant picked out: { x, y }, sent when it comes up undragged
   let clicked = null; // { t, sx, sy } of the last click on empty ground
   let throwAim = null; // { vsx, vsy }: the pointer's speed, smoothed over frames, for the arc
-  const circle = createCircle(), spot = createCircle();
+  const circle = createCircle(), spot = createCircle(), aside = createAside();
+  let stacked = null, stackedOn = null; // ids of rocks lying on another, and the map they are on
+  const tickler = createStrokeTracker(HAND.tickle);
+  let tickled = { id: null, at: -99, sx: 0, sy: 0 };
   const tracker = createStrokeTracker({
     within: HAND.strokeWindow, need: HAND.strokeReversals, minTravel: HAND.strokeMinTravel, fullSpeed: HAND.strokeFullSpeed,
   });
@@ -305,6 +316,7 @@ export function create(game) {
     if (!more) setHeld([]);
     setHeld([...hand.held, e.id]);
     hand.flights.delete(e.id);
+    e.lying = 0; e.on = null;
     e.held = true;
     e.airborne = false;
     e.z ??= world.heightAt(e.x, e.y);
@@ -326,6 +338,7 @@ export function create(game) {
     setHeld(hand.held.filter((id) => id !== e.id));
     e.held = false;
     launch(e, v.vx, v.vy, v.vz, v.thrown);
+    if (!v.thrown && !shaken) stackOn(e);
     events.emit('release', { entityId: e.id, kind: e.kind, miracle: e.miracle, x: e.x, y: e.y, z: e.z, vx: v.vx, vy: v.vy, vz: v.vz, thrown: !!v.thrown, shaken });
     // orbs report their own act when the miracle is cast
     if (e.kind !== 'orb') act(v.thrown ? 'throw' : 'drop', e.kind, v.thrown ? HAND.weights.throw : HAND.weights.drop, e.x, e.y);
@@ -367,7 +380,7 @@ export function create(game) {
   function launch(e, vx, vy, vz, thrown = Math.hypot(vx, vy) > 0) {
     e.z ??= world.heightAt(e.x, e.y);
     hand.flights.set(e.id, { x: e.x, y: e.y, z: e.z, vx, vy, vz, bounces: 0, landed: false, thrown, hit: new Set(), fromX: e.x, fromY: e.y,
-      land: thrown && e.kind === 'orb' ? predictLanding(e.x, e.y, e.z, vx, vy, vz, world.heightAt, HAND.gravity, world) : null });
+      t: 0, land: thrown ? predictLanding(e.x, e.y, e.z, vx, vy, vz, world.heightAt, HAND.gravity, world) : null });
     e.airborne = true;
     e.vx = vx; e.vy = vy; e.vz = vz;
   }
@@ -507,9 +520,66 @@ export function create(game) {
   // ---------------------------------------------------------------- flight
   function settle(e, f) {
     hand.flights.delete(e.id);
-    world.move(e, f.x, f.y, world.heightAt(f.x, f.y));
+    world.move(e, f.x, f.y, f.floor ?? world.heightAt(f.x, f.y));
     e.vx = e.vy = e.vz = 0;
     e.airborne = false;
+    if (f.on != null) { e.on = f.on; stacked?.add(e.id); }
+  }
+
+  /** A rock set down on another goes on top of it. */
+  function stackOn(e) {
+    if (e.kind !== 'rock' || e.tale || sinkUnder('rock', e)) return;
+    const { reach, most } = HAND.stack, still = (r) => r !== e && !r.held && !r.airborne && !r.sinking && !r.tale && r.carriedBy == null;
+    let base = null;
+    for (const r of world.query({ kind: 'rock', x: e.x, y: e.y, r: reach })) if (still(r) && (!base || r.z > base.z)) base = r;
+    if (!base) return;
+    let high = 1;
+    for (let r = base; r?.on != null && high < 20; r = world.get(r.on)) high++;
+    if (high >= most) return;
+    const f = hand.flights.get(e.id), tall = Math.max(3, (base.sprite?.ay ?? 7) * 0.62) / 8;
+    f.on = base.id; f.floor = base.z + tall;
+    f.x = base.x; f.y = base.y; f.z = Math.max(e.z, f.floor + 0.3);
+  }
+  /** Rocks whose support has gone come down. */
+  function topple() {
+    if (!stacked || stackedOn !== world.height) {
+      stackedOn = world.height;
+      stacked = new Set(world.query({ kind: 'rock' }).filter((r) => r.on != null).map((r) => r.id));
+    }
+    for (const id of stacked) {
+      const e = world.get(id), b = e?.on != null ? world.get(e.on) : null;
+      if (!e || e.held || e.on == null) { stacked.delete(id); continue; }
+      if (b && !b.held && !b.airborne && b.carriedBy == null && Math.hypot(b.x - e.x, b.y - e.y) < 0.2) continue;
+      stacked.delete(id);
+      e.on = null;
+      launch(e, ((id * 7) % 5 - 2) * 0.4, ((id * 3) % 5 - 2) * 0.4, 1, false);
+    }
+  }
+  /** Where someone who comes down at (f.x, f.y) with that speed stops rolling: short of water, walls and steps. */
+  function slideFrom(f) {
+    const v = Math.hypot(f.vx, f.vy), far = f.thrown ? Math.min(HAND.slideMax, v * HAND.slide) : 0;
+    let x = f.x, y = f.y;
+    for (let d = 0.15; d <= far; d += 0.15) {
+      const nx = f.x + (f.vx / v) * d, ny = f.y + (f.vy / v) * d;
+      if (isWater(nx, ny) || Math.abs(world.heightAt(nx, ny) - world.heightAt(x, y)) > 0.25) break;
+      const b = sim()?.buildingAt(nx, ny);
+      if (b && b.type !== 'field') break;
+      x = nx; y = ny;
+    }
+    return { x, y };
+  }
+  /** A rock in flight knocks people off their feet. */
+  function bowl(e, f) {
+    if (e.kind !== 'rock' || !f.thrown) return;
+    const { reach, speed, share, up } = HAND.bowl;
+    if (Math.hypot(f.vx, f.vy) < speed) return;
+    for (const v of world.query({ kind: 'villager', x: f.x, y: f.y, r: reach })) {
+      if (f.hit.has(v.id) || v.held || v.airborne || v.inside || v.sinking || !(v.hp > 0) || v.dying > 0 || Math.abs(f.z - (v.z ?? 0)) > 1.6) continue;
+      f.hit.add(v.id);
+      const vx = f.vx * share, vy = f.vy * share;
+      launch(v, vx, vy, up, true);
+      events.emit('release', { entityId: v.id, kind: v.kind, miracle: undefined, x: v.x, y: v.y, z: v.z, vx, vy, vz: up, thrown: true, shaken: false, by: 'rock' });
+    }
   }
 
   function sink(e, f) {
@@ -524,9 +594,18 @@ export function create(game) {
 
   function onContact(e, f) {
     const speed = Math.hypot(f.vx, f.vy, f.vz);
-    const water = isWater(f.x, f.y);
+    const water = f.on == null && isWater(f.x, f.y), flat = Math.hypot(f.vx, f.vy), from = f.thrown ? { vx: f.vx, vy: f.vy } : undefined;
+    if (water && f.thrown && !f.landed && e.kind === 'rock' && (e.size ?? 1) <= 1 && flat > HAND.skip.speed && (f.skips ?? 0) < HAND.skip.most) {
+      f.skips = (f.skips ?? 0) + 1;
+      events.emit('skip', { entityId: e.id, x: f.x, y: f.y, z: f.z, n: f.skips });
+      f.vz = Math.min(HAND.skip.rise, -f.vz * HAND.skip.up);
+      f.vx *= HAND.skip.keep; f.vy *= HAND.skip.keep;
+      f.z += 1e-3;
+      return;
+    }
     if (!f.landed) {
       f.landed = true;
+      if (e.kind === 'tree' && f.thrown && !water) e.lying = Math.sign(f.vx - f.vy) || 1;
       const lethal = speed > HAND.lethalSpeed;
       const kills = e.kind === 'villager' && (e.hp ?? 1) > 0 && (lethal || water);
       if (kills) e.hp = 0;
@@ -535,14 +614,24 @@ export function create(game) {
       // villager where it lies). The world otherwise still holds the last tick's position, up to
       // one tick of flight (0.4 tiles at throw speed) short of the contact.
       world.move(e, f.x, f.y, f.z);
-      events.emit('landed', { entityId: e.id, speed, kind: e.kind, x: f.x, y: f.y, z: f.z, water });
+      // Someone who lands is down: they are put where they end up before anyone hears of it, so whoever
+      // runs to help goes to the right place.
+      if (e.kind === 'villager' && !water) {
+        const to = slideFrom(f), x = f.x, y = f.y, z = f.z;
+        Object.assign(f, to);
+        settle(e, f);
+        events.emit('landed', { entityId: e.id, speed, kind: e.kind, x, y, z, water, thrown: !!f.thrown, from });
+        if (kills) act(lethal || f.thrown ? 'throw' : 'drop', 'villager', HAND.weights.kill, x, y, { owner: e.owner });
+        return;
+      }
+      events.emit('landed', { entityId: e.id, speed, kind: e.kind, x: f.x, y: f.y, z: f.z, water, thrown: !!f.thrown, from });
       // whose villager it was: the rival village hears of its dead wherever they land (alignment.js)
       if (kills) act(lethal || f.thrown ? 'throw' : 'drop', 'villager', HAND.weights.kill, f.x, f.y, { owner: e.owner });
       if (world.get(e.id) !== e) { hand.flights.delete(e.id); return; } // a listener removed it (an orb cast)
-    }
+    } else if (!water && speed > 4) events.emit('bounce', { entityId: e.id, x: f.x, y: f.y, z: f.z, speed, vx: f.vx, vy: f.vy });
     if (water) { sink(e, f); return; }
     const rest = HAND.bounce[e.kind];
-    if (rest && -f.vz > HAND.bounceMin && f.bounces < HAND.maxBounces) {
+    if (rest && f.on == null && -f.vz > HAND.bounceMin && f.bounces < HAND.maxBounces) {
       f.vz = -f.vz * rest;
       f.vx *= HAND.friction;
       f.vy *= HAND.friction;
@@ -562,6 +651,7 @@ export function create(game) {
       if (Math.hypot(b.x - f.x, b.y - f.y) > (b.r ?? HAND.buildingRadius)) continue;
       if (f.z > (b.z ?? world.heightAt(b.x, b.y)) + HAND.buildingHeight) continue;
       f.hit.add(b.id);
+      events.emit('hit', { entityId: e.id, buildingId: b.id, x: f.x, y: f.y, z: f.z, speed });
       const k = Math.min(1, Math.max(0.1, (speed - HAND.damageSpeed) / (HAND.fullDamageSpeed - HAND.damageSpeed)));
       b.hp = Math.max(0, (b.hp ?? 1) - HAND.rockDamage * k);
       f.vx *= -0.2;
@@ -575,9 +665,12 @@ export function create(game) {
       const e = world.get(id);
       if (!e || e.held) { hand.flights.delete(id); continue; }
       let left = dt;
+      f.t = (f.t ?? 0) + dt;
+      const floor = f.floor != null ? () => f.floor : world.heightAt;
       for (let guard = 0; guard < 8 && left > 1e-9 && hand.flights.has(id); guard++) {
-        const c = stepBody(f, left, world.heightAt, HAND.gravity, bounds);
+        const c = stepBody(f, left, floor, HAND.gravity, bounds);
         hitBuildings(e, f);
+        bowl(e, f);
         if (!c) break;
         left = c.left;
         onContact(e, f);
@@ -693,11 +786,28 @@ export function create(game) {
       }
     }
 
+    topple();
     stepFlights(dt);
 
     hand.hoverId = !list.length && p.inside ? pressTarget().e?.id ?? null : null;
     hand.drop = list.length ? dropHint(list[0]) : null;
+    tickle();
+    hand.petting = strokeT > 0 ? gesture?.creatureId ?? hand.petting : null;
     updatePose();
+  }
+
+  /** Quick little moves over someone with an empty hand: they giggle and hop. */
+  function tickle() {
+    const e = hand.hoverId != null && !p.buttons && !game.state.uiCapture ? world.get(hand.hoverId) : null;
+    const dx = p.sx - tickled.sx, dy = p.sy - tickled.sy;
+    tickled.sx = p.sx; tickled.sy = p.sy;
+    if (e?.kind !== 'villager' || !(e.hp > 0) || e.dying > 0) { if (tickled.id !== null) tickler.reset(); tickled.id = null; return; }
+    if (tickled.id !== e.id) { tickler.reset(); tickled.id = e.id; return; }
+    if (!dx && !dy) return;
+    if (!tickler.move(dx, dy, hand.time, true) || hand.time - tickled.at < HAND.tickle.rest || !sim()?.feel || e.react || e.flee > 0 || e.job === undefined) return;
+    tickled.at = hand.time;
+    sim().feel(e, hand.x, hand.y, [['cheer', 1.3, 'heart'], ['wave', 0.8, null]]);
+    events.emit('tickle', { entityId: e.id, x: e.x, y: e.y });
   }
 
   /** What letting go of e here, gently, would do: { sink } (goes into that building), { job, place }
@@ -781,7 +891,27 @@ export function create(game) {
     // the overlays systems later in the order (ui) registered this frame
     const tag = label(list, arc ? null : hand.drop);
     const tip = visible && !list.length && !aimed && hand.pose === 'hand-open';
-    if (visible) ctx.overlay((c) => c.overlay((c2) => { if (tip) drawTip(c2, drawn); drawTop(c2, drawn, shown, tag); }));
+    ctx.keep = []; // what must stay in sight this frame: bubbles add theirs as they are drawn
+    ctx.front = []; // what is painted again over a hand that strokes the giant's head: its notes and thought
+    if (visible) ctx.overlay((c) => c.overlay((c2) => {
+      if (tip) drawTip(c2, drawn);
+      if (motion && drawn.sprite) {
+        faces(c2);
+        const v = c2.toView(drawn.x, drawn.y, drawn.z);
+        aside.step(drawn.sprite, v.vx + (drawn.dx ?? 0), v.vy + (drawn.dy ?? 0), hand.pose === 'hand-stroke' ? [] : c2.keep, motion.frameTime, !list.length && (hand.pose === 'hand-open' || hand.pose === 'hand-point'));
+        drawn.flip = aside.flip; drawn.alpha = aside.alpha;
+      }
+      drawTop(c2, drawn, shown, tag);
+      if (hand.pose === 'hand-stroke') for (const paint of c2.front) paint(c2);
+    }));
+  }
+
+  /** The giant's face is worth seeing. */
+  function faces(ctx) {
+    const c = game.systems.creature?.entity, crown = c?.sprite?.crown;
+    if (!crown || world.get(c.id) !== c) return;
+    const q = game.motion.at(c), v = ctx.toView(q.x, q.y, q.z);
+    ctx.keep.push([v.vx + crown[0] - 14, v.vy + crown[1] + 7, v.vx + crown[0] + 14, v.vy + crown[1] + 28]);
   }
 
   /** The circle miracle `m` would cover round `at`, with everything it would change outlined. */

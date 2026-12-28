@@ -18,10 +18,14 @@ export const HAND = {
   // ---- flight
   gravity: 36, // height units/s^2
   lethalSpeed: 16, // landing speed (|v|, tiles/s and height units/s mixed 1:1) that kills a villager
-  bounce: { rock: 0.35, wood: 0.4 }, // restitution of the vertical speed; kinds not listed settle
-  friction: 0.55, // horizontal speed kept per bounce
+  bounce: { rock: 0.4, wood: 0.4, tree: 0.22 }, // restitution of the vertical speed; kinds not listed settle
+  friction: 0.62, // horizontal speed kept per bounce
   bounceMin: 3, // height units/s: slower vertical impacts settle
   maxBounces: 4,
+  slide: 0.16, slideMax: 2.4, // tiles someone thrown rolls on, per tile/s of horizontal speed at landing, and at most
+  skip: { speed: 6.5, most: 7, up: 0.45, keep: 0.82, rise: 6.5 }, // a small stone meeting water at this many tiles/s or more skips: how often, share of its vertical and horizontal speed kept, fastest rise
+  bowl: { reach: 0.6, speed: 6, share: 0.4, up: 5.5 }, // a flying rock bowls people over: tiles, tiles/s, share of its speed they take, their rise
+  stack: { reach: 0.6, most: 6 }, // a rock set down within this many tiles of another goes on top, up to this many high
   waterGround: 1, // ground types 0 (deep) and 1 (shallow) are water
   sinkTime: 0.7, // seconds an object takes to sink before it is removed
   sinkRate: 1.6, // height units/s while sinking
@@ -49,6 +53,8 @@ export const HAND = {
   strokeReversals: 3, // direction reversals over the creature inside the window
   strokeMinTravel: 3, // view px a move must cover before it counts as a direction
   strokeFullSpeed: 240, // view px/s of drag that gives strength 1 (clamped 0.2..1)
+
+  tickle: { within: 0.9, need: 4, minTravel: 2, rest: 2.5 }, // quick moves to and fro over someone, nothing pressed, and s before they giggle again
 
   // ---- pose timers (seconds the pose is held after the action)
   grabPose: 0.1,
