@@ -66,7 +66,7 @@ export const ADVICE = [
     id: 'lamb-wait', who: 'lamb', priority: 78, sticky: true,
     when: (s) => needsPower(s) && s.praying > 0 && !!s.costs && !canPay(s, 'rain'),
     done: (s) => !needsPower(s) || canPay(s, 'rain'),
-    text: (s) => `${Math.max(1, Math.ceil(s.costs.rain - (s.power || 0)))} more worship and it rains.`,
+    text: (s) => `Rain needs ${Math.max(1, Math.ceil(s.costs.rain - (s.power || 0)))} more worship.`,
     point: (s) => at(s.temple),
   },
   {
