@@ -3,6 +3,7 @@
 // from a view model (built in src/systems/ui.js) into the interface layer; functions return what they
 // drew so checks can compare the frame with the state.
 import { getSprite } from '../art/registry.js';
+import { inOurColours } from '../systems/village.js'; // won over: in the player's colours
 import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, halved, faded } from './theme.js';
 import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES as BAR, barFill, signedFill, beliefFill, pct, short } from './layout.js';
 import { priceOf, TABS } from './build.js';
@@ -57,7 +58,8 @@ export function drawGoal(c, r, v) {
   paper(c, r);
   if (v.ship) return drawShip(c, r, v.ship);
   ribbon(c, v.won ? 'Their people are yours' : r.w < 140 ? 'Win them over' : 'Win over their people', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
-  picture(c, getSprite('house', { owner: 'rival', stage: 'done' }), r.x - 14, r.y - 2, [9, 0, 41, 22]);
+  const dome = getSprite('house', { owner: 'rival', stage: 'done' });
+  picture(c, v.won ? inOurColours(dome) : dome, r.x - 14, r.y - 2, [9, 0, 41, 22]);
   const label = `${pct(v.belief)}%`, lw = 25;
   const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - lw - 12, h: GOAL.bar.h };
   const f = beliefFill(v.belief, v.mix, b.w);
@@ -210,8 +212,10 @@ export function drawTray(c, L, v, hot) {
 
 /** Big news, for a few seconds in the middle: the moments worth stopping for. */
 export function drawBanner(c, L, b) {
-  if (!b.text) { ribbon(c, b.title, L.W >> 1, L.goal.y + L.goal.h + 16, { k: 2, align: 'c' }); return; }
-  const w = Math.max(textWidth(b.title, 2) + 24, textWidth(b.text) + 40), x = L.W >> 1, y = L.goal.y + L.goal.h + 22;
+  // in play it stands low, over the miracles: what it speaks of happens in the middle and at the temple
+  const top = L.miracles ? L.miracles.y - 62 : L.goal.y + L.goal.h;
+  if (!b.text) { ribbon(c, b.title, L.W >> 1, top + (L.miracles ? 30 : 16), { k: 2, align: 'c' }); return; }
+  const w = Math.max(textWidth(b.title, 2) + 24, textWidth(b.text) + 40), x = L.W >> 1, y = top + (L.miracles ? 12 : 22);
   paper(c, { x: x - (w >> 1), y: y + 10, w, h: 28 }, { rule: false });
   ribbon(c, b.title, x, y - 6, { k: 2, align: 'c' });
   text(c, b.text, x, y + 22, INK[1], { align: 'c' });

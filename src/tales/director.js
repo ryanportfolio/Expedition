@@ -32,6 +32,7 @@ const SCROLL_Z = 3.4; // height units over the teller's feet
 const HARD = 6; // tiles/s over the ground: faster was flung (a meant throw is 7.5 and up), slower was a hand not quite still
 const MOOD = { kind: 0.35, cruel: -0.4, odd: 0.05 };
 
+const CLICK = 0.45; // s: a hold shorter than this that opened a tale moves nothing in it
 export function createDirector(game) {
   const { world, events } = game;
   const c = createStage(game);
@@ -176,9 +177,9 @@ export function createDirector(game) {
     if (e.kind === 'scroll' && t) { begin(t); show(t); return; } // it opens in the hand and is gone
     if (!c.folk.has(e)) return;
     e.path = null; e.mood = e.mood === 'cry' ? 'idle' : e.mood; e.dizzy = 0; e.running = false;
-    if (t && !t.ended) { begin(t); if (look.t !== t) Object.assign(look, { t, rest: 0.5, tries: 0 }); }
+    if (t && !t.ended) { if (!t.on) t.touch = { id: e.id, at: clock }; begin(t); if (look.t !== t) Object.assign(look, { t, rest: 0.5, tries: 0 }); }
   });
-  events.on('release', (p) => { if (p && world.get(p.entityId)) flung.set(p.entityId, { thrown: !!p.thrown, fromX: p.x, fromY: p.y }); });
+  events.on('release', (p) => { if (p && world.get(p.entityId)) flung.set(p.entityId, { thrown: !!p.thrown, fromX: p.x, fromY: p.y, at: clock }); });
   events.on('landed', (p) => {
     const e = world.get(p?.entityId);
     if (!e) return;
@@ -187,6 +188,8 @@ export function createDirector(game) {
     const q = { ...how, speed: p.speed ?? 0, water: !!p.water, vx: e.vx ?? 0, vy: e.vy ?? 0 };
     q.hard = q.thrown && Math.hypot(q.vx, q.vy) > HARD;
     const own = taleOf(e);
+    // the touch that opened the tale, let go again at once: only a click, whatever the hand was doing
+    if (own && !own.ended && own.touch?.id === e.id && how.at - own.touch.at < CLICK) { own.touch = null; c.comeBack(own, e, { ...q, thrown: false }); return; }
     if (own && !own.ended && own.def.landed?.(c, own, e, q)) return;
     if (own?.ended && own.def.linger && own.def.landed?.(c, own, e, q)) return;
     if (!own && !e.tale) for (const t of live) if (!t.ended && t.def.landed && Math.hypot(e.x - t.x, e.y - t.y) < 14 && t.def.landed(c, t, e, q)) return;

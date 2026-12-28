@@ -213,8 +213,9 @@ export function create(game) {
     const e = p && !p.thrown && !p.shaken && !p.by ? world.get(p.entityId) : null, r = ring();
     if (converted || !r || !e || !(e.amount > 0) || e.gift || !insideRing(r, p.x, p.y) || !watched(p.x, p.y)) return;
     const G = tuning.gift;
+    const lying = world.query({ x: r.x, y: r.y, r: r.r }).filter((o) => o.gift && o.amount > 0 && !o.held && o !== e).length; // the last ones are still uneaten
     e.gift = true;
-    events.emit('act', { actor: 'player', verb: 'gift', target: 'gift', weight: Math.min(G.max, G.any + e.amount * G.unit), x: p.x, y: p.y });
+    events.emit('act', { actor: 'player', verb: 'gift', target: 'gift', weight: Math.min(G.max, G.any + e.amount * G.unit) / (1 + lying), x: p.x, y: p.y });
   });
 
   // After the conversion a building placed as 'rival' (a village sim without the record above, or a

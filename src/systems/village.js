@@ -31,7 +31,7 @@ const fedOf = (b) => { const need = b.woodCost + b.oreCost; return need > 0 ? Ma
 const TURNS = new Uint8Array(256).map((_, i) => i);
 for (const [from, to] of [['copper', 'tile'], ['cloth-rival', 'cloth-player']]) for (let s = 0; s < 8; s++) TURNS[idx(from, s)] = idx(to, s);
 const turned = new WeakMap(); // sprite -> the same in the player's colours
-function inOurColours(s) {
+export function inOurColours(s) {
   let t = turned.get(s);
   if (!t) turned.set(s, (t = { ...s, data: s.data.map((v) => TURNS[v]) }));
   return t;

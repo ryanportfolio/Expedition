@@ -55,6 +55,11 @@ const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
+/** What is going on over there, for a pointer that rests on it (src/village/needs.js). */
+const TROUBLE = {
+  dry: ['A field dries out', 'It longs for rain.'], sick: ['Somebody is ill', 'Heal the house.'], hungry: ['Nothing to eat', 'Bring grain, or bounty.'], cold: ['Their fire went out', 'Bring fire, or wood.'], stone: ['A rock at the door', 'Lift it away.'], roof: ['Stuck on the roof', 'Take them down gently.'],
+  harvest: ['Dry sheaves', 'One spark would do.'], statue: ['A feast for a statue', 'Lightning would spoil it.'], tower: ['All alone up there', 'Throw something at it.'], march: ['Torches in the dark', 'Easy to scare tonight.'],
+};
 /** Why the goal bar went down, by what their god did (src/rival/answer.js). */
 const LOST = { storm: () => 'Their storm shook our people', left: (n) => (n > 1 ? `${n} went to live with them` : 'One went to live with them'), dare: () => 'Their god won the tug of war', flame: () => 'Their god has your flame', big: () => 'Squashed! Hearts are flying off' };
 const GREAT = { dare: { won: ['Heave!', 'You won the tug of war.'] }, flame: { begins: ['Their god wants your flame', ''], won: ['The flame is home!', 'Everybody saw who brought it back.'] }, big: { begins: ['Their god is full of hot air', ''], won: ['Pop!', 'Their god has run out of air.'] } };
@@ -176,7 +181,8 @@ export function create(game) {
     offered().fresh.push(kind);
     if (playing()) tell(`New: ${nameOf(kind).toLowerCase()}`, '');
   }
-  const onOffer = (tab) => BUILD_KINDS.filter((k) => tabOf(k) === tab && known(k));
+  /** In the order they came on offer, so a card never moves once it is there. */
+  const onOffer = (tab) => { const came = offered().known, at = (k) => (FROM[k] ? came.indexOf(k) + 1 || 99 : 0); return BUILD_KINDS.filter((k) => tabOf(k) === tab && known(k)).sort((a, b) => at(a) - at(b)); };
   const costs = () => {
     const c = game.systems.miracles?.costs?.();
     return c && typeof c === 'object' ? c : TUNING.costs;
@@ -274,7 +280,7 @@ export function create(game) {
     const out = [{ id: 'pause', rect: L.pause }, { id: 'sound', rect: L.sound }];
     for (const w of ['lamb', 'crow']) if (L.advice[w]?.box) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
-    for (const b of L.tales) out.push({ id: `tale:${b.id}`, rect: b.rect });
+    for (const b of L.tales) { const m = b.id === 'rival' ? 6 : 0; out.push({ id: `tale:${b.id}`, rect: { x: b.rect.x - m, y: b.rect.y - m, w: b.rect.w + 2 * m, h: b.rect.h + 2 * m } }); }
     miracles().forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
     if (L.tray) {
       onOffer(tray).forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
@@ -349,14 +355,15 @@ export function create(game) {
   events.on('ashore', () => { if (arrival) proclaim(arrival, ISLAND_LINE[game.world.nature] ?? '', true); arrival = null; });
   events.on('feast-line', ({ how }) => proclaim(WIN_LINE[how === 'fear' ? 'scare' : 'impress'], '', true));
   /** A moment worth a banner; two at once take turns. */
-  function proclaim(title, text, film = false) { banners.push({ title, text, film }); } // film: it is said in the scene itself
+  function proclaim(title, text, film = false) { banners.push({ title, text, film }); if (news?.bad) news = null; } // film: it is said in the scene itself
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
   /** The middle of a village: between its roofs, a little low, for the cards along the bottom. */
   function heart(who) {
     const list = roofs(who);
     if (!list.length) return site(who);
     const x = list.reduce((a, b) => a + b.x, 0) / list.length, y = list.reduce((a, b) => a + b.y, 0) / list.length;
-    return { x: x - 1.3, y: y - 1.3 }; // the temple stands behind the houses, and the goal card covers the top
+    const up = who === 'rival' ? 1.3 : 2.8;
+    return { x: x - up, y: y - up }; // the temple stands behind the houses, and the goal card covers the top
   }
   function travel(who) {
     const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? (who === 'ship' ? site(who) : heart(who === 'rival' ? 'rival' : 'home'));
@@ -647,6 +654,7 @@ export function create(game) {
       return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${lack} more worship needed.` : words };
     }
     if (what === 'ashore') return { title: 'Stay here', text: 'Esc' };
+    if (what === 'tale') return arg === 'rival' ? { title: 'Their god is up to something', text: 'Click to follow it.' } : null;
     if (what === 'worship') return { title: 'Worship', text: `${n.jobs?.worshipper ?? 0} are praying.` };
     if (what === 'build') {
       const { wood, ore } = priceOf(arg);
@@ -689,6 +697,11 @@ export function create(game) {
     const p = input.pointer, hand = game.systems.hand?.state;
     if (!p.inside || !p.hit || p.buttons || hand?.held?.length || build.kind) { look = { key: '', since: time }; return null; }
     const e = hand?.hoverId != null ? game.world.get(hand.hoverId) : null;
+    const trouble = village()?.sim?.needs?.list?.find((n) => n.state === 'on' && TROUBLE[n.kind] && Math.hypot(n.x - p.x, n.y - p.y) < 2.2);
+    if (trouble) {
+      if (look.key !== `need${trouble.id}`) look = { key: `need${trouble.id}`, since: time };
+      return time - look.since < LOOK_DELAY ? null : { title: TROUBLE[trouble.kind][0], text: TROUBLE[trouble.kind][1] };
+    }
     const b = e ? null : village()?.ready ? village().sim.buildingAt(p.x, p.y) : null;
     const it = e ?? b, key = it ? `${it.kind}${it.id}` : '';
     if (key !== look.key) look = { key, since: time };
@@ -709,6 +722,11 @@ export function create(game) {
    * now: something in the hand, a menu up, or the place out of sight. */
   let stepSeen = { step: null, since: 0 }, spot = null;
   function gesture(L) {
+    const swat = scene() || menu || build.kind || game.systems.hand?.state?.held?.length || input.pointer.buttons ? null : game.systems.rival?.hint?.();
+    if (swat) { // how to get rid of what their god has sent: the glove sweeps through it until the player has
+      const v = camera.worldToView(swat.x, swat.y, swat.z), p = v.sx > 30 && v.sy > 30 && v.sx < display.w - 30 && v.sy < display.h - 30 ? layer.fromView(display, v.sx, v.sy) : null;
+      if (p && !onPanel(L, p)) return { kind: 'swish', from: p };
+    }
     const step = guide.step;
     if (step !== stepSeen.step) stepSeen = { step, since: time };
     if (!step || (build.kind && step !== 'build') || menu || scene() || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;

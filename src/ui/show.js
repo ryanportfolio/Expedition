@@ -7,7 +7,7 @@
 import { PAPER, INK, GOLD, px, round, icon, picture } from './theme.js';
 
 /** Seconds one showing takes, with the pause after it. */
-export const LOOP = { drag: 3.4, tap: 2.2, rub: 2.6 };
+export const LOOP = { drag: 3.4, tap: 2.2, rub: 2.6, swish: 2.8 };
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
 const clamp = (t) => Math.max(0, Math.min(1, t));
 
@@ -18,6 +18,10 @@ export function gestureAt(g, t) {
     if (s > 2.9) return null;
     const k = ease(clamp((s - 0.75) / 1.35)), lift = Math.sin(k * Math.PI) * Math.min(34, 8 + Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) * 0.12);
     return { x: Math.round(g.from.x + (g.to.x - g.from.x) * k), y: Math.round(g.from.y + (g.to.y - g.from.y) * k - lift), down: s > 0.45 && s < 2.25, k };
+  }
+  if (g.kind === 'swish') { // nothing pressed: a wide sweep, there and back
+    const u = (s % 1.4) / 1.4, k = u < 0.5 ? u * 2 : 2 - u * 2, e = k * k * (3 - 2 * k);
+    return { x: Math.round(g.from.x - 34 + 68 * e), y: Math.round(g.from.y + 4 - Math.sin(e * Math.PI) * 8), down: false, k: 0 };
   }
   if (g.kind === 'rub') {
     if (s > 2.1) return null;
@@ -54,7 +58,7 @@ export function drawGesture(c, g, t) {
   }
   const x = h.x - 8, y = h.y - (h.down ? 9 : 13);
   icon(c, h.down ? 'gloveGrab' : 'gloveOpen', x, y);
-  icon(c, h.down ? 'mouse' : 'mouseUp', x + 18, y + 3);
+  if (g.kind !== 'swish') icon(c, h.down ? 'mouse' : 'mouseUp', x + 18, y + 3);
   return h;
 }
 /** A flat ring on the ground, seen at the game's angle. */

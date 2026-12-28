@@ -53,7 +53,7 @@ export function createFeast(game, lights) {
   const smooth = (k) => k * k * (3 - 2 * k);
 
   /** Cuts to a shot that drifts from a to b ({ x, y, z }) in `seconds`. */
-  function shoot(a, b, seconds, scale, melt = 0.5) {
+  function shoot(a, b, seconds, scale, melt = 0.2) {
     if (!scene) return;
     const from = s.t, at = () => { const k = smooth(Math.max(0, Math.min(1, ((s?.t ?? 1e9) - from) / seconds))); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k }; };
     camera.cut(a.x, a.y, a.z, scale, melt);
@@ -114,7 +114,7 @@ export function createFeast(game, lights) {
     glove(g.x, g.y, 'freeze', { jump: true, face: 1 });
     const z = world.heightAt(g.x, g.y), part = (k, up) => ({ x: g.x + (r.x - g.x) * k, y: g.y + (r.y - g.y) * k, z: z + up }); // the temple stays in the picture
     if (s.night) game.systems.miracles.show.sky.hold = MOON.slice();
-    shoot(part(0.55, 3), part(0.25, 2), 2.2, scaleFor(game.display), 0.6);
+    shoot(part(0.55, 3), part(0.25, 2), 2.2, scaleFor(game.display), 0.25);
   }
 
   /** The other god takes its cuff off and bows, and the colours run outward from the temple. */

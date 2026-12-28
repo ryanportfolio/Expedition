@@ -12,6 +12,7 @@
 // at the view's edge shows, focus(): where its mischief is.
 import { createGod } from '../rival/god.js';
 import { createRivalDraw } from '../rival/draw.js';
+import { RIVAL as R } from '../rival/tuning.js';
 
 const LOUD = new Set(['come', 'prank', 'leave', 'tug']);
 
@@ -27,6 +28,13 @@ export function create(game) {
     get flameless() { return god.flameless; },
     luggage: god.luggage,
     get state() { return god.state; },
+    /** Where a sweep of the hand would help and the player has not tried one yet: its storm, its balloon, the stolen fire; or null. */
+    hint() {
+      const s = god.state;
+      if (s.storm) { const p = this.focus(); return s.storm.hp >= R.answer.hp ? { ...p, z: p.z + 4 } : null; }
+      if (s.big) return s.big.phase !== 'pump' && !s.big.holes ? { x: s.x, y: s.y, z: s.z + 3 } : null;
+      return s.lootKind === 'flame' && s.loot !== null && s.grip >= R.great.flame.grip ? { x: s.x, y: s.y, z: s.z } : null;
+    },
     save: god.save,
     load: god.load,
     /** Where its mischief is now, for the marker and the view that follows it, as drawn between two ticks: the
