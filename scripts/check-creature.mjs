@@ -8,6 +8,9 @@
 // - useful: more wood in the plans and more grain than the same village without a giant; puts out a
 //   fire, carries ore; strokes and slaps shift what it prefers; a slap stops the act; few broken acts;
 //   the cost of a tick.
+// - manners: a useful deed in the first 20 s, never standing in a house, dropping an errand for a new
+//   building site, prompt orders, the window for praise after a deed and what it changes, growing, a
+//   night in the same bed by the temple, stamping out a burning tree by the town.
 // - hauls whose destination goes away, rocks the hand moved or caught, cliffs, water, tethers.
 // Runtime traps: Math.random and the browser globals (TRAPPED) are counted from before the game
 // modules load through the seed 1 trial and must stay 0; a planted access shows the traps count. The
@@ -334,6 +337,68 @@ for (const phase of ['walk', 'do']) {
   run30(game, 300);
   for (const h of cs.history) { if (h.phase === 'choose') chosen++; if (h.phase.startsWith('abort')) broken++; }
   check(chosen > 10 && broken <= chosen * 0.2, `steady: ${broken} of ${chosen} acts broken off in 5 minutes`);
+}
+
+// ---- manners
+/** Clock and all: night comes by the game's own clock, which game.tick alone does not move. */
+const runClock = (game, sec, each) => { for (let i = 0; i < sec * 30; i++) { game.clock.run(1, game.tick); if (each?.(i) === false) return i / 30; } return sec; };
+const inHouse = (game) => { const e = game.systems.creature.entity; return buildingsOf(game, 'player').some((b) => b.type !== 'field' && game.systems.creature.care.edge(b, e.x, e.y) === 0); };
+for (const seed of [1, 2, 3]) {
+  const game = bootGame(seed), cs = game.systems.creature;
+  let first = null, inside = 0, moves = 0, at = { ...cs.entity }, nights = new Set(), slept = 0;
+  game.events.on('giant-deed', (d) => { first ??= { key: d.key, t: cs.time }; });
+  runClock(game, 420, () => {
+    if (inHouse(game)) inside++;
+    if (cs.entity.x !== at.x || cs.entity.y !== at.y) moves++;
+    at = { x: cs.entity.x, y: cs.entity.y };
+    if (cs.card().doing === 'fast asleep' && cs.state().bed) { slept++; nights.add(`${at.x},${at.y}`); }
+  });
+  check(first && first.t <= 20 && HELP.includes(first.key), `seed ${seed}: its first useful deed (${first?.key}) is done ${first?.t.toFixed(1)} s after it arrives`);
+  check(moves > 1000 && inside === 0, `seed ${seed}: in 7 minutes it is never inside a house (${inside} ticks of ${moves} walked)`);
+  check(slept > 30 * 30 && nights.size === 1, `seed ${seed}: at night it sleeps ${(slept / 30).toFixed(0)} s, in one bed (${[...nights].join(' ')})`);
+}
+{
+  const game = bootGame(2), { world, events } = game, cs = game.systems.creature, vs = game.systems.village, c = world.sites.village;
+  runClock(game, 30);
+  let id = null;
+  for (let r = 2; r <= 9 && id === null; r++) for (let dy = -r; dy <= r && id === null; dy++) for (let dx = -r; dx <= r && id === null; dx++)
+    if (Math.max(Math.abs(dx), Math.abs(dy)) === r && vs.validate('house', c.x + dx, c.y + dy).ok) id = vs.placeBlueprint('house', c.x + dx, c.y + dy);
+  let helped = false;
+  events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === 'build:building') helped = true; });
+  const took = runClock(game, 60, () => world.get(id)?.stage !== 'done');
+  check(helped && took < 40, `a new house plan: it drops its errand and helps, done in ${took.toFixed(1)} s`);
+  // an order
+  const e = cs.entity, field = buildingsOf(game, 'player').filter((b) => b.type === 'field').sort((p, q) => Math.hypot(q.x - e.x, q.y - e.y) - Math.hypot(p.x - e.x, p.y - e.y))[0];
+  field.growth = 0.1; field.rainBoost = 0;
+  const from = { x: e.x, y: e.y };
+  send(game, { x: field.x + 2, y: field.y });
+  runClock(game, 0.5);
+  check(Math.hypot(e.x - from.x, e.y - from.y) > 0.8 && cs.card().doing === 'going where you said', `an order: it sets off at once (${Math.hypot(e.x - from.x, e.y - from.y).toFixed(1)} tiles in half a second)`);
+}
+for (const kind of ['stroke', 'slap']) {
+  const game = bootGame(1), { events } = game, cs = game.systems.creature;
+  const lessons = [];
+  events.on('giant-lesson', (l) => lessons.push(l));
+  runClock(game, 60, () => !cs.card().canPraise);
+  const deed = cs.card().lastDeed, was = cs.card().lessons.find((l) => l.key === deed?.key);
+  runClock(game, 1);
+  events.emit(kind, { creatureId: cs.entity.id, strength: 1 });
+  const now = cs.card(), is = now.lessons.find((l) => l.key === deed?.key), up = kind === 'stroke' ? 1 : -1;
+  check(deed && was.liking === 0 && is.liking * up > 0.15 && lessons.length === 1 && lessons[0].key === deed.key && now.lastDeed.told === kind && now.mood === (up > 0 ? 'Delighted' : 'Sorry'),
+    `${kind} after ${deed?.words}: liking ${was?.liking} to ${is?.liking.toFixed(2)}, ${now.mood}`);
+  check(!now.canPraise, `${kind}: the deed has had its word`);
+}
+{
+  const game = bootGame(1), cs = game.systems.creature, grew = [];
+  game.events.on('giant-grow', (g) => grew.push(g.size));
+  for (let i = 0; i < 100; i++) game.events.emit('stroke', { creatureId: cs.entity.id, strength: 0.2 });
+  check(grew.join() === '1,2' && cs.card().growth === 1 && cs.state().size === 2, `it grows in steps (${grew.join(', ')}) up to growth ${cs.card().growth}`);
+  const tree = game.world.query({ kind: 'tree' }).filter((t) => (t.growth ?? 1) >= 1 && cs.care.onLand(t.x, t.y, true) && t.x > 0).sort((a, b) => Math.hypot(a.x - cs.entity.x, a.y - cs.entity.y) - Math.hypot(b.x - cs.entity.x, b.y - cs.entity.y))[0];
+  tree.burning = 0.2;
+  const took = runClock(game, 12, () => tree.burning > 0);
+  check(tree.burning === 0 && cs.history.some((h) => h.key === 'water:tree' && h.phase === 'complete'), `a tree alight beside the town is stamped out in ${took.toFixed(1)} s`);
+  for (let i = 0; i < 4; i++) game.events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
+  check(!cs.brain.isForbidden('water:building'), 'no scolding makes it leave a house to burn');
 }
 
 // ---- cost: choosing with 400 more villagers about

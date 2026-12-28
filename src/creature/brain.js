@@ -3,7 +3,7 @@
 // Time (`now`, `dt`) is sim seconds supplied by the caller.
 
 export const VERBS = Object.freeze([
-  'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'idle', 'wander',
+  'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'idle', 'wander', 'build',
 ]);
 
 export const TARGETS = Object.freeze([
@@ -37,18 +37,20 @@ export const DEFAULTS = Object.freeze({
   creditMaxActions: 5,   // only the most recent N actions get credit
   creditTau: 4,          // seconds; credit decays by exp(-age / tau)
   forbidThreshold: -0.35,
+  // Actions no amount of slapping forbids: they are only liked less.
+  always: Object.freeze([]),
   // Salience: how strongly feedback attaches to an action. Exact key wins over `verb:*`.
   salienceDefault: 0.6,
   salience: Object.freeze({
     'sleep:*': 0.3, 'poop:*': 0.3, 'play:*': 0.3, 'idle:*': 0.3, 'wander:*': 0.3,
-    'eat:villager': 1.0, 'throw:*': 1.0, 'smash:*': 1.0, 'haul:*': 1.0, 'water:*': 1.0,
+    'eat:villager': 1.0, 'throw:*': 1.0, 'smash:*': 1.0, 'haul:*': 1.0, 'water:*': 1.0, 'build:*': 1.0,
     'eat:*': 0.6, 'play:villager': 0.6,
   }),
   // Moral weight of an action, -1 evil .. +1 good. Exact key wins over `verb:*`; missing = 0.
   moral: Object.freeze({
     'eat:villager': -1, 'throw:villager': -1, 'smash:villager': -1,
     'smash:building': -0.8, 'smash:field': -0.5,
-    'haul:*': 0.6, 'water:*': 0.8, 'play:villager': 0.3,
+    'haul:*': 0.6, 'water:*': 0.8, 'build:*': 0.6, 'play:villager': 0.3,
     'eat:grain': 0,
   }),
   // Lean = sum(moral * aggregate) / max(leanFloor, sum |aggregate|): a little training gives a little lean.
@@ -179,6 +181,7 @@ export function createBrain({ rng, params, state } = {}) {
   // aggregate back above the threshold. Keys stay per target, so `eat:villager` never forbids `eat:grain`.
   function isForbidden(key) {
     splitKey(key);
+    if (P.always.includes(key)) return false;
     const agg = aggregates.get(key) ?? 0;
     return minScore(key) <= P.forbidThreshold || agg <= P.forbidThreshold;
   }
@@ -342,6 +345,8 @@ export function createBrain({ rng, params, state } = {}) {
     completeAction,
     feedback,
     isForbidden,
+    /** What it has learned about an action over all situations, -1 to 1 (0: nothing). */
+    liking: (key) => aggregates.get(key) ?? 0,
     alignmentLean,
     moralOf,
     table,

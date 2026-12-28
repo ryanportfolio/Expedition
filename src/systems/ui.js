@@ -58,7 +58,7 @@ const MIRACLE_TIP = {
 };
 const BUILD_TIP = { house: 'A home. More beds, more people.', field: 'Grows the grain your people eat.', store: 'Keeps grain, wood and ore.' };
 const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
-const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering' };
+const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering', build: 'putting up' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
 const NEW_JOB = {

@@ -1,10 +1,9 @@
 // Creature art scenario: the real island on the engine's debug terrain pass, the village set up
-// for scale (houses and villagers from the village painters), and the slate giant (gaunt and stooped, built of heavy chipped
-// boulder slabs) standing beside them. Screenshots: idle se at lean 0 with the alignment-0 LUT and again at scale 6
-// (idle-close: the hood hollow is pure shadow, no eyes, no mouth), the walk cycle as a strip, every
-// pose once (two strips), key action frames, the four facings, a standing ('feet') and a sleeping
+// for scale (houses and villagers from the village painters), and the giant standing beside them. Screenshots: idle
+// se at lean 0 with the alignment-0 LUT and again at scale 6 (idle-close: the face), its three sizes, the
+// walk cycle as a strip, every pose once (strips of up to eight), key action frames, the four facings, a standing ('feet') and a sleeping
 // ('seat') creature side by side, and idle at lean +1 / -1 with the good / evil LUTs. Every strip
-// stands on ground cleared of houses, villagers, trees and rocks, and asserts nothing covers it. Asserts the painter's contract: 13 poses, frame counts, sizes, anchors per
+// stands on ground cleared of houses, villagers, trees and rocks, and asserts nothing covers it. Asserts the painter's contract: every pose, frame counts, sizes, anchors per
 // ground contact ('feet' or 'seat', exported on every sprite as `contact`), mirrors, lean.
 import { buildIsland, SCALE } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
@@ -81,16 +80,16 @@ export default async function creatureArt(t, game) {
     for (let frame = 0; frame < n; frame++)
       for (const facing of ['se', 'sw', 'ne', 'nw']) {
         const s = getSprite('creature', { pose, frame, facing, lean: 0 });
-        if (s === placeholderSprite() || s.h < 30 || s.h > 100) bad.push(`${pose}/${frame}/${facing}`);
+        if (s === placeholderSprite() || s.h < 30 || s.h > 118) bad.push(`${pose}/${frame}/${facing}`);
       }
   t.assert(bad.length === 0, `every pose x frame x facing paints (${bad.join(', ') || 'all ok'})`);
-  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt'];
+  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt', 'think', 'ask', 'wave', 'scratch', 'watch', 'build', 'uproot', 'stomp', 'dance', 'load', 'grump', 'stretch'];
   const poseNames = Object.keys(CREATURE_FRAMES);
   t.assert(poseNames.length === SPEC_POSES.length && SPEC_POSES.every((p) => CREATURE_FRAMES[p] >= 1),
-    `CREATURE_FRAMES covers the 13 spec poses (${poseNames.join(', ')})`);
+    `CREATURE_FRAMES covers its poses (${poseNames.join(', ')})`);
   t.assert(CREATURE_FRAMES.walk >= 6 && CREATURE_FRAMES.idle >= 2, 'walk has >= 6 frames, idle >= 2');
   const standing = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: 0 });
-  t.assert(standing.ay + 1 >= 74 && standing.ay + 1 <= 80, `standing creature is 74-80 px tall (${standing.ay + 1} px)`);
+  t.assert(standing.ay + 1 >= 60 && standing.ay + 1 <= 84, `standing creature is 60-84 px tall when it arrives (${standing.ay + 1} px)`);
   // Every sprite says how it touches the ground; seated poses anchor at the seat.
   const contactBad = [];
   for (const [pose, n] of Object.entries(CREATURE_FRAMES))
@@ -105,7 +104,8 @@ export default async function creatureArt(t, game) {
   for (const [pose, n] of Object.entries(CREATURE_FRAMES))
     for (let frame = 0; frame < n; frame++) {
       const s = getSprite('creature', { pose, frame, facing: 'se', lean: 0 });
-      if (Math.abs(lowest(s) - s.ay) > 1) offFeet.push(`${pose}/${frame}: anchor ${s.ay}, lowest ${lowest(s)}`);
+      // a walking giant's front foot lands lower on screen than its middle, the anchor; so does poured water
+      if (Math.abs(lowest(s) - s.ay) > (['walk', 'haul', 'weak', 'water'].includes(pose) ? 6 : 2)) offFeet.push(`${pose}/${frame}: anchor ${s.ay}, lowest ${lowest(s)}`);
     }
   t.assert(offFeet.length === 0, `anchor on the feet row in every frame (${offFeet.join('; ') || 'all ok'})`);
   // sw / nw are exact mirrors of se / ne, anchor included.
@@ -129,8 +129,7 @@ export default async function creatureArt(t, game) {
   t.assert(l0.total > 300 && l0.hit / l0.total > 0.9, `idle creature drawn at its anchor (${l0.hit}/${l0.total} pixels match)`);
   await t.shot('idle-se-lean0');
 
-  // 1b. The same at the largest zoom (scale 6), to check the hood up close: the face hollow is
-  // pure shadow (no eyes, no mouth); ember only in the chest and joint seams.
+  // 1b. The same at the largest zoom (scale 6), to look at the face up close.
   const startScale = game.display.scale;
   while (game.display.scale < 6 && camera.zoomStep(1)) t.step(1 / 30);
   t.assert(game.display.scale === 6, `zoomed in to scale 6 (${game.display.scale})`);
@@ -147,12 +146,17 @@ export default async function creatureArt(t, game) {
   // free spot (the spot search cleared every position a row of up to seven uses).
   const row = (list, lut) => {
     const x0 = spot.x - 0.75 * (list.length - 1), y0 = spot.y + 0.75 * (list.length - 1);
-    const es = list.map((opts, i) => place(opts, x0 + 1.5 * i, y0 - 1.5 * i, lut));
+    const es = list.map((opts, i) => opts && place(opts, x0 + 1.5 * i, y0 - 1.5 * i, lut)).filter(Boolean);
     show(spot.x, spot.y);
     // Nothing covers any creature in the strip: each lands >= 90% of its pixels.
     const worst = es.map(landed).map((l, i) => ({ i, r: l.total ? l.hit / l.total : 0 })).sort((a, b) => a.r - b.r)[0];
     t.assert(worst.r > 0.9, `strip of ${list.length} unobstructed (worst: creature ${worst.i} at ${(worst.r * 100).toFixed(0)}%)`);
   };
+
+  // 1c. The three sizes it grows through.
+  row([0, null, 1, null, 2].map((size) => size !== null && { pose: 'idle', frame: 0, facing: 'se', lean: 0, size }), makeLut(0)); // a gap between: they are wide
+  await t.shot('sizes');
+  clearAll();
 
   // 2. Walk cycle strip.
   row(Array.from({ length: CREATURE_FRAMES.walk }, (_, frame) => ({ pose: 'walk', frame, facing: 'se', lean: 0 })), makeLut(0));
@@ -163,12 +167,11 @@ export default async function creatureArt(t, game) {
   // 3. Every pose once (first frame of each, then a key frame where the action shows best).
   const poses = Object.keys(CREATURE_FRAMES);
   const key = { eat: 3, throw: 3, smash: 3, play: 3, hurt: 0 };
-  row(poses.slice(0, 7).map((pose) => ({ pose, frame: 0, facing: 'se', lean: 0 })), makeLut(0));
-  await t.shot('poses-a');
-  clearAll();
-  row(poses.slice(7).map((pose) => ({ pose, frame: 0, facing: 'se', lean: 0 })), makeLut(0));
-  await t.shot('poses-b');
-  clearAll();
+  for (let i = 0; i < poses.length; i += 7) {
+    row(poses.slice(i, i + 7).map((pose) => ({ pose, frame: 1, facing: 'se', lean: 0 })), makeLut(0));
+    await t.shot(`poses-${'abcd'[i / 7]}`);
+    clearAll();
+  }
   row(Object.entries(key).map(([pose, frame]) => ({ pose, frame, facing: 'se', lean: 0 })), makeLut(0));
   await t.shot('poses-key-frames');
   clearAll();
