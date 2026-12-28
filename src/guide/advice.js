@@ -90,7 +90,7 @@ export const ADVICE = [
   },
   {
     id: 'lamb-build', who: 'lamb', priority: 76, sticky: true, when: step('build'), done: past('build'),
-    text: 'They want something. Let us build it.',
+    text: 'Let us build what they want.',
     point: () => null,
   },
   {

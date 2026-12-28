@@ -399,7 +399,7 @@ section('planning a building', () => {
   click(game, hit(game, 'tray'));
   ok(!!ui.layout().tray, 'the build button lays them out');
   click(game, ui.layout().buildSlots[0]);
-  ok(ui.build.kind === 'house' && !show(game).ghost, 'a click on the card picks it; no ghost while the pointer is on the card');
+  ok(ui.build.kind === 'house' && !ui.layout().tray, 'a click on one picks it and puts the tray away');
   const aim = (tx, ty) => {
     camera.centerOn(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
     const v = camera.worldToView(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
@@ -426,7 +426,7 @@ section('planning a building', () => {
   ok(g && g.ok && g.ramp === 'heal' && !g.label, 'green ghost on open ground');
   s.down(0); s.up(0);
   ok(placed.length === 1 && world.get(placed[0].buildingId)?.type === 'house', 'a click there plans the house');
-  key(game, 'Escape');
+  ok(ui.build.kind === null, 'planned: the hand is free again');
   s.move(10, Math.floor(game.display.h * 0.6));
   ok(/Waiting for 100 wood/.test(show(game).tip?.title ?? ''), `200 wood for a 300 wood house: it says so ("${ui.last.tip?.title}")`);
   key(game, 'Digit2'); s.down(2); s.up(2);

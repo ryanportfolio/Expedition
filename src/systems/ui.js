@@ -61,7 +61,6 @@ const MIRACLE_TIP = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, [m.name, m
 const WANT = { homes: ['More beds!', 'house'], food: ['More food!', 'field'], fun: ['Some fun!', 'tavern'], beauty: ['Something pretty!', 'garden'], faith: ['A place to pray!', 'shrine'] };
 /** Sizes of the player's town worth stopping for. */
 const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A big village', 'Smoke from every chimney.'], [50, 'A town', 'Fifty people. They argue about parking carts.'], [75, 'A proud town', 'Travellers slow down to look.'], [100, 'A city', 'One hundred people, one god.']];
-const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering', build: 'putting up' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
@@ -358,6 +357,7 @@ export function create(game) {
     // with a full hand a click puts down what it holds, so it cannot also place a building
     if (!playing() || win || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
     build.kind = build.kind === kind ? null : kind;
+    tray = false; // out of the way of the ground
     return build.kind;
   }
   function cancelBuild() {
@@ -374,6 +374,7 @@ export function create(game) {
     build.lastTry = { kind: hover.kind, tx: hover.tx, ty: hover.ty, ok: id != null, id, reason, at: time };
     if (id == null) return null; // the ghost under the pointer already says why
     build.placed.push({ id, kind: hover.kind, tx: hover.tx, ty: hover.ty });
+    if (!input.keys?.has?.('ShiftLeft') && !input.keys?.has?.('ShiftRight')) build.kind = null; // Shift keeps it in hand for a row of them
     statsAt = -1;
     const { wood, ore } = priceOf(hover.kind), n = counts();
     if (n.wood < wood) tell(`Waiting for ${wood - short(n.wood)} wood`, '', true);
@@ -532,15 +533,12 @@ export function create(game) {
     if (!it || time - look.since < LOOK_DELAY) return null;
     if (it.kind === 'creature') return giantTip();
     if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: words } : null; }
-    if (it.kind === 'villager') return it.owner === 'player' ? { title: JOB[it.job] ?? 'Villager', text: '' } : { title: 'One of theirs', text: '' };
     if (it.kind !== 'building') return null;
     if (it.stage !== 'done') return { title: `${nameOf(it.type)}, not built yet`, text: `${short(it.woodHave)} of ${short(it.woodCost)} wood${it.oreCost ? `, ${short(it.oreHave)} of ${short(it.oreCost)} ore` : ''}` };
     if (it.type === 'store') return { title: 'Store', text: `Grain ${short(it.grain)}, wood ${short(it.wood)}, ore ${short(it.ore)}` };
     if (it.type === 'temple') return { title: 'Your temple', text: `${counts().jobs?.worshipper ?? 0} are praying.` };
     if (it.type === 'field') return { title: 'Field', text: (it.growth ?? 0) >= 1 ? 'Ripe' : `${Math.floor((it.growth ?? 0) * 100)}% grown` };
-    if (it.type === 'house') return { title: 'Home', text: '' };
-    if (it.type === 'mine') return { title: 'Mine', text: '' };
-    return BUILD_KINDS.includes(it.type) ? { title: nameOf(it.type), text: blurbOf(it.type) } : null;
+    return null; // a house looks like a house
   }
 
   // ---------------------------------------------------------------- showing
@@ -644,7 +642,7 @@ export function create(game) {
       return { ...t, near: card ? { ...withRibbon(card), x: r.x, w: r.w } : r };
     }
     if (news && time < news.until) return { title: news.title, text: news.text, bad: news.bad, near: null };
-    if (build.kind) return { title: `${nameOf(build.kind)}`, text: '', near: null };
+    if (build.kind) return null; // the ghost says it all
     const w = playing() && !overPanel() ? worldTip() : null;
     return w && { ...w, near: null };
   }

@@ -41,7 +41,7 @@ export default async function ui(t, game) {
   t.assert(P.miracles.fill === barFill(26, 100, P.miracles.rect.w) && P.goal.impress === g.impress && P.goal.scare === g.scare, `bars match the state (worship ${P.miracles.fill} px, goal ${P.goal.impress} + ${P.goal.scare} px)`);
   t.assert(U.last.layout.advice.lamb && U.last.layout.edges.some((e) => e.who === 'rival'), 'the lamb speaks and a marker points to the other village');
   await t.shot('play');
-  over(U.layout().miracleSlots[2]);
+  over(U.hits().find((h) => h.id === 'miracle:fire').rect);
   pin();
   t.assert(/^Fire/.test(U.last.tip?.title), `the fire miracle explains itself ("${U.last.tip?.title}")`);
   await t.shot('tip');

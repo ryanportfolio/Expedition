@@ -24,6 +24,10 @@ export default async function build(t, game) {
   const site = world.sites.village;
   camera.centerOn(site.x, site.y, world.heightAt(site.x, site.y));
   t.step(1);
+  const press = U.hits().find((h) => h.id === 'tray').rect, button = U.toView(press.x + 20, press.y + 20);
+  t.input.move(button.sx, button.sy);
+  t.input.down(0); t.input.up(0);
+  t.step(1 / 30);
   t.assert(U.last.play && BUILD_KINDS.every((k) => U.hits().some((h) => h.id === `build:${k}`)), `play: the build card offers its ${BUILD_KINDS.length} kinds`);
 
   // open: a click on the house slot
@@ -33,7 +37,7 @@ export default async function build(t, game) {
   t.assert(st.uiCapture === true, 'pointer over the build card: the UI holds it');
   t.input.down(0); t.input.up(0);
   t.step(1 / 30);
-  t.assert(U.build.kind === 'house' && !U.last.ghost, `a click on the first picture picks house (${U.build.kind}); no ghost while the pointer is on the card`);
+  t.assert(U.build.kind === 'house' && !U.layout().tray, `a click on the first picture picks house (${U.build.kind}) and puts the tray away`);
   await t.shot('bar');
 
   // What the terrain draws: the cache's pixel owner map (src/terrain/cache.js) names the tile and face
@@ -120,7 +124,6 @@ export default async function build(t, game) {
   t.step(1 / 30);
   const ok = U.build.hover, gOk = U.last.ghost;
   t.assert(ok && ok.ok && gOk && gOk.ramp === 'heal' && gOk.drawn > 50 && !gOk.label, `green ghost at ${ok?.tx},${ok?.ty} (${gOk?.drawn} px)`);
-  t.assert(/Click to plan/.test(U.last.tip?.title), `the tip says what a click does ("${U.last.tip?.title}")`);
   await t.shot('valid');
 
   // place
@@ -130,9 +133,7 @@ export default async function build(t, game) {
   t.assert(b && b.type === 'house' && b.owner === 'player' && b.stage === 'blueprint', `a player house blueprint now stands there (${b && `${b.type} ${b.owner} ${b.stage} at ${b.tx},${b.ty}`})`);
   t.assert(vs.stats().player.sites === sites0 + 1, `village sites ${sites0} -> ${vs.stats().player.sites}`);
 
-  // Esc puts the plan away; the shot shows the new blueprint and the line that confirms it
-  t.input.key('Escape', 1 / 30);
-  t.assert(U.build.kind === null && !U.last.ghost, 'Esc puts the plan away: no ghost');
+  t.assert(U.build.kind === null && !U.last.ghost, 'planned: the hand is free again, no ghost');
   const away = { sx: Math.round(game.display.w * 0.65), sy: Math.round(game.display.h * 0.3) }; // off the new site and the panels
   t.input.move(away.sx, away.sy);
   t.step(1 / 30);
