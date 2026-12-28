@@ -23,7 +23,7 @@ export const TUNING = {
     /** Pedestal offsets from the temple tile center, one per miracle. Rain and heal sit on the far
      * side of the temple (top of the screen), fire and lightning on the near side, bounty and meteor
      * at its left and right corners. */
-    pedestals: { rain: [0, -1.5], heal: [-1.5, 0], bounty: [-1.5, 1.5], fire: [1.5, 0], lightning: [0, 1.5], meteor: [1.5, -1.5] },
+    pedestals: { rain: [0, -1.5], heal: [-1.5, 0], bounty: [-1.33, 1.33], fire: [1.5, 0], lightning: [0, 1.5], meteor: [1.33, -1.33] },
     respawn: 4, // seconds before a taken orb is replaced on its pedestal
     /** Height units from the stone's foot (the temple base) to the orb's bottom pixel. The painted
      * stone (src/art/painters/buildings.js playerTemple) is 7 px tall and its top face reaches
