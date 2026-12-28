@@ -60,6 +60,7 @@ export const HAND = {
   multiKinds: ['villager', 'tree'], // never rocks, orbs or piles
   multiMax: 40,
   sweepStart: 8, // view px the pointer must move from the press before the sweep adds anything
+  sweepRest: 0.18, // seconds the hand rests on another one before the sweep adds it
   spread: [[0, 0], [0.35, -0.2], [-0.3, 0.25], [0.2, 0.4], [-0.4, -0.3]], // tiles: where the first held things ride round the grip; the rest ride on the first
   treeDrawDelay: 0.3, // s: a press held still this long on a tree or an ore rock draws its wood or ore out instead of picking it up
   drawDelay: 0.2, // s: a press on a field or store draws nothing before this (a click takes nothing)

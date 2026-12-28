@@ -33,6 +33,7 @@
 // pins it (checks), null hands it back.
 //
 // The first update or draw decides on the title: main.js creates the game before a scenario attaches.
+import { getSprite } from '../art/registry.js';
 import { VILLAGE } from '../village/config.js';
 import { createSettings } from '../settings.js';
 import { createGuide } from '../guide/guide.js';
@@ -440,7 +441,7 @@ export function create(game) {
     const cost = costs()[m] ?? 0, power = Math.floor(st.power ?? 0);
     if (power < cost) { tell(`Not enough worship for ${m}`, `It costs ${cost} and you have ${power}. Set people at your temple to pray.`, true); return; }
     cancelBuild();
-    if (!game.systems.hand?.takeOrb?.(m, input.pointer)) travel('home');
+    game.systems.hand?.takeOrb?.(m, input.pointer);
   }
   events.on('key-down', ({ code }) => {
     const enter = code === 'Enter' || code === 'NumpadEnter';
@@ -612,6 +613,9 @@ export function create(game) {
   }
   function paintLayer(ctx) {
     const L = currentLayout(), hot = hitAt(L, pointer());
+    // an orb on its way out of the card: the panels lie over the world, so this layer draws it there
+    const held = playing() && overPanel() ? game.world.get(game.systems.hand?.state?.heldId) : null, at = pointer();
+    const orb = held?.kind === 'orb' && at ? { miracle: held.miracle, x: at.x, y: at.y } : null;
     const base = { layout: L, hot, title: null, menu: null, win: null, play: null, tip: null };
     let key = 'off', paint = () => {};
     if (st.screen === 'title') {
@@ -623,9 +627,10 @@ export function create(game) {
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text]]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb]);
       paint = (c) => {
         base.play = paintPlay(c, L, v, hot, tip);
+        if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
         if (win) base.win = drawWin(c, st.wonHow, hot);
       };

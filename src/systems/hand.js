@@ -27,10 +27,9 @@
 // - Pouring. Holding a wood pile over a player site for pourDelay pours it in and god-builds the site
 //   (godBuild in src/village/sim.js: the whole job costs VILLAGE.godBuildFactor x the wood).
 // - Multi pick-up (HAND.multiPickup). Sweeping across villagers or trees with the button down after
-//   grabbing one of them adds every one of that kind the hand passes over, once the pointer has
-//   moved sweepStart from the press. A group of two or more let go slowly stays in the hand (a tree
-//   group let go slowly over a store or blueprint goes in at once); let go fast, it is thrown; then a click puts one out (thrown if the click flicks), and holding
-//   the button puts them out one per pourInterval where the hand goes.
+//   grabbing one of them adds every tree the hand passes over and every villager it rests on for sweepRest,
+//   once the pointer has moved sweepStart from the press. Letting go always empties the hand: all of
+//   it is set down when slow and thrown when fast.
 // - Shaking the hand (shakeReversals fast direction changes) or Escape (unless a building is picked
 //   for placing) empties it: everything held
 //   drops where the hand is and an orb is cancelled (it vanishes uncast; its pedestal refills).
@@ -233,9 +232,7 @@ export function create(game) {
     if (list.length && !hand.stowed) {
       const v = releaseVelocity(p.vsx, p.vsy);
       // release speed decides for a group too: a flick throws everything held
-      if (list.length === 1 || v.thrown) for (const e of list) releaseOne(e, v);
-      else if (list[0].kind === 'tree' && !v.thrown && sinkUnder('tree')) for (const e of list) releaseOne(e, STILL);
-      else hand.stowed = true;
+      for (const e of list) releaseOne(e, v.thrown || list.length === 1 ? v : STILL);
       return;
     }
     if (!g || g.dragged || g.stroked) return;
@@ -400,7 +397,9 @@ export function create(game) {
     if (!HAND.multiPickup || !list.length || list.length >= HAND.multiMax || !HAND.multiKinds.includes(list[0].kind)) return;
     const kind = list[0].kind;
     const e = pickEntity(world, camera, p.sx, p.sy, (o) => o.kind === kind && canTouch(o), near());
-    if (e) grab(e, true);
+    // one passed over on the way somewhere stays where it is: the hand has to rest on it a moment
+    if ((e?.id ?? null) !== press.restId) { press.restId = e?.id ?? null; press.restAt = press.t; }
+    if (e && (kind !== 'villager' || press.t - press.restAt >= HAND.sweepRest)) grab(e, true);
   }
 
   /** Draws resource into the hand's pile from the source under the pointer. */

@@ -601,7 +601,7 @@ section('game.state.uiCapture blocks new grabs, strokes, slaps and tethers, neve
 // The hand in bulk on the real island with both villages set up: draw grain from a field and drop
 // it on the store; draw a standing tree's wood; take wood out of the store (its right third), drop
 // some on a blueprint and pour the rest in (god-building at godBuildFactor x the cost); multi
-// pick-up of villagers (stowed, one out per click, the rest poured out) and of trees (dropped on the
+// pick-up of villagers (all set down together) and of trees (dropped on the
 // store at once); never two rocks; shaking empties the hand. Step 3: the store's thirds draw ore,
 // grain and wood; an ore rock drains or goes in whole; a store at its cap takes only what fits.
 section('the hand in bulk', () => {
@@ -711,7 +711,7 @@ section('the hand in bulk', () => {
   s.up(0); step(1 / 30);
   if (H.held.length) hs.shake();
 
-  // multi pick-up: villagers swept up, stowed, put out one per click, the rest poured out
+  // multi pick-up: villagers the hand rests on join in; one only passed over does not; letting go sets all down
   const fig = getSprite('test-figure');
   const vx = store.x + 3, vy = store.y + 3;
   const group = [0, 1, 2].map((i) => sp('villager', vx + i * 0.8, vy, { hp: 1, sprite: fig, grabbable: true, owner: 'player' }));
@@ -719,22 +719,18 @@ section('the hand in bulk', () => {
   for (const v of group) world.move(v, vx + group.indexOf(v) * 0.8, vy, world.heightAt(vx + group.indexOf(v) * 0.8, vy));
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
   for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }
+  ok(H.held.length === 1, `one only passed over stays where it is (${H.held.length})`);
+  for (const v of group.slice(1)) { moveTo(middle(v)); step(HAND.sweepRest + 0.05); }
   ok(H.held.length === 3 && group.every((v) => v.held), `sweeping across villagers holds all three (${H.held.length})`);
   step(0.2); // the hand comes to rest: a slow release
   s.up(0); step(1 / 30);
-  ok(H.stowed && H.held.length === 3 && group.every((v) => v.held), 'a group stays in the hand when the button is let go slowly');
-  moveTo(at(vx, vy + 2)); step(0.2); s.down(0); s.up(0); step(1 / 30);
-  ok(H.held.length === 2 && group.filter((v) => !v.held).length === 1, `a click puts one out (${H.held.length} left)`);
-  s.down(0);
-  for (let i = 0; i < 30 && H.held.length; i++) step(1 / 30);
-  s.up(0); step(1 / 30);
-  ok(!H.held.length && !H.stowed && group.every((v) => !v.held), 'holding the button pours the rest out');
+  ok(!H.held.length && !H.stowed && group.every((v) => !v.held && v.hp === 1), 'let go slowly, all of them are set down');
   step(1);
   // a flick throws a whole group; a press on two overlapping villagers takes only the front one
   for (const [i, v] of group.entries()) { v.path = null; v.work = null; v.wait = 5; world.move(v, vx + i * 0.8, vy, world.heightAt(vx + i * 0.8, vy)); }
   step(1 / 30);
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
-  for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }
+  for (const v of group.slice(1)) { moveTo(middle(v)); step(HAND.sweepRest + 0.05); }
   const nGroup = H.held.length;
   f.flick(1, 0, 10);
   step(1 / 30);
