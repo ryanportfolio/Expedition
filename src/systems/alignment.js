@@ -216,7 +216,7 @@ export function create(game) {
       if (cur === initialLut || cur === ownLut) {
         ownLut = makeLut(display / LUT_STEPS);
         game.renderer.lut = ownLut;
-        ctx.lut = ownLut;
+        ctx.lut = ctx.tint ? ctx.tint(ownLut) : ownLut; // in the light of the hour, like the rest of the ground
       }
 
       // 2. Ring on the ground (after terrain, before entities) and the belief bar.

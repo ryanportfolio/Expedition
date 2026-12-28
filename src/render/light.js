@@ -17,6 +17,8 @@ const MAX_H = 60; // px: taller things throw no longer shadow
 const SHADE = [0.55, 0.62, 0.8]; // share of red, green and blue left in full shadow: a cool dusk blue
 const STILL = new Set(['tree', 'building', 'rock']); // their shadows are kept from frame to frame
 const MOVING = new Set(['villager', 'creature']);
+/** Kinds of entity that throw a shadow. */
+export const CASTS = new Set([...STILL, ...MOVING]);
 const EDGE = { from: 0.62, to: 1.18, dark: 0.3 }; // vignette: distance from the middle where it starts and ends, and its depth
 const STEPS = 40; // brightness steps of the vignette: fine enough to show no bands
 const POOL = { rx: 34, ry: 17, bands: 5, color: [104, 62, 16] }; // lamplight on the ground: px, rings, added at its middle
@@ -61,7 +63,7 @@ export function createLight() {
   let mask = new Uint8Array(0); // 1: in the shadow of something still; 2: of something moving, this frame
   let kept = [], keptFor = '', walked = []; // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
   const still = [], moving = [];
-  let glow = new Uint8Array(0), glowRuns = [], glowFor = ''; // summed ring brightness per pixel, kept like the shadows
+  let glow = new Uint8Array(0), glowRuns = [], glowFor = '', added = null, addedFor = -1; // summed ring brightness per pixel, kept like the shadows
   let edge = null, edgeW = 0, edgeH = 0;
   let now = EVENING;
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
@@ -98,6 +100,7 @@ export function createLight() {
     /** Shadows of the draw-list items that stand on the ground, and of `outside`: things past the view's
      * edge that are not drawn themselves. */
     shadows(ctx, items, outside = []) {
+      still.length = moving.length = 0;
       if (now.depth <= 0.02) return;
       const { buf, w, h } = ctx;
       const [kr, kg, kb] = SHADE.map((k) => Math.round(256 * (1 - (1 - k) * now.depth)));
@@ -107,7 +110,6 @@ export function createLight() {
           buf[i] = 0xff000000 | ((Math.imul((c >>> 8) & 0xff00, kb)) & 0xff0000) | (((c >>> 8) & 255) * kg & 0xff00) | (((c & 255) * kr) >> 8);
         }
       };
-      still.length = moving.length = 0;
       let sum = 0; // changes when a still thing comes, goes, moves or gets another picture
       const add = (it) => {
         const e = it.copyOf ?? it; // the motion layer draws some things through a copy
@@ -154,7 +156,7 @@ export function createLight() {
         const p = worldToScreen(x, y, z), left = Math.round(p.sx - camX) - POOL.rx, top = Math.round(p.sy - camY) - POOL.ry;
         if (left + 2 * POOL.rx < 0 || left >= w || top + 2 * POOL.ry < 0 || top >= h) return;
         spots.push(left, top, ring);
-        key += `,${left},${top}`;
+        key += `,${left},${top},${ring}`;
       };
       for (const l of lamps) add(l.x, l.y, l.z, LAMP);
       for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
@@ -170,7 +172,11 @@ export function createLight() {
           else if (!on && open >= 0) { glowRuns.push(open, i); open = -1; }
         }
       }
-      const [ar, ag, ab] = POOL.color.map((c) => Array.from({ length: BRIGHT + 1 }, (_, n) => Math.round((c * now.lamps * n) / (LAMP * POOL.bands))));
+      if (addedFor !== now.lamps) {
+        addedFor = now.lamps;
+        added = POOL.color.map((c) => Uint8Array.from({ length: BRIGHT + 1 }, (_, n) => Math.min(255, Math.round((c * now.lamps * n) / (LAMP * POOL.bands)))));
+      }
+      const [ar, ag, ab] = added;
       for (let r = 0; r < glowRuns.length; r += 2) for (let i = glowRuns[r], end = glowRuns[r + 1]; i < end; i++) {
         const c = buf[i], n = glow[i], R = (c & 255) + ar[n], G = ((c >>> 8) & 255) + ag[n], B = ((c >>> 16) & 255) + ab[n];
         buf[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);

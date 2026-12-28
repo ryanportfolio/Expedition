@@ -32,17 +32,9 @@ export function packRGBA(r, g, b, a = 255) {
   return ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
-/**
- * LUT for an alignment in [-1, 1]. Each ramp color = evil + (good - evil) * t with
- * t running from 0 at -1 through NEUTRAL at 0 to 1 at +1, blended per sRGB channel and rounded. Cached per quantized step.
- */
-export function makeLut(alignment) {
-  const step = alignmentStep(alignment);
-  let lut = cache.get(step);
-  if (lut) return lut;
-  const a = step / STEPS;
-  const t = a >= 0 ? NEUTRAL + (1 - NEUTRAL) * a : NEUTRAL * (1 + a);
-  lut = new Uint32Array(256);
+/** A new LUT with share `t` of the good look and the rest evil, blended per sRGB channel and rounded. */
+export function blendLut(t) {
+  const lut = new Uint32Array(256);
   PARSED.forEach((ramp, r) => {
     for (let s = 0; s < SHADES; s++) {
       const g = ramp.good[s], e = ramp.evil[s];
@@ -53,6 +45,20 @@ export function makeLut(alignment) {
       );
     }
   });
+  return lut;
+}
+
+/**
+ * LUT for an alignment in [-1, 1]. Each ramp color = evil + (good - evil) * t with
+ * t running from 0 at -1 through NEUTRAL at 0 to 1 at +1, blended per sRGB channel and rounded. Cached per quantized step.
+ */
+export function makeLut(alignment) {
+  const step = alignmentStep(alignment);
+  let lut = cache.get(step);
+  if (lut) return lut;
+  const a = step / STEPS;
+  const t = a >= 0 ? NEUTRAL + (1 - NEUTRAL) * a : NEUTRAL * (1 + a);
+  lut = blendLut(t);
   cache.set(step, lut);
   return lut;
 }

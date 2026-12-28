@@ -10,7 +10,7 @@
 //   7. fx front layer, darker view edges
 //   8. overlays (screen space, registration order), then present to the canvas
 import { createViewBuffer, rgba } from './buffer.js';
-import { createLight } from './light.js';
+import { CASTS, createLight } from './light.js';
 import { createDrawList } from './drawlist.js';
 import { blit } from './blit.js';
 import { worldToScreen } from '../world/iso.js';
@@ -65,7 +65,7 @@ export function createRenderer(game) {
       light.set(motion ? motion.dayTime() : null);
       const m = light.margin(); // what stands just outside, toward the sun, still throws its shadow in
       const ctx = {
-        buf: view.data, w: view.w, h: view.h, view, camX, camY, lut: light.tint(renderer.lut), tint: light.tint, world, list, game, cull: renderer.cull,
+        buf: view.data, w: view.w, h: view.h, view, camX, camY, lut: light.tint(renderer.lut), tint: light.tint, world, list, game, cull: renderer.cull, margin: m, outside,
         blit: (sprite, vx, vy, flipX = false, lut = ctx.lut) => blit(view.data, view.w, view.h, sprite, vx, vy, lut, flipX),
         toView: (x, y, z = 0) => { const p = worldToScreen(x, y, z); return { vx: Math.round(p.sx - camX), vy: Math.round(p.sy - camY) }; },
         overlay: (fn) => overlays.push(fn),
@@ -77,10 +77,11 @@ export function createRenderer(game) {
       for (const name of game.systemOrder) systems[name].draw(ctx);
       ctx.lut = light.tint(renderer.lut); // the alignment system may just have set a new one
       outside.length = 0;
+      const beyond = m.left + m.right + m.top > 0; // no shadows at night, so nothing past the edge matters
       for (const e of world.entities.values()) {
         if (!e.sprite) continue;
         if (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h, pad)) list.push(motion ? motion.item(e) : e);
-        else if (spriteInView(e, camX - m.left, camY - m.top, view.w + m.left + m.right, view.h + m.top)) outside.push(e);
+        else if (beyond && CASTS.has(e.kind) && spriteInView(e, camX - m.left, camY - m.top, view.w + m.left + m.right, view.h + m.top)) outside.push(motion && e.kind !== 'tree' ? motion.item(e) : e);
       }
       motion?.draw(ctx);
       light.shadows(ctx, list.items, outside);

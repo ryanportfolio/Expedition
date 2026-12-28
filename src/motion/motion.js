@@ -12,12 +12,12 @@
 // Order: beginTick() and endTick(dt) wrap one sim tick; frame(alpha, realDt) runs once before each
 // render, with alpha the share of the next tick already elapsed. Then at(e) is where e is drawn.
 import { pickSurface } from '../world/iso.js';
-import { getSprite } from '../art/registry.js';
 import { createParticles } from './particles.js';
 import { createFelled } from './felled.js';
 import { HAND } from '../hand/tunables.js';
 import { ROT_STEP, rotateSprite, squashSprite, swaySprite } from './sprite-fx.js';
 
+const FAST_FRAME = 1 / 75; // s: screens this fast draw three or more frames a tick, room to spread the effects over
 const JUMP = 2.5; // tiles: a longer move in one tick is a teleport, shown at once
 /** Seconds of each of the two smoothing stages, per kind. Twice this is how far the drawn body trails. */
 const TAU = { villager: 0.06, creature: 0.15 };
@@ -76,7 +76,7 @@ export function createMotion(game) {
       motion.enabled = on;
       world.moved = on ? moved : null;
       world.drawnAt = on ? pickAt : null;
-      game.fx.stagger = on;
+      game.fx.stagger = on ? 1 : 0;
       reset();
     },
 
@@ -106,6 +106,7 @@ export function createMotion(game) {
     frame(a, dt) {
       alpha = Math.min(1, Math.max(0, a));
       realDt = dt;
+      game.fx.stagger = dt < FAST_FRAME ? 2 : 1;
       const t = motion.time + alpha / 30;
       const amp = Math.min(3, shakeAmp);
       cam = {
@@ -131,13 +132,11 @@ export function createMotion(game) {
     item(e) {
       if (e.kind === 'tree') return tree(e);
       const p = motion.at(e), sq = squashed.get(e);
-      const walker = e.kind === 'villager' || e.kind === 'creature';
       const inHand = e.held && e.carriedBy == null;
-      if (p === e && !sq && !walker && !inHand) return e;
+      if (p === e && !sq && !inHand) return e;
       const it = slot(e);
       it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
       it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, sq.t > SQUASH_TIME / 2 ? sq.level : 1) : e.sprite;
-      it.draw = walker && !e.held && !e.airborne && !e.sinking && !(e.dying > 0) ? (e.kind === 'creature' ? drawGiant : drawWalker) : null;
       return it;
     },
 
@@ -224,7 +223,7 @@ export function createMotion(game) {
     grip = new Map(); fist = new WeakMap(); drawnHand = null;
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
-    moved.clear(); particles.clear(); felled.clear();
+    moved.clear(); particles.clear(); felled.clear(); game.scenery.clear();
     cam = { x: Math.round(camera.x), y: Math.round(camera.y) };
     shakeAmp = 0; lift = null; swing.a = swing.a0 = swing.v = 0;
   }
@@ -281,13 +280,6 @@ export function createMotion(game) {
     if (e.kind === 'creature' && ns !== t.facing[0] && ew !== t.facing[1]) ns = t.facing[0];
     t.facing = ns + ew;
     t.turnT = TURN_HOLD[e.kind];
-  }
-
-  function drawWalker(ctx, vx, vy) {
-    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ? ctx.tint(this.lut) : ctx.lut);
-  }
-  function drawGiant(ctx, vx, vy) {
-    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ? ctx.tint(this.lut) : ctx.lut);
   }
 
   // ---- villagers

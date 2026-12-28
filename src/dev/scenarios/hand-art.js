@@ -134,9 +134,11 @@ export default async function handArtScenario(t, game) {
   {
     const rgb = (lut, shade) => rgbaOf(lut, idx('hand-glow', shade));
     const icy = ([r, g, b]) => b > r + 60 && g > r + 40, ember = ([r, , b]) => r > b + 40;
-    for (const [a, want] of [[1, 1], [0, 1], [-0.5, 0], [-1, -1]]) {
+    for (const [a, want] of [[1, 1], [0, 1], [-1, -1]]) {
       t.assert(handLut(makeLut(a)) === makeLut(want), `hand at alignment ${a} draws with the alignment ${want} LUT`);
     }
+    const [half, good, evil] = [-0.5, 1, -1].map((a) => rgb(handLut(makeLut(a)), 5));
+    t.assert([0, 1, 2].every((k) => Math.abs(half[k] - (good[k] + evil[k]) / 2) <= 1), `hand at alignment -0.5 is halfway between good and evil (${half.slice(0, 3)})`);
     t.assert([4, 5, 6].every((k) => icy(rgb(handLut(makeLut(0)), k))), `hand reads icy cyan at alignment 0 (shade 5 ${rgb(handLut(makeLut(0)), 5).slice(0, 3)})`);
     // evil: crimson to ember in the darks and body, pale ash in the highlights
     t.assert([2, 3, 4].every((k) => ember(rgb(handLut(makeLut(-1)), k))), `hand reads crimson-ash at alignment -1 (shade 4 ${rgb(handLut(makeLut(-1)), 4).slice(0, 3)})`);

@@ -99,9 +99,11 @@ export function createScenery(game) {
   let land = null, landOf = null, blocked = new Uint8Array(0), standHead = new Int32Array(0), propHead = new Int32Array(0);
   const standX = [], standY = [], standNext = [], rects = [], propNext = [];
 
-  /** A number that changes whenever a building appears, goes, moves, is finished or changes hands. */
-  function signatureOf(buildings) {
+  /** A number that changes whenever a building appears, goes, moves, is finished or changes hands, or a
+   * rock comes to rest somewhere else. */
+  function signatureOf(buildings, rocks) {
     let s = buildings.length;
+    for (const r of rocks) if (!r.held && !r.airborne) s = (s + hash32(Math.round(r.x * 8), Math.round(r.y * 8), 1)) | 0;
     for (const b of buildings) {
       const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.type?.charCodeAt(0) ?? 0) * 4;
       s = (Math.imul(s, 31) + hash32(b.id, Math.round(b.x * 2) * 1024 + Math.round(b.y * 2), kind)) | 0;
@@ -304,7 +306,7 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => lampList,
+    lamps: () => (game.world.height === mapHeight ? lampList : []),
     clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; },
     /** Once per sim tick. Lays the props out afresh when the buildings changed, looked at once a
      * second: at once on a new map, else over a few ticks while the old layout stays up. */
@@ -313,20 +315,24 @@ export function createScenery(game) {
       if (job && !moved) { if (job.next().done) job = null; return; }
       if (!moved && --wait > 0) return;
       wait = CHECK_TICKS;
-      const buildings = world.query({ kind: 'building' }), s = signatureOf(buildings);
+      const buildings = world.query({ kind: 'building' }), s = signatureOf(buildings, liveRocks(world));
       if (!moved && s === signature) return;
       mapHeight = world.height;
       signature = s;
       job = layOut(world, buildings);
       if (moved) { while (!job.next().done); job = null; }
     },
-    /** Adds the props near the view to the draw list. */
+    /** Adds the props near the view to the draw list, and to ctx.outside those that only throw a shadow
+     * into it. */
     draw(ctx) {
+      if (game.world.height !== mapHeight) return;
+      const m = ctx.margin;
       for (const it of items) {
         const vx = (it.x - it.y) * 16 - ctx.camX, vy = (it.x + it.y - it.z) * 8 - ctx.camY;
-        if (vx < -VIEW_PAD || vx > ctx.w + VIEW_PAD || vy < -VIEW_PAD || vy > ctx.h + VIEW_PAD) continue;
+        if (vx < -VIEW_PAD - m.left || vx > ctx.w + VIEW_PAD + m.right || vy < -VIEW_PAD - m.top || vy > ctx.h + VIEW_PAD) continue;
         if (!it.sprite) it.sprite = getSprite(it.name, it.opts);
-        ctx.list.push(it);
+        if (vx >= -VIEW_PAD && vx <= ctx.w + VIEW_PAD && vy >= -VIEW_PAD) ctx.list.push(it);
+        else if (it.casts) ctx.outside.push(it);
       }
     },
   };
