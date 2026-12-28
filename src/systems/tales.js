@@ -7,6 +7,7 @@
 import { createDirector } from '../tales/director.js';
 import { createTaleDraw } from '../tales/draw.js';
 
+const NEAR = 130; // screen px from the pointer to a threat within which the view keeps still
 export function create(game) {
   const director = createDirector(game), view = createTaleDraw(game, director);
   return {
@@ -23,7 +24,18 @@ export function create(game) {
     paintBadge: view.paintBadge,
     visit(id) {
       const r = id === 'rival' ? game.systems.rival?.focus() : null;
-      if (r) { let at = r; game.camera.follow(() => (at = game.systems.rival?.focus() ?? at), 2.5); } // it moves about: the view stays with it until the player moves on
+      if (r) {
+        let since = 0;
+        const { camera, input, display } = game, follow = () => {
+          const at = game.systems.rival?.focus(), p = input.pointer, now = game.clock.time;
+          if (at) since = now; else if (now - since > 1.5) { camera.follow(null); return null; }
+          if (!at || p.buttons || game.systems.hand.state.held.length) return null; // the player is at it: nothing moves under the hand
+          const v = camera.worldToView(at.x, at.y, at.z);
+          return p.inside && Math.hypot(v.sx - p.sx, v.sy - p.sy) * display.scale < NEAR ? null : at;
+        };
+        since = game.clock.time;
+        camera.follow(follow, 2.5);
+      } // it moves about: the view stays with it until the player moves on
       const t = director.live.find((o) => o.id === id);
       if (!t) return;
       if (!t.on || t.id !== 'child') { director.show(t); return; }

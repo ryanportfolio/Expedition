@@ -37,7 +37,7 @@ const storeFull = (s) => running(s) && s.home && s.home.fullOf !== null && !s.ho
 const giantIs = (need, level) => (s) => running(s) && !!s.giant && !s.giant.sent && s.giant[need] >= level;
 const giantOk = (need, level) => (s) => !s.giant || s.giant.sent || s.giant[need] < level;
 const justWon = (s) => s.won && s.wonFor < 80; // the feast has the stage to itself, and nobody talks over it
-const almost = (s) => settled(s) && s.belief >= 0.85;
+const almost = (s) => settled(s) && s.belief >= 0.92; // TUNING.last in src/alignment/tuning.js: one more deed does it
 
 export const ADVICE = [
   // ---- the first minutes, in order: one voice a step, taking turns; both only where the player chooses

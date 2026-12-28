@@ -152,7 +152,7 @@ export function createTaleDraw(game, director) {
   function scene(k, t, who) {
     const out = [];
     for (const e of Object.values(t.cast).concat(t.pins ?? [], game.systems.creature?.entity ?? [])) {
-      if (!(e.kind === 'creature' ? Math.hypot(e.x - t.x, e.y - t.y) < 7 : c.live(e)) || !e.sprite || e === who || e.flat) continue;
+      if (!e || !(e.kind === 'creature' ? Math.hypot(e.x - t.x, e.y - t.y) < 7 : c.live(e)) || !e.sprite || e === who || e.flat) continue;
       const p = at(e), q = k.toView(p.x, p.y, p.z ?? 0), s = e.sprite;
       out.push({ x0: q.vx - s.ax, y0: q.vy - s.ay, x1: q.vx - s.ax + s.w, y1: q.vy - s.ay + s.h });
     }
@@ -274,19 +274,29 @@ export function createTaleDraw(game, director) {
   const R = 12;
   /** A round marker for each tale out of sight, all on one line beside the sign to the other village:
    * [{ id, rect, dx, dy (the way to it), pic, share }]. */
+  const SIGN = 95; // px the sign to the other village takes
+  const places = [null, null, null]; // which marker stands where, from the sign outward
   function badges(L, layer) {
-    const out = [], sign = L.edges.find((e) => e.side === 'right')?.rect ?? { x: L.W - 6, y: L.edgeY, h: 20 };
+    const out = [], want = [], sign = L.edges.find((e) => e.side === 'right')?.rect ?? { x: L.W - 6 - SIGN, y: L.edgeY, h: 20 }; // its room is kept while it is not there
     let x = sign.x - 12 - (2 * R + 1);
     const rival = game.systems.rival?.focus(); // the other god about its mischief gets a marker like a tale's
     for (const t of rival ? [{ id: 'rival', rival, def: { mark: ['rival-mark', {}] } }, ...director.live] : director.live) {
       if (t.ended) continue;
       const f = t.rival ?? director.focus(t), v = camera.worldToView(f.x, f.y, f.z ?? world.heightAt(f.x, f.y));
       if (v.sx > 6 && v.sx < display.w - 6 && v.sy > 10 && v.sy < display.h - 4) continue;
+      want.push([t, v]);
+    }
+    for (let i = 0; i < places.length; i++) if (places[i] !== null && !want.some(([t]) => t.id === places[i])) places[i] = null;
+    for (const [t] of want) if (!places.includes(t.id)) { const i = places.indexOf(null); if (i >= 0) places[i] = t.id; else if (t.rival) places[2] = t.id; }
+    const first = x;
+    for (const [t, v] of want) {
+      const at = places.indexOf(t.id);
+      if (at < 0) continue;
+      x = first - at * (2 * R + 14);
+      if (x < L.W / 2) continue;
       const p = layer.fromView(display, v.sx, v.sy), r = { x, y: sign.y + (sign.h >> 1) - R, w: 2 * R + 1, h: 2 * R + 1 };
       const dx = p.x - r.x - R, dy = p.y - r.y - R, len = Math.hypot(dx, dy) || 1;
       out.push({ id: t.id, beat: t.rival ? Math.floor(now() * 3) & 1 : 0, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.def.mark, share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });
-      x -= 2 * R + 14;
-      if (out.length >= 3 || x < L.W / 2) break;
     }
     return out;
   }

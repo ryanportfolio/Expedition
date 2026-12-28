@@ -25,7 +25,7 @@ import { findHarbour, BERTH } from './harbour.js';
 import { clearing } from './shots.js';
 import { removeTree } from '../village/sim.js';
 
-const BUILD = 88; // seconds with enough hands
+const BUILD = 60; // seconds with enough hands
 const LOAD = 800; // wood that builds all of it, when the player brings it
 const STONE = 45; // what a rock without ore counts for: ballast
 const PLANK = 0.75; // seconds a plank flies

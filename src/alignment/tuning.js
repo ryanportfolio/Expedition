@@ -39,6 +39,9 @@ export const TUNING = {
   needGain: 0.038, needMore: 1.25,
   /** Tiredness from which their people shake their fists at a scare, and wave at a gift instead of kneeling. */
   hardened: 1.2,
+  /** The end goes quickly: from `rushFrom` on a deed counts for more and more, up to 1 + `rush` times as much, and from
+   * `last` on the next deed they see brings everybody who is left. */
+  rushFrom: 0.72, rush: 1.6, last: 0.92,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
   sight: 10,
   /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */

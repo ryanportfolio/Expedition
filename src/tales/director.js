@@ -32,6 +32,7 @@ const SCROLL_Z = 3.4; // height units over the teller's feet
 const HARD = 6; // tiles/s over the ground: faster was flung (a meant throw is 7.5 and up), slower was a hand not quite still
 const MOOD = { kind: 0.35, cruel: -0.4, odd: 0.05 };
 
+const BOWL = 8; // tiles/s a skittles ball flies at most
 const CLICK = 0.45; // s: a hold shorter than this that opened a tale moves nothing in it
 export function createDirector(game) {
   const { world, events } = game;
@@ -178,6 +179,10 @@ export function createDirector(game) {
     if (!c.folk.has(e)) return;
     e.path = null; e.mood = e.mood === 'cry' ? 'idle' : e.mood; e.dizzy = 0; e.running = false;
     if (t && !t.ended) { if (!t.on) t.touch = { id: e.id, at: clock }; begin(t); if (look.t !== t) Object.assign(look, { t, rest: 0.5, tries: 0 }); }
+  });
+  events.on('release', (p) => {
+    const e = p?.thrown ? world.get(p.entityId) : null, f = e?.part === 'ball' ? game.systems.hand.state.flights.get(e.id) : null, v = f ? Math.hypot(f.vx, f.vy) : 0;
+    if (v > BOWL) { const k = BOWL / v; f.vx *= k; f.vy *= k; f.vz *= k; f.land = null; } // it comes down before the stones, however hard the flick, and rolls
   });
   events.on('release', (p) => { if (p && world.get(p.entityId)) flung.set(p.entityId, { thrown: !!p.thrown, fromX: p.x, fromY: p.y, at: clock }); });
   events.on('landed', (p) => {

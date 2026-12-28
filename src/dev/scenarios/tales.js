@@ -139,4 +139,22 @@ export default async function tales(t, game) {
     t.assert(!run.ended && shown.bubbles?.length > 0, `${id} shows what it wants`);
     await t.shot(id);
   }
+
+  // ---- the boulder goes into the sea: it is gone from the tale, and the old man still has his say
+  for (const o of [...T.live]) T.director.finish?.(o, Object.keys(o.def.ends)[0]);
+  const hut = T.live.find((o) => o.id === 'hut') ?? T.start('hut');
+  t.assert(hut, 'the old man has a boulder to be rid of');
+  if (hut) {
+    T.begin('hut');
+    look(hut.x, hut.y);
+    const rock = hut.cast.rock, sea = [...Array(world.w * world.h).keys()].map((i) => ({ x: (i % world.w) + 0.5, y: Math.floor(i / world.w) + 0.5 })).filter((q) => world.ground[Math.floor(q.y) * world.w + Math.floor(q.x)] === 0).sort((a, b) => Math.hypot(a.x - hut.x, a.y - hut.y) - Math.hypot(b.x - hut.x, b.y - hut.y))[0];
+    world.move(rock, sea.x, sea.y, world.seaLevel + 3);
+    events.emit('release', { entityId: rock.id, kind: rock.kind, x: rock.x, y: rock.y, z: rock.z, vx: 0, vy: 0, vz: 0, thrown: false });
+    game.systems.hand.launch(rock, 0, 0, 0, false);
+    t.step(1.2);
+    t.assert(hut.ended === 'moved' && hut.cast.rock === null, `the boulder is gone for good (${hut.ended})`);
+    look(hut.x, hut.y);
+    t.assert(T.director.speech.length > 0, 'the old man says what he thinks of it');
+    await t.shot('boulder-gone');
+  }
 }

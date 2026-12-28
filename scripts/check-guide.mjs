@@ -279,7 +279,7 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
       check(false, 'found a spot for a house');
     }],
     ['no one praying', ['lamb-no-prayer'], (g) => { g.state.power = 0; for (const v of own(g, 'villager')) Object.assign(v, { job: 'idle', byHand: false }); }],
-    ['nearly won', ['lamb-almost', 'crow-almost'], (g) => { g.state.belief = 0.9; }],
+    ['nearly won', ['lamb-almost', 'crow-almost'], (g) => { g.state.belief = 0.94; }],
     ['won', [], (g) => Object.assign(g.state, { belief: 1, won: true, wonHow: 'scare' })],
     ['hungry giant', [], ...need('hunger')],
     ['bored giant', [], ...need('boredom')],

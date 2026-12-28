@@ -195,8 +195,9 @@ export function create(game) {
     const add = Math.abs(weight) * tuning.beliefGain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
     const how = weight > 0 ? 'impress' : 'scare', before = known;
+    const rush = 1 + tuning.rush * Math.max(0, Math.min(1, (known - tuning.rushFrom) / (tuning.last - tuning.rushFrom)));
     tire(key, how);
-    gain(add, how);
+    gain(known >= tuning.last ? 1 : add * rush, how);
     if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
 

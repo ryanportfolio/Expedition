@@ -102,9 +102,10 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
       let last = performance.now();
       const loop = (now) => {
         if (!game.running) return;
-        game.frame(Math.min((now - last) / 1000, 0.25));
+        requestAnimationFrame(loop); // asked for first: an error in this frame is reported and the game goes on
+        const dt = Math.min((now - last) / 1000, 0.25);
         last = now;
-        requestAnimationFrame(loop);
+        game.frame(dt);
       };
       requestAnimationFrame(loop);
     },

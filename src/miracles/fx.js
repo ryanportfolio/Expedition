@@ -79,7 +79,7 @@ export const FX = {
     palette: ['#14081f', '#2c1250', '#4a2088', '#6f3cc0', '#9a6ee6', '#c6a8f6', '#ece0ff', '#ffffff'],
     sparks: ['#ffffff', '#f0e6ff', '#c8b0ff', '#8a60e0'], seed,
   }],
-  explosion: (seed) => [bigExplosion, { seed }],
+  explosion: (seed) => [bigExplosion, { seed, stone: '#5b4a3c' }], // its rocks all land on one line: earth brown, they pass for the crater's rim
   /** Orb fizzle (not enough power): a small grey puff with no stars. */
   fizzle: (seed) => [poof, {
     palette: ['#2a2a2e', '#45454c', '#64646c', '#8a8a92', '#b4b4ba', '#dcdce0'],
