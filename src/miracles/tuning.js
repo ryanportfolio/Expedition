@@ -63,7 +63,7 @@ export const TUNING = {
     /** hp lost per second at burning 1, by building type or else by kind. A house, store or
      * field that catches burns to hp 0 unless rain puts it out: lit by the miracle it is a wreck
      * after about 7 s, caught by spread after about 8 s. The stone temple loses about half its hp to
-     * a full burn and stands: a wrecked temple can't be rebuilt, and the orb pedestals stand beside
+     * a full burn and stands: without its temple a village has no worship, and the orb pedestals stand beside
      * it, so a fumbled fire orb would otherwise end worship for good. Trees burn down (spec: removed
      * at hp 0); a villager who keeps burning dies. */
     damage: { temple: 0.05, building: 0.14, tree: 0.14, villager: 0.12, other: 0.1 },

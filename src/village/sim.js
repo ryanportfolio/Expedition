@@ -12,7 +12,7 @@
 // trees than it started with, and rain seeds saplings on free grass under the cloud.
 //
 // Recovery (both villages): every building of ours that is wrecked (fire, lightning, anything that
-// takes hp to 0; never the temple or the mine) goes on the village's `lost` list. Foresters clear wrecks that
+// takes hp to 0; never the mine, and a fallen temple is raised again on its spot instead: ruin.js) goes on the village's `lost` list. Foresters clear wrecks that
 // still hold timber before they fell trees, and builders clear them when they have no wood to haul;
 // clearing takes clearTime and salvages salvageShare of the timber (and of a store's grain and ore).
 // Once a lost building's wreck is gone, the village re-places its blueprint on the old footprint, or
@@ -47,7 +47,7 @@ import { newTown, updateTown, grieve, birthPace } from './town.js';
 import { liveRocks } from '../systems/terrain.js';
 
 const OWNERS = ['player', 'rival'];
-/** Prebuilt stone buildings: never wrecked (stoneHp), never lost or rebuilt. */
+/** Prebuilt stone buildings: never on the lost list. The mine and the player's temple never fall (stoneHp); the rival's temple can, and ruin.js brings it back. */
 const STONE = new Set(['temple', 'mine']);
 /** Nothing in these to burn: a fire next door passes them by. */
 const FIREPROOF = new Set(['mine', 'garden', 'statue']);
@@ -231,7 +231,7 @@ export function createVillageSim(game) {
     return b;
   }
 
-  /** Temples are stone: every hp write on a temple stops at templeMinHp, whoever makes it (fire,
+  /** Temples are stone: every hp write on the player's temple (floorOf in ruin.js; the rival's may reach 0) stops at templeMinHp, whoever makes it (fire,
    * lightning, a thrown object, the creature's smash, a test), so a temple is chipped and scorched
    * but never reaches hp 0 and is never wrecked. Round 43: before, only thrown-object hits were
    * floored here (the creature floored its own smash); fire and lightning took a temple to 0, the
