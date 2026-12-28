@@ -758,14 +758,14 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- draw
-  /** Would the grain be gone in three minutes, at the pace of the last forty seconds? */
+  /** Would the grain be gone in three minutes, at the pace of the last minute? Only once the store is low. */
   const larder = [];
   function dwindling(grain) {
     if (larder.length && (time < larder.at(-1)[0] || time - larder.at(-1)[0] > 20)) larder.length = 0;
     if (!larder.length || time - larder.at(-1)[0] >= 5) larder.push([time, grain]);
-    if (larder.length > 9) larder.shift();
+    if (larder.length > 13) larder.shift();
     const [t0, g0] = larder[0], per = (g0 - grain) / Math.max(1, time - t0);
-    return time - t0 >= 20 && per > 0 && grain < per * 180;
+    return time - t0 >= 40 && grain < per * 180 && grain < (counts().population || 0) * 20;
   }
   /** The view model: every value the layer shows, already as rough as it is drawn. */
   function model(L) {

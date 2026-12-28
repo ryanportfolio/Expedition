@@ -284,7 +284,7 @@ export function createTaleDraw(game, director) {
       if (v.sx > 6 && v.sx < display.w - 6 && v.sy > 10 && v.sy < display.h - 4) continue;
       const p = layer.fromView(display, v.sx, v.sy), r = { x, y: sign.y + (sign.h >> 1) - R, w: 2 * R + 1, h: 2 * R + 1 };
       const dx = p.x - r.x - R, dy = p.y - r.y - R, len = Math.hypot(dx, dy) || 1;
-      out.push({ id: t.id, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.def.mark, share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });
+      out.push({ id: t.id, beat: t.rival ? Math.floor(now() * 3) & 1 : 0, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.def.mark, share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });
       x -= 2 * R + 14;
       if (out.length >= 3 || x < L.W / 2) break;
     }
@@ -295,13 +295,13 @@ export function createTaleDraw(game, director) {
     // the point toward the tale
     for (let i = 0; i < 6; i++) disc(k, Math.round(cx + b.dx * (R + i - 1)), Math.round(cy + b.dy * (R + i - 1)), (6 - i) >> 1, INK[1]);
     disc(k, cx + 1, cy + 2, R, 0x73000000);
-    disc(k, cx, cy, R, INK[1]);
+    disc(k, cx, cy, R + b.beat, INK[1]);
     // the ring round it is the candle: it burns down clockwise
     for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
       const d = Math.hypot(x, y);
       if (d > R - 0.6 || d < R - 3.4) continue;
       const a = (Math.atan2(x, -y) / (Math.PI * 2) + 1) % 1;
-      px(k, cx + x, cy + y, a <= b.share ? (b.share < 0.25 ? RED[2] : GOLD[2]) : PAPER[2]);
+      px(k, cx + x, cy + y, a <= b.share ? (b.id === 'rival' ? RED[2 + b.beat] : b.share < 0.25 ? RED[2] : GOLD[2]) : PAPER[2]);
     }
     disc(k, cx, cy, R - 4, hot ? PAPER[4] : PAPER[7]);
     const s = getSprite(...b.pic), q = s.w <= 8 && s.h <= 9 ? 2 : 1, w = Math.min(s.w, 17), h = Math.min(s.h, 17);
