@@ -160,9 +160,12 @@ export function create(game) {
     if (converted) return;
     const r = ring();
     if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
-    const add = Math.abs(weight) * tuning.beliefGain;
+    // p.awe: how much of a show it was (src/miracles/effects.js): a temple brought down says more than a bang
+    const add = Math.abs(weight) * tuning.beliefGain * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
-    gain(add, weight > 0 ? 'impress' : 'scare');
+    const how = weight > 0 ? 'impress' : 'scare', before = known;
+    gain(add, how);
+    if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
 
   events.on('act', (p) => {

@@ -155,7 +155,7 @@ export const MIGRATION = {
  * beauty points, the name and blurb the build menu shows. The mine is prebuilt like the temple: setup
  * places it, and it is never a blueprint. */
 export const KINDS = {
-  temple: { fw: 3, fh: 3, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 40, beauty: 0, name: 'Temple', blurb: 'Where they pray to you.' },
+  temple: { fw: 3, fh: 3, cost: 0, ore: 0, buildTime: 220, cap: 0, splendour: 40, beauty: 0, name: 'Temple', blurb: 'Where they pray to you.' },
   house: { fw: 2, fh: 2, cost: 300, ore: 0, buildTime: 20, cap: 4, splendour: 9, beauty: 0, name: 'House', blurb: 'A home for four. Snug.' },
   villa: { fw: 3, fh: 2, cost: 550, ore: 200, buildTime: 34, cap: 9, splendour: 26, beauty: 0, name: 'Villa', blurb: 'A grand home for nine. They will show off.' },
   field: { fw: 3, fh: 3, cost: 100, ore: 0, buildTime: 10, cap: 0, splendour: 3, beauty: 0, name: 'Field', blurb: 'Grows grain. One feeds about ten.' },

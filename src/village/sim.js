@@ -12,7 +12,7 @@
 // trees than it started with, and rain seeds saplings on free grass under the cloud.
 //
 // Recovery (both villages): every building of ours that is wrecked (fire, lightning, anything that
-// takes hp to 0; never the temple or the mine) goes on the village's `lost` list. Foresters clear wrecks that
+// takes hp to 0; never the mine, and a fallen temple is raised again on its spot instead: ruin.js) goes on the village's `lost` list. Foresters clear wrecks that
 // still hold timber before they fell trees, and builders clear them when they have no wood to haul;
 // clearing takes clearTime and salvages salvageShare of the timber (and of a store's grain and ore).
 // Once a lost building's wreck is gone, the village re-places its blueprint on the old footprint, or
@@ -41,12 +41,13 @@
 import { VILLAGE as T, KINDS, PLACEABLE, START_LAYOUT, STOCK_KINDS, TOWN, MIGRATION, HOMES, DECOR, LOOK_COUNT, woodIn, oreIn } from './config.js';
 import { createPaths } from './path.js';
 import { createReactions } from './react.js';
+import { floorOf, tendDamage } from './ruin.js';
 import { createStreets } from './streets.js';
 import { newTown, updateTown, grieve, birthPace } from './town.js';
 import { liveRocks } from '../systems/terrain.js';
 
 const OWNERS = ['player', 'rival'];
-/** Prebuilt stone buildings: never wrecked (stoneHp), never lost or rebuilt. */
+/** Prebuilt stone buildings: never on the lost list. The mine and the player's temple never fall (stoneHp); the rival's temple can, and ruin.js brings it back. */
 const STONE = new Set(['temple', 'mine']);
 /** Nothing in these to burn: a fire next door passes them by. */
 const FIREPROOF = new Set(['mine', 'garden', 'statue']);
@@ -95,7 +96,7 @@ const rank = (t) => { const i = T.rebuildOrder.indexOf(t); return i < 0 ? T.rebu
 export function createVillageSim(game) {
   const { world, events } = game;
   const paths = createPaths(world);
-  const feelings = createReactions(game, { scare: (v, x, y) => scare(v, x, y) }); // people stop to cheer, point or cower
+  const feelings = createReactions(game, { scare: (v, x, y) => scare(v, x, y), hurry: (v, x, y, dt) => hurry(v, x, y, dt) }); // people stop to cheer, point or cower
   const streets = createStreets(world, paths);
   let laid = '', layT = 0, townT = 0; // the buildings the streets were last laid for, and timers
   let groups = [];  // people on their way over: { n, left, came, how }
@@ -230,7 +231,7 @@ export function createVillageSim(game) {
     return b;
   }
 
-  /** Temples are stone: every hp write on a temple stops at templeMinHp, whoever makes it (fire,
+  /** Temples are stone: every hp write on the player's temple (floorOf in ruin.js; the rival's may reach 0) stops at templeMinHp, whoever makes it (fire,
    * lightning, a thrown object, the creature's smash, a test), so a temple is chipped and scorched
    * but never reaches hp 0 and is never wrecked. Round 43: before, only thrown-object hits were
    * floored here (the creature floored its own smash); fire and lightning took a temple to 0, the
@@ -245,7 +246,7 @@ export function createVillageSim(game) {
       enumerable: true,
       configurable: true,
       get: () => hp,
-      set: (v) => { hp = Math.max(v, T.templeMinHp); },
+      set: (v) => { hp = Math.max(v, floorOf(b)); },
     });
   }
 
@@ -609,6 +610,14 @@ export function createVillageSim(game) {
     const nx = v.x + (dx / d) * dist, ny = v.y + (dy / d) * dist;
     world.move(v, nx, ny, world.heightAt(nx, ny));
     return false;
+  }
+  /** One tick of a run straight toward (x, y), for people drawn to a wonder (react.js). True once there or
+   * when a building or a step they cannot take is in the way. */
+  function hurry(v, x, y, dt) {
+    const d = Math.hypot(x - v.x, y - v.y), k = Math.min(1, 0.5 / (d || 1)), tx = Math.floor(v.x), ty = Math.floor(v.y);
+    const nx = Math.floor(v.x + (x - v.x) * k), ny = Math.floor(v.y + (y - v.y) * k);
+    if (d < 0.05 || ((nx !== tx || ny !== ty) && (!paths.canStep(tx, ty, nx - tx, ny - ty) || buildingOn(nx, ny)))) return true;
+    return moveToward(v, x, y, speed(v) * T.fleeSpeed * dt);
   }
   function speed(v) {
     return T.walkSpeed * (v.hunger >= 1 ? T.hungrySpeed : 1) * (streets.on(tileOf(v)) ? T.streetSpeed : 1) * (v.migrant ? MIGRATION.speed[v.migrant.how] ?? 1 : 1);
@@ -1328,14 +1337,14 @@ export function createVillageSim(game) {
   // ---- moving house ----------------------------------------------------------------------------
 
   /** Sends a group of the rival's people over to the player's town: `how` is 'awe' or 'fear', `steps`
-   * how many steps belief took at once, `all` everyone left. Returns how many go. */
-  function migrate({ how = 'awe', steps = 1, all = false } = {}) {
+   * how many steps belief took at once, `count` exactly how many go instead, `all` everyone left. Returns how many go. */
+  function migrate({ how = 'awe', steps = 1, all = false, count = null } = {}) {
     if (!mapRef || !villages.rival) return 0;
     const { cx, cy } = villages.rival;
     const list = world.query({ kind: 'villager' }).filter((v) => v.job !== undefined && !v.dying && !(v.hp <= 0) && !v.migrant && !v.held && !air.has(v.id) &&
       (v.owner === 'rival' || (all && d2(v, cx, cy) < d2(v, villages.player.cx, villages.player.cy))));
     const M = MIGRATION;
-    const n = all ? list.length : Math.min(list.length - M.keep, Math.max(M.least, Math.min(M.most, Math.round(list.length * M.share))) * Math.min(2, steps));
+    const n = all ? list.length : Math.min(list.length - M.keep, count ?? Math.max(M.least, Math.min(M.most, Math.round(list.length * M.share))) * Math.min(2, steps));
     if (n <= 0) return 0;
     list.sort((a, b) => d2(a, cx, cy) - d2(b, cx, cy) || a.id - b.id);
     const group = { n, left: n, came: 0, how };
@@ -1405,6 +1414,7 @@ export function createVillageSim(game) {
     const buildings = world.query({ kind: 'building' });
     const burning = [];
     for (const b of buildings) {
+      if (b.madeBy === 'village') tendDamage(b, dt); // mending, and a fallen temple (ruin.js)
       if (b.madeBy === 'village' && b.stage === 'blueprint') {
         if (b.hp <= 0 && !(b.woodHave > 0)) {
           // A staked-out plot with no timber on it yet: nothing is left to wreck or clear. It is lost

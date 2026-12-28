@@ -59,6 +59,7 @@ function settle(game) {
   pray(game);
   const r = game.systems.alignment.ring();
   game.systems.miracles.cast('rain', r.x, r.y, { free: true });
+  game.clock.run(40, game.tick); // it counts once the first drops fall
   game.events.emit('building-placed', { kind: 'house', owner: 'player' });
   game.events.emit('stroke', {});
   game.state.power = 50;
@@ -152,6 +153,7 @@ function settle(game) {
   check(said(guide) === '{"lamb":"lamb-act","crow":"crow-act-fire"}', `there with worship: a miracle (${said(guide)})`);
   const before = game.state.belief;
   game.systems.miracles.cast('rain', r.x, r.y);
+  game.clock.run(40, game.tick); // it counts once the first drops fall
   check(game.state.belief > before, 'rain on their village does win belief, as the line says');
   think(guide, 0.1);
   check(!/act|visit|orb|pray|lift|wait/.test(said(guide)), `the first steps are over (${said(guide)})`);

@@ -276,7 +276,13 @@ const rivalOwned = (game) => game.world.query({}).filter((e) => (e.kind === 'vil
   // Miracles count through their act events.
   const b0 = st.belief;
   game.systems.miracles.cast('heal', ring.x, ring.y, { free: true });
-  check(near(st.belief, b0 + 0.4 * tun.beliefGain), 'a heal cast inside the ring adds belief through its act event');
+  check(near(st.belief, b0), 'a miracle adds nothing before it lands');
+  const told = [];
+  game.events.on('belief-gain', (p) => told.push(p));
+  for (let i = 0; i < 30 && !told.length; i++) run(game, game.clock.step);
+  const paid = (st.belief - b0) / (0.4 * tun.beliefGain); // more with a crowd watching (TUNING.awe)
+  check(paid >= 1 && paid <= 5, `a heal inside the ring adds belief through its act event once it lands (x${paid.toFixed(2)})`);
+  check(told.length === 1 && told[0].how === 'impress' && near(told[0].amount, st.belief - b0) && near(told[0].x, ring.x), `belief-gain says where, how much and how (${JSON.stringify(told)})`);
   // What is won stays won.
   const b1 = st.belief;
   run(game, 600);
