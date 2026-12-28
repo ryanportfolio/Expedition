@@ -198,7 +198,7 @@ function boxOf(s) {
 }
 export function thumb(c, s, r) {
   // small things at full size, houses at half, a wonder at a quarter
-  const full = boxOf(s), o = full[2] <= r.w && full[3] <= r.h ? { ...s, box: full } : full[3] > r.h * 3 ? halved(halved(s)) : halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
+  const full = boxOf(s), o = full[2] <= r.w && full[3] <= r.h ? { ...s, box: full } : r.h > 24 && full[3] > r.h * 3 ? halved(halved(s)) : halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
   // too tall: keep the roof; too wide: keep the middle
   picture(c, o, r.x + ((r.w - w) >> 1), r.y + ((r.h - h) >> 1), [bx + ((bw - w) >> 1), by, w, h]);
 }

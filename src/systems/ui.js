@@ -16,7 +16,7 @@
 //             view; the banner after a village is won comes when its feast is over
 //   debug     backquote: the creature's mind (src/ui/debug.js), PageUp / PageDown scroll it
 //
-// Keys: B opens the buildings, 1-9 pick one (the same key, right click or Esc puts it away), H goes
+// Keys: B opens the buildings, 1-9 pick one (right click or Esc puts it away), H goes
 // home, P pauses. Clicking a card travels: the counts to your temple, the goal to the other village,
 // the giant's to the giant. Pressing a miracle puts its orb in the hand; what the people want is a
 // button that takes that building in hand.
@@ -46,7 +46,7 @@ import { icon, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
-import { BUILD_KINDS, BUILD_KEYS, FROM, TABS, tabOf, priceOf, nameOf, blurbOf, isTrim, drawGhost, reasonText } from '../ui/build.js';
+import { BUILD_KINDS, BUILD_KEYS, FROM, TABS, tabOf, priceOf, nameOf, blurbOf, isTrim, drawGhost, townEdge, drawEdge, reasonText } from '../ui/build.js';
 
 const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and seconds they take to close in
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
@@ -144,14 +144,19 @@ export function create(game) {
     const c = costs();
     return [...P.MIRACLE_ORDER.filter((m) => m in c), ...Object.keys(c).filter((m) => !P.MIRACLE_ORDER.includes(m))];
   };
+  const held = { want: null }; // what the button showed last
+  let wantRect = null; // and where
   /** What the people want now, as the panel shows it, or null. */
   function want() {
     const w = st.town?.want, k = WANT[w?.need];
     if (!k) return null;
+    // a choice does not change under the pointer
+    const p = playing() ? pointer() : null;
+    if (held.want && p && wantRect && contains({ x: wantRect.x - 8, y: wantRect.y - 8, w: wantRect.w + 16, h: wantRect.h + 16 }, p.x, p.y)) return held.want;
     const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[1]) ? k[1] : null;
     if (kind) learn(kind);
     const choices = [...new Set([kind, ...(w.choices ?? [])])].filter((c) => c && known(c)).slice(0, 3);
-    return { need: w.need, head: k[0], build: kind, choices, urgent: w.urgency > 0.7 };
+    return (held.want = { need: w.need, head: k[0], build: kind, choices, urgent: w.urgency > 0.7 });
   }
   // ---- what is on offer: more of it as the town grows (FROM in src/ui/build.js). Kept with the game.
   const offered = () => (st.offer ??= { known: [], fresh: [] });
@@ -194,6 +199,7 @@ export function create(game) {
       giant: !!creatureSys(), miracles: miracles().length, kinds: village() && tray ? onOffer(tray).length : 0, tray: !!tray, low: tray === 'trim', debug: debugOpen,
       want: P.wantWidth(w), choices: w?.choices.length ?? 0, words: textWidth(doing()),
     });
+    wantRect = L.want;
     L.edges = [];
     if (playing()) {
       const rows = { left: 0, right: 0 };
@@ -396,6 +402,7 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- build
+  let edge = { n: -1, at: 0, points: [] }; // how far the town may build, worked out now and then
   const near = { kind: null }; // the closest good spot to the last tile that would not do
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
   function hoverPlacement() {
@@ -422,7 +429,7 @@ export function create(game) {
     // with a full hand a click puts down what it holds, so it cannot also place a building
     if (!playing() || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
     if (!known(kind)) return build.kind;
-    build.kind = build.kind === kind ? null : kind;
+    build.kind = kind;
     if (tray) forget();
     offered().fresh = offered().fresh.filter((k) => k !== kind);
     tray = null; // out of the way of the ground
@@ -651,7 +658,7 @@ export function create(game) {
   function gesture(L) {
     const step = guide.step;
     if (step !== stepSeen.step) stepSeen = { step, since: time };
-    if (!step || menu || scene() || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
+    if (!step || (build.kind && step !== 'build') || menu || scene() || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
     const mid = (r) => r && { x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) };
     const ground = (e, up = 0) => {
       if (!e) return null;
@@ -704,7 +711,7 @@ export function create(game) {
     const r2 = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
     return {
       people: n.population, beds: n.cap, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind, tray, kinds: tray ? onOffer(tray) : [], fresh: offered().fresh.slice(),
-      want: want(), wants: want()?.build ?? null, miracles: miracles(),
+      mighty: game.systems.miracles?.mighty ? 1 + (Math.floor(time * 6) % 8) : 0, want: want(), wants: want()?.build ?? null, miracles: miracles(),
       splendour: Number.isFinite(st.town?.splendour) ? [Math.round(st.town.splendour), Math.round(st.town.rivalSplendour ?? 0)] : null,
       alignment: r2(st.alignment),
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
@@ -799,6 +806,11 @@ export function create(game) {
     world = { bubble: null, ghost: null, arrows: [] };
     if (!playing() || scene()) return;
     const hover = hoverPlacement();
+    if (build.kind) {
+      const areas = village()?.sim?.reaches?.('player') ?? [];
+      if (edge.n !== areas.length || time - edge.at > 2) edge = { n: areas.length, at: time, points: townEdge(areas) };
+      drawEdge(ctx, edge.points, game.world.heightAt);
+    }
     if (hover) world.ghost = { ...hover, ...drawGhost(ctx, hover, game.world.heightAt) };
     const cs = creatureSys();
     if (cs) world.bubble = drawThought(ctx, cs.entity, st.creatureThought);

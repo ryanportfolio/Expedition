@@ -100,6 +100,32 @@ function touched(ctx, b, fp, heightAt) {
   for (let i = 0; i < 5; i++) { const u = (t * 0.9 + i / 5) % 1, x = Math.round(q.vx + (p.vx - q.vx) * u), y = Math.round(q.vy + (p.vy - q.vy) * u - 14 * 4 * u * (1 - u)); dot(x, y, pale); dot(x + 1, y, gold); dot(x, y + 1, gold); }
 }
 
+/** The edge of the land a town may build on: points round the circles `areas` ([x, y, r] each), without
+ * those another circle covers. */
+export function townEdge(areas) {
+  const out = [];
+  for (const [x, y, r] of areas) {
+    const n = Math.round(r * 150);
+    for (let i = 0; i < n; i++) {
+      if (i % 16 > 9) continue; // dashes
+      const px = x + Math.cos((i / n) * 2 * Math.PI) * r, py = y + Math.sin((i / n) * 2 * Math.PI) * r;
+      if (!areas.some((a) => (a[0] - px) ** 2 + (a[1] - py) ** 2 < a[2] * a[2] - 0.02)) out.push([px, py]);
+    }
+  }
+  return out;
+}
+/** Draws it as a dashed line on the ground while a building is in hand. */
+export function drawEdge(ctx, points, heightAt) {
+  const lit = col(ctx, 'ui-parchment', 7), dark = col(ctx, 'ui-ink', 1), { buf, w, h } = ctx;
+  for (const [x, y] of points) {
+    const p = ctx.toView(x, y, heightAt(x, y));
+    if (p.vx < 1 || p.vy < 1 || p.vx >= w - 1 || p.vy >= h - 1) continue;
+    const i = p.vy * w + p.vx;
+    buf[i] = lit;
+    if (buf[i + w] !== lit) buf[i + w] = dark;
+  }
+}
+
 /**
  * Draws the placement ghost for hover { kind, tx, ty, ok, reason } and returns what it drew:
  * { rect (sprite bounds in view px), drawn (pixels written), label (reason text or null),

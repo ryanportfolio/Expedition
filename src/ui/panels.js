@@ -138,6 +138,10 @@ export function drawMiracles(c, r, slots, v, hot) {
   v.miracles.forEach((m, i) => {
     const s = slots[i], cost = v.costs[m] ?? 0;
     lit[m] = v.power >= cost;
+    if (v.mighty) { // full to the brim: the next one is mighty, and every orb burns with it
+      round(c, s.x - 2, s.y - 2, s.w + 4, s.h + 4, 5, v.mighty & 1 ? GOLD[3] : GOLD[2]);
+      for (let k = 0; k < 5; k++) { const h = 2 + ((k * 7 + i * 5 + v.mighty * 3) % 5); rect(c, s.x + 2 + k * 5, s.y - 2 - h, 2, h, k & 1 ? CLAY[3] : GOLD[3]); }
+    }
     tile(c, s, hot === `miracle:${m}` ? 'hot' : lit[m] ? 'on' : 'off');
     picture(c, getSprite('orb', { miracle: m }), s.x + ((s.w - 13) >> 1), s.y + 1, undefined, { lut: lit[m] ? c.lut : faded(c.lut) });
     text(c, String(cost), s.x + (s.w >> 1), s.y + 15, lit[m] ? INK[1] : INK[4], { align: 'c' });

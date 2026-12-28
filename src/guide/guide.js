@@ -195,6 +195,7 @@ export function createGuide(game) {
   const urgent = (e) => e.priority >= URGENT;
 
   function speak(slot, e, s) {
+    records.get(e.id).said = true;
     slot.line = { entry: e, at: t, stamp: records.get(e.id).stamp, text: typeof e.text === 'function' ? e.text(s) : e.text, point: e.point(s) };
   }
 
@@ -215,7 +216,7 @@ export function createGuide(game) {
     for (const e of ADVICE) {
       if (e.who !== who || !applies.has(e.id) || (best && e.priority <= best.priority)) continue;
       const r = records.get(e.id);
-      if (r.muted || t < r.restUntil || e.done(s)) continue;
+      if (r.muted || (e.once && r.said) || t < r.restUntil || e.done(s)) continue;
       if (t < slot.quietUntil && !urgent(e) && !(r.since > slot.dismissedAt)) continue;
       best = e;
     }

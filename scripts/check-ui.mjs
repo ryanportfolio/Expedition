@@ -393,7 +393,9 @@ section('planning a building', () => {
   key(game, 'Digit1');
   ok(ui.build.kind === 'house' && game.state.uiCapture === true, 'key 1 picks house and holds the pointer');
   key(game, 'Digit1');
-  ok(ui.build.kind === null, 'key 1 again puts it away');
+  ok(ui.build.kind === 'house', 'key 1 again keeps it');
+  key(game, 'Escape');
+  ok(ui.build.kind === null, 'Esc puts it away');
   ok(!ui.layout().tray && ui.layout().buildSlots.length === 0, 'the buildings are put away until asked for');
   click(game, hit(game, 'tray'));
   ok(!!ui.layout().tray, 'the build button lays them out');

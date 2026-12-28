@@ -200,6 +200,11 @@ export function createVillageSim(game) {
     if (temple && temple.hp > 0 && Math.hypot(temple.x - x, temple.y - y) <= T.influenceR + more) return true;
     return held(owner).some((b) => b.stage === 'done' && b.type !== 'mine' && Math.hypot(b.x - x, b.y - y) <= T.buildingInfluenceR + more);
   }
+  /** The circles inRange answers for: [x, y, r] each. */
+  function reaches(owner) {
+    const temple = villages[owner]?.temple;
+    return [...(temple && temple.hp > 0 ? [[temple.x, temple.y, T.influenceR]] : []), ...held(owner).filter((b) => b.stage === 'done' && b.type !== 'mine').map((b) => [b.x, b.y, T.buildingInfluenceR])];
+  }
   /** True when (x, y) is inside either village's influence: town land, kept free of new trees. */
   const inTown = (x, y) => OWNERS.some((o) => inRange(o, x, y));
 
@@ -1961,7 +1966,7 @@ export function createVillageSim(game) {
 
   const api = {
     setup, update, save, load, placeBlueprint, validate, stats, lastReason: null,
-    migrate, streets, wonders, festival, boats, trims, touches,
+    migrate, streets, reaches, wonders, festival, boats, trims, touches,
     /** For a scene (src/voyage/): what a villager is made to feel (react.js), and send(v, tile), which
      * walks v to a tile; the job waits as long as v.wait is kept above 0. False when there is no way. */
     feel: feelings.feel,

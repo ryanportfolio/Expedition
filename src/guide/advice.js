@@ -7,6 +7,7 @@
 // Entry: { id, who, priority, when(s), text, point(s), done(s) }, and optionally
 //   stamp(s)  the time of the event the line answers. A new stamp makes the same line news again,
 //             so a second failed miracle is spoken about even right after the first.
+//   once      said one time in a game, then never again.
 //   sticky    stays until done. The first steps use it: a new player with nothing to follow is
 //             worse off than one who sees the same line for a while, and any line can be dismissed.
 // text is a string, or a function of the snapshot. Its result is kept while the line is up, so
@@ -125,7 +126,7 @@ export const ADVICE = [
     point: (s) => s.rival,
   },
   {
-    id: 'lamb-outshine', who: 'lamb', priority: 48, when: (s) => settled(s) && s.outshines, done: (s) => s.won || !s.outshines,
+    id: 'lamb-outshine', who: 'lamb', priority: 48, once: true, when: (s) => settled(s) && s.outshines, done: (s) => s.won || !s.outshines,
     text: 'Our town is finer. They noticed.',
     point: () => null,
   },
