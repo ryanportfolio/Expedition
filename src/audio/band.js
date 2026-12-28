@@ -15,12 +15,15 @@ function wave(ctx, name) {
   if (!w) waves.set(ctx, (w = {}));
   return (w[name] ??= ctx.createPeriodicWave(new Float32Array(HARMONICS[name].length), Float32Array.from(HARMONICS[name])));
 }
-const LEVEL = { harp: 0.58, lute: 0.56, thumb: 0.42, glass: 0.3, slats: 0.44, doum: 0.42, tak: 0.3, seeds: 0.2, flute: 0.16, reed: 0.15, pad: 0.028 };
+const LEVEL = { harp: 0.58, lute: 0.56, thumb: 0.42, glass: 0.3, slats: 0.44, doum: 0.42, tak: 0.24, seeds: 0.09, flute: 0.12, reed: 0.11, pad: 0.021 };
 const WET = { harp: 0.4, lute: 0.26, thumb: 0.34, glass: 0.6, slats: 0.3, doum: 0.16, tak: 0.24, seeds: 0.12, flute: 0.55, reed: 0.5, pad: 0.55 };
+
+/** A few numbers in 0..1 from a note, so no two notes are blown or plucked alike and a render repeats. */
+const unit = (n, k) => { const x = Math.sin(n.t * 91.7 + n.midi * 3.1 + k * 17.3) * 43758.5; return x - Math.floor(x); };
 
 /** Plays note `n` at time t into `desk` = { dry, room } (gain nodes of one piece). */
 export function playNote(ctx, desk, n, t) {
-  const panner = ctx.createStereoPanner(), amp = ctx.createGain(), send = ctx.createGain(), level = LEVEL[n.inst] * n.vel ** 1.3;
+  const panner = ctx.createStereoPanner(), amp = ctx.createGain(), send = ctx.createGain(), level = LEVEL[n.inst] * n.vel ** 1.3 * (n.inst === 'pad' ? 1 : 0.84 + 0.32 * unit(n, 11));
   panner.pan.value = n.pan;
   send.gain.value = WET[n.inst];
   amp.connect(panner);
@@ -38,7 +41,7 @@ function strike(ctx, amp, n, t, level) {
   s.buffer = buffer;
   s.playbackRate.value = rate;
   f.type = 'lowpass'; // a soft pluck is duller, not just quieter
-  f.frequency.value = drum ? 7000 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5;
+  f.frequency.value = drum ? 4200 : (n.dark ? 420 + hz(n.midi) * 2 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5) * (0.8 + 0.4 * unit(n, 12));
   f.Q.value = 0.3;
   if (n.inst === 'harp' || n.inst === 'lute') { // the box answers each note a little differently
     const box = ctx.createBiquadFilter();
@@ -51,11 +54,9 @@ function strike(ctx, amp, n, t, level) {
   } else s.connect(f);
   f.connect(amp);
   amp.gain.value = level;
+  if (n.mute) amp.gain.setTargetAtTime(0, t + 0.05, 0.045); // the palm on the strings
   s.start(t);
 }
-
-/** A few numbers in 0..1 from a note, so no two notes are blown or plucked alike and a render repeats. */
-const unit = (n, k) => { const x = Math.sin(n.t * 91.7 + n.midi * 3.1 + k * 17.3) * 43758.5; return x - Math.floor(x); };
 
 function blow(ctx, amp, n, t, level) {
   const f = hz(n.midi), reed = n.inst === 'reed', long = n.len > 0.7, slur = n.from != null, end = t + Math.max(0.16, n.len * (long ? 0.94 : 0.99)), o = ctx.createOscillator();
@@ -70,7 +71,7 @@ function blow(ctx, amp, n, t, level) {
   vib.frequency.linearRampToValueAtTime(4.9 + 0.7 * unit(n, 3), end);
   depth.gain.setValueAtTime(0, t);
   depth.gain.setValueAtTime(0, t + wait);
-  depth.gain.linearRampToValueAtTime(f * 0.0045 * (0.6 + 0.6 * unit(n, 4)), t + wait + 0.6);
+  depth.gain.linearRampToValueAtTime(f * 0.0045 * (0.8 + 0.7 * unit(n, 4)), t + wait + 0.6);
   sway.gain.setValueAtTime(0, t);
   sway.gain.setValueAtTime(0, t + wait);
   sway.gain.linearRampToValueAtTime(level * 0.1, t + wait + 0.6); // a flute's vibrato is mostly breath
@@ -88,7 +89,7 @@ function blow(ctx, amp, n, t, level) {
   o.connect(low);
   low.connect(amp);
   // breath: a soft chiff as the note is tongued, then air round it that comes and goes
-  const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), puff = ctx.createGain(), hush = reed ? 0.05 : 0.11;
+  const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), puff = ctx.createGain(), hush = reed ? 0.1 : 0.11;
   air.buffer = noiseBuffers(ctx).white;
   air.loop = true;
   band.type = 'bandpass';
@@ -97,7 +98,7 @@ function blow(ctx, amp, n, t, level) {
   puff.gain.setValueAtTime(slur ? hush : 0, t);
   puff.gain.linearRampToValueAtTime(slur ? hush : (reed ? 0.12 : 0.36) * (0.7 + 0.6 * unit(n, 6)), t + 0.035);
   puff.gain.setTargetAtTime(hush, t + 0.05, 0.05);
-  puff.gain.setTargetAtTime(hush * 1.8, crest, 0.2);
+  for (let x = t + 0.25, i = 0; x < end - 0.1; x += 0.22, i++) puff.gain.setTargetAtTime(hush * (0.6 + 1.5 * unit(n, 20 + i)), x, 0.09); // never the same twice
   air.connect(band);
   band.connect(puff);
   puff.connect(amp);
@@ -119,11 +120,13 @@ function hold(ctx, amp, n, t, level) {
   low.frequency.linearRampToValueAtTime(700 + f * 2.4, t + n.len * 0.6);
   low.frequency.linearRampToValueAtTime(300 + f * 0.6, end + 2);
   low.connect(amp);
-  for (const cents of n.beat ? [-13, 11] : [-6, 5]) { // `beat`: two voices that rub
+  for (const [i, cents] of (n.beat ? [-13, 0, 11] : [-9, 1, 8]).entries()) { // `beat`: two voices that rub
     const o = ctx.createOscillator();
     o.setPeriodicWave(wave(ctx, 'held'));
     o.frequency.value = f;
-    o.detune.value = cents;
+    o.detune.setValueAtTime(cents, t); // each player drifts a little on their own
+    o.detune.linearRampToValueAtTime(cents + 9 * (unit(n, 30 + i) - 0.5), t + n.len * 0.5);
+    o.detune.linearRampToValueAtTime(cents + 9 * (unit(n, 33 + i) - 0.5), end + 1);
     o.connect(low);
     o.start(t);
     o.stop(end + 3.2);

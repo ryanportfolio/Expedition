@@ -15,6 +15,12 @@ import { TAKES } from './matter.js';
 
 const clamp01 = (v) => Math.min(Math.max(v, 0), 1);
 
+const lists = {};
+/** Every take of `name` in the bank. */
+function takesOf(name) {
+  return (lists[name] ??= Array.from({ length: TAKES[name] ?? (name.startsWith('giant') ? 2 : SPEAKERS) }, (_, i) => (TAKES[name] ? `${name}:${i}` : `${name}/${i}`)));
+}
+
 /** What every sound is made with. t = its start, v = its own slight pitch (about +-4%). */
 export function kit(ctx, dest, t, seed) {
   const r = createRng(seed * 7919 + 13);
@@ -38,13 +44,23 @@ export function kit(ctx, dest, t, seed) {
     /** One take of something from the bank: a material (`wood`, `leaves`) or `say:word`. */
     take(name, level = 1, at = 0, rate = 1) {
       const src = ctx.createBufferSource(), n = TAKES[name], i = r.int(n ?? (name.startsWith('giant') ? 2 : SPEAKERS));
-      src.buffer = bankOf(ctx).get(n ? `${name}:${i}` : `${name}/${i}`);
+      src.buffer = bankOf(ctx).oneOf(takesOf(name), n ? `${name}:${i}` : `${name}/${i}`);
       src.playbackRate.value = rate * s.v;
       src.connect(gain(ctx, dest, level));
       src.start(t + at);
     },
+    /** A stretch of one of the island's own loops, swelling in and dying away; plain noise until it is built. */
+    bed(id, level, rise, end, at = 0) {
+      const bank = bankOf(ctx);
+      if (!bank.has(id)) { s.breath(['bandpass', id === 'rain' ? 1900 : 420, 0.4], { at, rise, peak: level * 0.7, end }); return; }
+      const src = ctx.createBufferSource();
+      src.buffer = bank.get(id);
+      src.connect(swell(ctx, dest, t + at, { rise, peak: level, end }));
+      src.start(t + at, r.next() * (src.buffer.duration - end - 0.1));
+      src.stop(t + at + end);
+    },
     /** A wood knock round f Hz. */
-    knock(f, level = 1, at = 0) { s.take('wood', 0.75 * level, at, f / 255); },
+    knock(f, level = 1, at = 0) { s.take('wood', 0.75 * level, at, 0.55 + f / 460); },
     /** A clear struck tone, like a small glass or metal bar. */
     ting(f, level, end, at = 0, a = 0.004) {
       s.tone('sine', f, { at, a, peak: level, end });
@@ -56,16 +72,16 @@ export function kit(ctx, dest, t, seed) {
 
 /** Several small people say `word`, a moment apart, each a little higher or lower. */
 function crowd(s, word, n, spread, level) {
-  for (let i = 0; i < n; i++) s.take(`say:${word}`, level * (0.7 + 0.5 * s.r.next()), i ? spread * ((i - 0.5 * s.r.next()) / n) : 0, 0.9 + 0.24 * s.r.next());
+  for (let i = 0; i < n; i++) s.take(`say:${word}`, level * (0.55 + 0.6 * s.r.next()), i ? spread * ((i - 0.8 * s.r.next()) / n) : 0, 0.86 + 0.32 * s.r.next());
 }
 /** The colour of each miracle's orb: notes, and what it is made of. */
 const ORB = {
-  rain: [[523, 698], (s) => { for (let i = 0; i < 7; i++) s.take('drop', 0.5 - i * 0.04, 0.05 + i * 0.09 + 0.05 * s.r.next(), 0.8 + 0.7 * s.r.next()); }],
-  fire: [[330, 392], (s) => { s.take('spit', 0.55, 0.05); s.take('spit', 0.35, 0.45); s.hiss(['lowpass', 500, 0.6], { a: 0.2, peak: 0.6, end: 1.1, kind: 'brown' }); }],
+  rain: [[523, 698], (s) => { for (let i = 0; i < 5; i++) s.take('drop', 0.36 - i * 0.05, 0.08 + i * 0.12 + 0.08 * s.r.next(), 0.6 + 0.6 * s.r.next()); }],
+  fire: [[277, 330], (s) => { s.breath(['lowpass', 750, 0.6, [[350, 1.1]]], { rise: 0.18, peak: 0.9, end: 1.1, kind: 'brown' }); s.take('spit', 0.3, 0.1); }],
   heal: [[392, 494, 587, 880], (s) => s.tone('triangle', 196, { a: 0.3, peak: 0.14, end: 1.2 })],
-  lightning: [[440, 622], (s) => { for (let i = 0; i < 5; i++) s.hiss(['bandpass', 2600 + 900 * s.r.next(), 5], { at: i * 0.06 + 0.04 * s.r.next(), a: 0.001, peak: 0.36 - i * 0.05, end: 0.03 }); }],
-  bounty: [[349, 440, 523], (s) => { s.take('leaves', 0.5); s.take('grain', 0.4, 0.1); }],
-  meteor: [[196, 233], (s) => { s.take('rubble', 0.4); s.tone('sine', 65, { a: 0.1, peak: 0.4, end: 1.1 }); }],
+  lightning: [[415, 622], (s) => { for (let i = 0; i < 6; i++) s.hiss(['highpass', 1800, 0.7], { at: 0.02 + i * 0.045 + 0.03 * s.r.next(), a: 0.001, peak: 0.34 - i * 0.045, end: 0.018 }); }],
+  bounty: [[349, 440, 523], (s) => s.take('leaves', 0.28, 0, 0.9)],
+  meteor: [[147, 175], (s) => { s.tone('sine', 58, { a: 0.15, peak: 0.45, end: 1.2 }); s.breath(['lowpass', 320, 0.6], { rise: 0.4, peak: 0.8, end: 1.2, kind: 'brown' }); }],
 };
 const heap = (o) => (o.kind === 'grain' || o.kind === 'ore' ? o.kind : 'wood');
 
@@ -78,19 +94,18 @@ const D = {
     s.hiss(['bandpass', 420, 1.3, [[1250 * s.v, 0.3]]], { a: 0.07, peak: 0.6, end: 0.38 });
     s.tone('sine', 190 * s.v, { a: 0.01, peak: 0.32, end: 0.2, glide: [[330 * s.v, 0.16]] });
   }],
-  'grab-rock': [0.75, (s) => {
-    s.tone('sine', 88 * s.v, { a: 0.02, peak: 0.4, end: 0.34, glide: [[118, 0.3]] });
-    s.take('rubble', 0.55, 0, 1.75);
-    s.hiss(['bandpass', 480, 1, [[800, 0.3]]], { a: 0.06, peak: 0.35, end: 0.4 });
+  'grab-rock': [0.6, (s) => {
+    s.take('ore', 0.3, 0, 0.5);
+    s.tone('sine', 82 * s.v, { a: 0.03, peak: 0.45, end: 0.36, glide: [[104, 0.3]] });
+    s.hiss(['lowpass', 520, 0.6], { a: 0.05, peak: 0.6, end: 0.4, kind: 'brown' });
   }],
   'grab-person': [0.5, (s) => { s.hiss(['bandpass', 500, 1.2, [[1200, 0.25]]], { a: 0.06, peak: 0.34, end: 0.34 }); s.take('say:oh', 0.62, 0.03, 1.05); }],
   /** A tree comes out: roots tear one after the other, earth falls, leaves shake. */
   uproot: [1.4, (s) => {
-    s.take('creak', 0.4, 0, 1.3);
-    s.take('tear', 0.85, 0.03, 0.85);
-    s.tone('sine', 62 * s.v, { at: 0.24, a: 0.02, peak: 0.55, end: 0.4, glide: [[96, 0.3]] });
-    s.take('rubble', 0.45, 0.3, 1.35);
-    s.take('leaves', 0.5, 0.2, 1.1);
+    s.take('tear', 0.9, 0, 0.9);
+    s.tone('sine', 66 * s.v, { at: 0.2, a: 0.03, peak: 0.6, end: 0.35, glide: [[88, 0.25]] });
+    s.hiss(['lowpass', 420, 0.6], { at: 0.22, a: 0.02, peak: 0.6, end: 0.4, kind: 'brown' });
+    s.take('leaves', 0.21, 0.24, 1);
   }],
   /** An orb in the fingers: a warm chord that opens. */
   'orb-pick': [1.5, (s, k, o) => {
@@ -99,7 +114,7 @@ const D = {
     stuff(s);
   }, 0.4],
   gather: [0.45, (s, k, o) => { const g = heap(o); s.take(g, g === 'wood' ? 0.75 : 0.7, 0, 0.95 + 0.4 * k); }, 0.06],
-  pour: [0.5, (s, k, o) => { s.take(heap(o), 0.7, 0, 0.8 + 0.35 * s.r.next()); s.take('wood', 0.35, 0.05 + 0.06 * s.r.next(), 1.3); }, 0.08],
+  pour: [0.7, (s, k, o) => { const g = heap(o); if (g === 'grain') s.take(g, 0.75, 0, 0.62); else for (let i = 0; i < 3; i++) s.take(g, 0.6 - i * 0.12, i * 0.07 + 0.03 * s.r.next(), 0.72 + 0.35 * s.r.next()); }, 0.08],
   /** A load swung through the air. */
   swing: [0.45, (s, k) => s.breath(['bandpass', 380 + 260 * k, 1, [[820 + 300 * k, 0.17], [340, 0.42]]], { rise: 0.18, peak: 0.55 + 0.25 * k, end: 0.44 })],
   /** Let go at speed: longer, brighter and louder the faster. */
@@ -109,34 +124,35 @@ const D = {
     s.hiss(['lowpass', 380, 0.7], { a: d * 0.35, peak: 0.35 * k, end: d, kind: 'brown' });
   }],
   /** Put down with care. */
-  'set-down': [0.4, (s) => { s.hiss(['lowpass', 480, 0.6], { a: 0.012, peak: 0.6, end: 0.16, kind: 'brown' }); s.tone('sine', 98 * s.v, { a: 0.014, peak: 0.2, end: 0.14 }); s.take('grain', 0.3, 0.015, 0.75); }],
+  'set-down': [0.3, (s) => { s.hiss(['lowpass', 360, 0.5], { a: 0.02, peak: 0.95, end: 0.2, kind: 'brown' }); s.tone('sine', 104 * s.v, { a: 0.018, peak: 0.24, end: 0.15 }); }],
   shake: [0.6, (s) => { for (let i = 0; i < 4; i++) s.hiss(['bandpass', i % 2 ? 1100 : 760, 1.1], { at: i * 0.12, a: 0.03, peak: 0.5 - i * 0.08, end: 0.13 }); }],
   /** Go there: two soft whistled notes. */
-  tether: [0.55, (s) => { for (const [at, f] of [[0, 660], [0.16, 880]]) { s.tone('sine', f * 0.97, { at, a: 0.02, peak: 0.24, end: 0.3, glide: [[f, 0.05]] }); s.hiss(['bandpass', f * 2, 3], { at, a: 0.02, peak: 0.1, end: 0.2 }); } }, 0.3],
+  tether: [0.6, (s) => { for (const [at, f] of [[0, 587], [0.17, 784]]) { s.tone('sine', f * 0.97, { at, a: 0.025, peak: 0.24, end: 0.32, glide: [[f, 0.05]] }); s.hiss(['bandpass', f * 2, 2], { at, a: 0.02, peak: 0.14, end: 0.22 }); } }, 0.3],
 
   // ---------------------------------------------------------------- landings
   /** Ground thud: falling body plus a dull earthy impact; harder landings drop deeper. */
-  landed: [0.6, (s, k) => {
-    s.tone('sine', (80 + 45 * k) * s.v, { a: 0.004, peak: 0.6, end: 0.4 + 0.15 * k, glide: [[42, 0.25]] });
-    s.hiss(['lowpass', 300 + 500 * k, 0.8], { peak: 0.45, end: 0.12 + 0.06 * k, kind: 'brown' });
+  landed: [0.5, (s, k) => {
+    s.tone('sine', (78 + 34 * k) * s.v, { a: 0.006, peak: 0.55, end: 0.24 + 0.12 * k, glide: [[48, 0.16]] });
+    s.hiss(['lowpass', 260 + 340 * k, 0.6], { a: 0.004, peak: 0.6, end: 0.13 + 0.05 * k, kind: 'brown' });
   }, 0.12],
   /** A boulder: a blow in the chest, then the bits it threw up. */
-  'landed-rock': [1.7, (s, k) => {
-    s.tone('sine', (84 + 26 * k) * s.v, { a: 0.003, peak: 0.55 + 0.12 * k, end: 0.45 + 0.3 * k, glide: [[36, 0.3]] });
-    s.hiss(['lowpass', 380 + 500 * k, 0.7, [[150, 0.5]]], { a: 0.002, peak: 0.6, end: 0.25 + 0.35 * k, kind: 'brown' });
-    s.take('rubble', 0.35 + 0.35 * k, 0.01, 0.85);
-  }, 0.2],
+  'landed-rock': [1.6, (s, k) => {
+    s.tone('sine', (76 + 22 * k) * s.v, { a: 0.004, peak: 0.6 + 0.12 * k, end: 0.26 + 0.2 * k, glide: [[42, 0.16]] });
+    s.hiss(['lowpass', 260 + 260 * k, 0.6], { a: 0.003, peak: 0.7, end: 0.16 + 0.12 * k, kind: 'brown' });
+    s.take('ore', 0.3 + 0.15 * k, 0, 0.42);
+    s.take('rubble', 0.12 + 0.24 * k, 0.05, 0.9);
+  }, 0.16],
   'landed-tree': [1.4, (s, k) => {
-    s.tone('sine', 78 * s.v, { a: 0.008, peak: 0.45, end: 0.42, glide: [[44, 0.25]] });
-    s.take('tear', 0.55, 0, 1.15);
-    s.knock(150, 0.6, 0.02); s.knock(105, 0.5, 0.11);
-    s.take('leaves', 0.55 + 0.25 * k, 0.01, 0.92);
-  }, 0.15],
-  'landed-pile': [0.75, (s, k, o) => {
+    s.tone('sine', 74 * s.v, { a: 0.008, peak: 0.5, end: 0.32, glide: [[46, 0.2]] });
+    s.hiss(['lowpass', 380, 0.6], { a: 0.006, peak: 0.6, end: 0.2, kind: 'brown' });
+    s.knock(170, 0.8, 0.005); s.knock(128, 0.6, 0.12);
+    s.take('leaves', 0.19 + 0.16 * k, 0.01, 0.9);
+  }, 0.12],
+  'landed-pile': [0.95, (s, k, o) => {
     const g = heap(o);
-    s.hiss(['lowpass', 420, 0.7], { a: 0.004, peak: 0.6, end: 0.16, kind: 'brown' });
-    for (let i = 0; i < 4; i++) s.take(g, 0.75 - i * 0.14, i * 0.065 + (i ? 0.035 * s.r.next() : 0), 0.78 + 0.3 * s.r.next());
-  }, 0.1],
+    s.hiss(['lowpass', 340, 0.6], { a: 0.008, peak: 0.7, end: 0.17, kind: 'brown' });
+    if (g === 'grain') s.take(g, 0.75, 0.005, 0.5); else for (let i = 0; i < 5; i++) s.take(g, 0.7 - i * 0.12, i * 0.075 + (i ? 0.05 * s.r.next() : 0), 0.66 + 0.4 * s.r.next());
+  }, 0.08],
   'landed-person': [0.45, (s, k) => {
     s.hiss(['lowpass', 520, 0.7], { a: 0.004, peak: 0.65, end: 0.15, kind: 'brown' });
     s.tone('sine', 120 * s.v, { a: 0.006, peak: 0.24, end: 0.13, glide: [[84, 0.1]] });
@@ -146,31 +162,29 @@ const D = {
   splash: [1.6, (s, k) => { s.take('water', 0.7 + 0.25 * k, 0, 1.12 - 0.28 * k); s.tone('sine', 92, { a: 0.012, peak: 0.25 * k, end: 0.25, glide: [[55, 0.2]] }); }, 0.12],
   /** The last fibres go, it leans with a creak, and comes down. */
   'tree-felled': [2.2, (s) => {
-    s.take('tear', 0.6, 0, 1.1);
-    s.take('creak', 0.65, 0.12, 0.85);
-    s.take('leaves', 0.35, 0.4, 0.85);
-    s.tone('sine', 76, { at: 0.92, a: 0.006, peak: 0.5, end: 0.5, glide: [[42, 0.3]] });
-    s.hiss(['lowpass', 520, 0.7], { at: 0.92, a: 0.004, peak: 0.6, end: 0.3, kind: 'brown' });
-    s.knock(120, 0.6, 0.93);
-    s.take('leaves', 0.65, 0.92, 1);
-  }, 0.2],
+    s.take('creak', 0.5, 0, 0.95);
+    s.take('leaves', 0.12, 0.45, 0.9);
+    s.tone('sine', 72, { at: 0.86, a: 0.008, peak: 0.55, end: 0.36, glide: [[44, 0.22]] });
+    s.hiss(['lowpass', 380, 0.6], { at: 0.86, a: 0.006, peak: 0.65, end: 0.24, kind: 'brown' });
+    s.knock(140, 0.8, 0.865); s.knock(110, 0.5, 1.0);
+    s.take('leaves', 0.28, 0.87, 0.92);
+  }, 0.16],
 
   // ---------------------------------------------------------------- miracles
   /** Rain: a cool chord, then the sky opens softly. */
-  'miracle-rain': [2.8, (s) => {
-    [587, 440, 349].forEach((f, i) => s.ting(f, 0.13, 1.4, i * 0.13, 0.01));
-    s.breath(['bandpass', 1900, 0.5], { rise: 1.1, peak: 0.2, end: 2.7 });
-    s.breath(['bandpass', 700, 0.5], { rise: 0.9, peak: 0.3, end: 2.5, kind: 'brown' });
-    for (let i = 0; i < 16; i++) s.take('drop', 0.1 + 0.12 * s.r.next(), 0.35 + s.r.next() * 1.9, 0.7 + 0.8 * s.r.next());
-  }, 0.4],
-  /** Fire: a breath in, a whoomp, a roar with separate cracks. */
-  'miracle-fire': [2.2, (s) => {
-    s.breath(['bandpass', 300, 0.9, [[1100, 0.14]]], { rise: 0.13, peak: 0.45, end: 0.24 });
-    s.tone('sine', 104, { at: 0.12, a: 0.012, peak: 0.6, end: 0.8, glide: [[42, 0.5]] });
-    s.hiss(['lowpass', 1500, 0.7, [[420, 0.8]]], { at: 0.12, a: 0.04, peak: 0.75, end: 2.0, hold: 0.2, kind: 'brown' });
-    s.hiss(['bandpass', 820, 0.6, [[420, 1.4]]], { at: 0.13, a: 0.05, peak: 0.34, end: 1.5 });
-    for (let i = 0; i < 4; i++) s.take('spit', 0.6 - i * 0.12, 0.3 + i * 0.36, 0.9 + 0.3 * s.r.next());
+  'miracle-rain': [3.0, (s) => {
+    [523, 392].forEach((f, i) => s.ting(f, 0.12, 1.4, i * 0.16, 0.02));
+    s.bed('rain', 0.75, 1.1, 2.9);
+    s.breath(['bandpass', 240, 0.5], { rise: 0.7, peak: 0.4, end: 2.2, kind: 'brown' });
   }, 0.25],
+  /** Fire: a breath in, a whoomp, a roar with separate cracks. */
+  'miracle-fire': [2.4, (s) => {
+    s.breath(['bandpass', 300, 0.8, [[800, 0.14]]], { rise: 0.14, peak: 0.35, end: 0.24 });
+    s.tone('sine', 92, { at: 0.12, a: 0.02, peak: 0.5, end: 0.6, glide: [[44, 0.4]] });
+    s.hiss(['lowpass', 900, 0.6, [[320, 0.7]]], { at: 0.12, a: 0.06, peak: 0.6, end: 1.4, kind: 'brown' });
+    s.bed('fire', 0.85, 0.35, 2.2, 0.15);
+    for (let i = 0; i < 3; i++) s.take('spit', 0.4 - i * 0.08, 0.45 + i * 0.42, 0.9 + 0.3 * s.r.next());
+  }, 0.2],
   /** Heal: a chord that climbs and hangs, over warm breath. */
   'miracle-heal': [2.6, (s) => {
     [392, 523, 659, 784, 1046].forEach((f, i) => s.ting(f, 0.17 - i * 0.022, 2.4 - i * 0.26, i * 0.085, 0.012));
@@ -179,17 +193,18 @@ const D = {
   }, 0.55],
   /** Lightning: the crack, its echo off the hills, a long roll. */
   'miracle-lightning': [3.0, (s) => {
-    s.hiss(['bandpass', 2300, 0.5, [[900, 0.1]]], { a: 0.001, peak: 0.85, end: 0.14 });
-    s.tone('sine', 150, { a: 0.001, peak: 0.45, end: 0.4, glide: [[38, 0.25]] });
-    s.hiss(['bandpass', 1400, 0.8], { at: 0.07, a: 0.002, peak: 0.5, end: 0.2 });
-    s.breath(['lowpass', 340, 0.6, [[90, 2.6]]], { at: 0.06, rise: 0.22, peak: 0.85, end: 2.8, kind: 'brown' });
+    for (const [at, p] of [[0, 0.55], [0.017, 0.4], [0.028, 0.5], [0.07, 0.3], [0.085, 0.42], [0.15, 0.24], [0.21, 0.3], [0.225, 0.14]]) s.hiss(['highpass', 1100, 0.5], { at, a: 0.0006, peak: p, end: 0.03 }); // the snap: air tearing in steps
+    s.hiss(['bandpass', 1300, 0.5, [[420, 0.25]]], { a: 0.001, peak: 0.5, end: 0.24 });
+    s.tone('sine', 140, { a: 0.001, peak: 0.45, end: 0.4, glide: [[38, 0.25]] });
+    s.breath(['lowpass', 340, 0.6, [[90, 2.6]]], { at: 0.08, rise: 0.25, peak: 0.8, end: 2.8, kind: 'brown' });
     for (const [at, p] of [[0.62, 0.45], [1.15, 0.32], [1.6, 0.2]]) s.breath(['lowpass', 210, 0.7], { at: at + 0.1 * s.r.next(), rise: 0.12, peak: p, end: 0.8, kind: 'brown' });
-  }, 0.35],
+  }, 0.3],
   /** Bounty: things springing out of the ground, each a note higher, and the rustle of a good harvest. */
   'miracle-bounty': [2.4, (s) => {
-    [294, 349, 392, 523, 587, 698, 784].forEach((f, i) => { s.tone('triangle', f * 0.82, { at: i * 0.1, a: 0.006, peak: 0.2, end: 0.34, glide: [[f, 0.05]] }); s.ting(f * 2, 0.045, 0.9, i * 0.1); });
-    s.breath(['bandpass', 2000, 0.6], { rise: 0.6, peak: 0.26, end: 1.7 });
-    s.tone('triangle', 262, { at: 0.75, a: 0.04, peak: 0.16, end: 1.4 }); s.tone('triangle', 392, { at: 0.75, a: 0.04, peak: 0.12, end: 1.4 });
+    s.take('leaves', 0.31, 0, 0.75); s.take('leaves', 0.25, 0.5, 1.1);
+    for (let i = 0; i < 5; i++) s.take('drop', 0.4 - i * 0.03, 0.08 + i * 0.13, 0.35 + i * 0.09); // shoots popping out of the ground
+    [294, 392, 494, 587].forEach((f, i) => { s.tone('triangle', f, { at: 0.35 + i * 0.13, a: 0.03, peak: 0.17, end: 1.5 - i * 0.15 }); s.tone('sine', f * 2, { at: 0.35 + i * 0.13, a: 0.01, peak: 0.05, end: 0.9 }); });
+    s.tone('sine', 98, { at: 0.1, a: 0.2, peak: 0.3, end: 1.4 });
   }, 0.4],
   /** Meteor: a howl that falls, the blow, the ground answering. */
   'miracle-meteor': [3.0, (s) => {
@@ -225,7 +240,7 @@ const D = {
     [[0.05, 170], [0.17, 128], [0.31, 200], [0.46, 104], [0.7, 145], [0.95, 98]].forEach(([at, f], i) => s.knock(f, 0.7 - i * 0.09, at + 0.03 * s.r.next()));
   }, 0.25],
   /** Nothing left: a pick on hollow stone. */
-  'mine-empty': [0.9, (s) => { for (const [at, l] of [[0, 1], [0.24, 0.6], [0.44, 0.35]]) { s.tone('sine', 172, { at, a: 0.002, peak: 0.36 * l, end: 0.32 }); s.hiss(['bandpass', 1200, 2.5], { at, a: 0.001, peak: 0.36 * l, end: 0.05 }); } }, 0.6],
+  'mine-empty': [1.4, (s) => { s.take('pick', 0.7); s.take('ore', 0.25, 0.35, 0.8); s.take('ore', 0.14, 0.62, 0.95); s.hiss(['bandpass', 300, 0.9], { at: 0.05, a: 0.05, peak: 0.34, end: 1.1 }); }, 0.75],
   chop: [0.45, (s) => s.take('chop', 0.85), 0.14],
   hammer: [0.3, (s) => s.take('hammer', 0.8), 0.12],
   pick: [0.5, (s) => s.take('pick', 0.8), 0.2],
@@ -234,52 +249,58 @@ const D = {
   /** Thrown: a long wail that gets smaller. */
   'voice-wail': [1.25, (s) => s.take('say:wail', 0.62, 0, 1.08), 0.25],
   /** Hurray: everyone starts a moment apart and swings up. */
-  'voice-cheer': [1.5, (s) => crowd(s, 'hey', 8, 0.5, 0.26), 0.3],
+  'voice-cheer': [1.9, (s) => {
+    crowd(s, 'hey', 4, 0.7, 0.32);
+    for (let i = 0; i < 5; i++) { const beat = 0.15 + 0.035 * s.r.next(), from = 0.15 + 0.12 * s.r.next(); for (let k = 0; k < 8; k++) s.take('clap', (0.2 + 0.1 * s.r.next()) * Math.min(1, (9 - k) / 5), from + k * beat + 0.02 * s.r.next(), 0.8 + 0.4 * s.r.next()); }
+  }, 0.06],
   /** Ooooh: soft, together, up and slowly down. */
-  'voice-awe': [1.8, (s) => crowd(s, 'ooh', 6, 0.42, 0.28), 0.35],
+  'voice-awe': [1.5, (s) => crowd(s, 'ooh', 4, 0.85, 0.4), 0.05],
   /** Short frightened cries, no two together. */
-  'voice-fear': [1.4, (s) => crowd(s, 'eek', 7, 0.8, 0.32), 0.25],
+  'voice-fear': [1.6, (s) => {
+    crowd(s, 'eek', 4, 0.7, 0.34);
+    for (let i = 0; i < 12; i++) s.hiss(['lowpass', 520 + 200 * s.r.next(), 0.6], { at: 0.25 + i * 0.09 + 0.05 * s.r.next(), a: 0.005, peak: 0.6 * (1 - i / 14), end: 0.06, kind: 'brown' }); // and feet
+  }, 0.06],
   /** Thank you: two happy syllables. */
   'voice-thanks': [0.6, (s) => s.take('say:thanks', 0.6, 0, 1.04), 0.12],
   /** Bundles on backs: a low farewell and feet on the road. */
   'voice-leave': [2.6, (s) => {
-    crowd(s, 'bye', 4, 0.6, 0.36);
-    for (let i = 0; i < 9; i++) s.hiss(['bandpass', 420 + 250 * s.r.next(), 0.8], { at: 0.6 + i * 0.2 + 0.05 * s.r.next(), a: 0.008, peak: 0.3 * (1 - i / 12), end: 0.09 });
-  }, 0.2],
+    s.take('say:bye', 0.4, 0, 0.98); s.take('say:bye', 0.3, 0.55, 1.1);
+    for (let i = 0; i < 9; i++) s.hiss(['lowpass', 460 + 200 * s.r.next(), 0.6], { at: 0.6 + i * 0.2 + 0.05 * s.r.next(), a: 0.008, peak: 0.6 * (1 - i / 12), end: 0.09, kind: 'brown' });
+  }, 0.08],
   /** The town asks for something: two notes on wooden bars, the second left open. */
   want: [1.0, (s) => { for (const [at, f] of [[0, 440], [0.18, 587]]) { s.tone('sine', f, { at, a: 0.003, peak: 0.34, end: 0.7 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.05, end: 0.08 }); } }, 0.35],
   /** Someone died: one muted low note that sags as it fades. */
-  'villager-died': [2.2, (s) => {
-    s.take('say:bye', 0.3, 0, 0.82);
-    [[0.12, 220], [0.5, 175], [0.95, 147]].forEach(([at, f]) => { s.tone('triangle', f, { at, a: 0.03, peak: 0.24, end: 1.1 }); s.tone('sine', f / 2, { at, a: 0.03, peak: 0.16, end: 1.1 }); });
+  'villager-died': [2.6, (s) => {
+    for (const [f, p] of [[73, 0.3], [147, 0.26], [175, 0.2], [220, 0.16]]) s.tone('triangle', f, { a: 0.18, peak: p, end: 2.4, hold: 0.2 });
+    s.hiss(['bandpass', 600, 0.7, [[320, 1.1]]], { a: 0.3, peak: 0.2, end: 1.3 });
   }, 0.5],
   /** The other village is ours: a wide warm chord under everyone's cheer. */
   'village-converted': [2.9, (s) => {
     const chord = filter(s.ctx, swell(s.ctx, s.dest, s.t, { rise: 0.8, peak: 0.36, end: 2.8 }), s.t, 'lowpass', 500, 0.7, [[1900, 1], [800, 2.6]]);
     for (const [f, det] of [[147, -4], [220, 4], [294, 0], [370, -3], [440, 3]]) osc(s.ctx, gain(s.ctx, chord, 0.22), s.t, 2.8, 'sawtooth', f).detune.setValueAtTime(det, s.t);
-    for (const at of [0.3, 0.95, 1.5]) s.take('say:hey', 0.2, at);
-    crowd(s, 'hey', 7, 0.7, 0.2);
+    crowd(s, 'hey', 8, 1.5, 0.24);
   }, 0.4],
 
   // ---------------------------------------------------------------- the giant
   /** Stroked: a purr like a millstone turning, with a hum that lifts at the end. */
-  stroke: [1.65, (s, k) => { s.take('giant:purr', 0.7 + 0.2 * k, 0, 1); s.take('giant:ask', 0.22, 0.75, 1.05); }, 0.15],
+  stroke: [1.75, (s, k) => s.take('giant:purr', 0.55 + 0.2 * k), 0.1],
   /** A flat hand on stone. */
-  slap: [0.4, (s, k) => {
-    s.hiss(['bandpass', 1500 * s.v, 0.8], { a: 0.001, peak: 0.7 + 0.2 * k, end: 0.07 });
-    s.tone('sine', 190 * s.v, { a: 0.002, peak: 0.42, end: 0.28, glide: [[82, 0.18]] });
-    s.hiss(['lowpass', 600, 0.7], { a: 0.002, peak: 0.4, end: 0.14, kind: 'brown' });
-  }, 0.2],
-  'giant-step': [0.65, (s, k) => {
-    s.tone('sine', 66 * s.v, { a: 0.008, peak: 0.62, end: 0.42, glide: [[37, 0.25]] });
-    s.hiss(['lowpass', 320, 0.7], { a: 0.006, peak: 0.55, end: 0.26, kind: 'brown' });
-    s.hiss(['bandpass', 750, 0.8], { at: 0.02, a: 0.015, peak: 0.12 + 0.1 * k, end: 0.16 });
-  }, 0.14],
+  slap: [0.35, (s, k) => {
+    s.take('clap', 0.9, 0, 0.7);
+    s.hiss(['bandpass', 800 * s.v, 0.5], { a: 0.0008, peak: 0.55 + 0.1 * k, end: 0.08 });
+    s.hiss(['lowpass', 420, 0.6], { a: 0.002, peak: 0.7, end: 0.14, kind: 'brown' });
+  }, 0.16],
+  'giant-step': [0.95, (s, k) => {
+    s.tone('sine', 58 * s.v, { a: 0.012, peak: 0.75, end: 0.4, glide: [[40, 0.25]] });
+    s.tone('sine', 116 * s.v, { a: 0.006, peak: 0.22, end: 0.16, glide: [[70, 0.12]] });
+    s.hiss(['lowpass', 240, 0.6], { a: 0.008, peak: 0.85, end: 0.3, kind: 'brown' });
+    s.take('grain', 0.12 + 0.08 * k, 0.03, 0.45);
+  }, 0.12],
   /** Hm. Two kinds: a nod, and a question. */
-  'giant-grunt': [1.0, (s) => s.take(s.r.next() < 0.5 ? 'giant:hum' : 'giant:ask', 0.8), 0.2],
+  'giant-grunt': [1.15, (s) => s.take(s.r.next() < 0.5 ? 'giant:hum' : 'giant:ask', 0.75), 0.16],
   /** Scolded: a long falling moan, a sniff. */
-  'giant-sad': [1.8, (s) => { s.take('giant:sad', 0.8, 0.08); s.hiss(['bandpass', 800, 1, [[1250, 0.14]]], { at: 1.42, a: 0.09, peak: 0.16, end: 0.2 }); }, 0.35],
-  'giant-snore': [2.9, (s) => { s.take('giant:purr', 0.45, 0, 0.8); s.breath(['bandpass', 260, 1.2, [[340, 1]]], { rise: 0.9, peak: 0.3, end: 1.3, kind: 'brown' }); s.breath(['bandpass', 420, 1, [[260, 0.9]]], { at: 1.7, rise: 0.35, peak: 0.22, end: 1.1 }); }, 0.1],
+  'giant-sad': [1.7, (s) => s.take('giant:sad', 0.75, 0.08), 0.25],
+  'giant-snore': [3.0, (s) => { s.take('giant:snore', 0.55); s.breath(['bandpass', 420, 0.8, [[230, 0.9]]], { at: 1.6, rise: 0.3, peak: 0.4, end: 1.2 }); }, 0.08],
 };
 
 /** The interface: paper and wood. Played at once, also while the game is paused. */

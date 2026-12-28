@@ -54,6 +54,7 @@ async function inPage({ take, seed, mood, scene }) {
     }
     ctx = new OfflineAudioContext(2, Math.ceil((t + 1) * RATE), RATE);
     const mixer = createMixer(ctx);
+    for (const id of ['rain', 'fire']) bankOf(ctx).get(id); // as in play, where they are ready by then
     for (const e of list) {
       if (what === 'ui') UI_SOUNDS[e.id].play(ctx, mixer.voice(mixer.ui, { gain: 0.7 }), { seed: e.i + 1, at: e.t });
       else playRequest(mixer, { sound: e.id, gain: 0.7, intensity: 0.7, kind: e.kind, seed: e.i * 17 + 5 }, e.t);

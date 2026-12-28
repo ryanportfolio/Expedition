@@ -3,13 +3,14 @@
 // the same code runs live and when a script renders ahead into a file.
 import { createScore, chordAt } from './score.js';
 import { playNote } from './band.js';
+import { bankOf, near, RANGES } from './bank.js';
 import { THEMES } from './themes.js';
 
 const AHEAD = 0.9; // s of notes handed over early: a slow frame is not heard
 const SETTLE = 5; // s a new mood must last before the music follows it
 const FADE = 1.7; // time constant (s) of a piece leaving
 
-export function createMusic(mixer, { seed = 1, firstAt = 1.2 } = {}) {
+export function createMusic(mixer, { seed = 1, firstAt = 1.5 } = {}) {
   const ctx = mixer.ctx, score = createScore(seed);
   let play = null; // { piece, at, i, desk, mood }
   let nextAt = firstAt, turnedAt = null, count = 0;
@@ -22,6 +23,7 @@ export function createMusic(mixer, { seed = 1, firstAt = 1.2 } = {}) {
     play = { piece, at: now, i: 0, desk: { dry, room }, mood };
     turnedAt = null;
     count++;
+    bankOf(ctx).want(piece.notes.filter((n) => RANGES[n.inst]).map((n) => `${n.inst}:${near(n.inst, n.midi)}`));
   }
   function leave(now, tau) {
     if (!play) return;

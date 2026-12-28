@@ -98,13 +98,13 @@ export const AUDIO = {
 
 /** Levels of the desk (src/audio/mixer.js). */
 export const MIX = {
-  sfx: 0.8,
+  sfx: 0.66,
   ambience: 0.7,
   ui: 0.6,
-  music: 1.15,
+  music: 1.36,
   songRoom: 0.55,
   worldRoom: 0.5,
   afterLimiter: 0.72,
 };
 /** Loudest each of the island's own loops gets (src/audio/ambience.js). */
-export const LOOP_LEVEL = { sea: 0.26, wind: 0.13, leaves: 0.11, murmur: 0.2, crickets: 0.09, fire: 0.32, rain: 0.2 };
+export const LOOP_LEVEL = { sea: 0.24, wind: 0.12, leaves: 0.055, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13 };

@@ -51,7 +51,7 @@ function settle(d, root) {
 const RANGE = { flute: [60, 82], reed: [48, 72], lute: [52, 81], thumb: [57, 84], glass: [67, 91] };
 /** Moves a whole phrase by octaves until it suits the instrument. */
 function fit(notes, inst, low = false) {
-  const [lo, hi] = low ? [43, 64] : RANGE[inst], mean = notes.reduce((s, n) => s + n.midi, 0) / Math.max(1, notes.length), mid = (lo + hi) / 2;
+  const [lo, hi] = low ? [50, 70] : RANGE[inst], mean = notes.reduce((s, n) => s + n.midi, 0) / Math.max(1, notes.length), mid = (lo + hi) / 2;
   const shift = Math.round((mid - mean) / 12) * 12;
   for (const n of notes) { n.midi += shift; while (n.midi > hi) n.midi -= 12; while (n.midi < lo) n.midi += 12; }
 }
@@ -72,7 +72,7 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
   let time = 0.05, bar = 0, spb = 60 / (T.bpm * slow);
   const sway = rng.next() * 6;
   const put = (at, inst, midi, len, vel, pan = 0) => {
-    const late = inst === 'pad' ? 0 : (rng.next() - 0.35) * 0.03;
+    const late = inst === 'pad' ? 0 : (rng.next() - 0.35) * 0.034;
     notes.push({ t: Math.max(0, time + at * spb + late), inst, midi, len: len * spb, vel: Math.min(1, vel * (0.88 + 0.24 * rng.next())), pan });
   };
   /** One bar of what lies under the tune: strings, held notes, drum. full 0..1. */
@@ -90,6 +90,11 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
       for (const s of held) put(0, 'pad', pitch(home - 12, mode, r + s) + (base < 40 ? 12 : 0), T.bar * (cruel ? 1 : 1.02), 0.4 + 0.25 * full, ((s % 3) - 1) * 0.4);
       if (cruel) for (const n of notes.slice(-held.length)) n.beat = true;
     }
+    if (cruel) {
+      for (const n of notes.slice(-8)) if (n.inst === T.under) n.dark = true;
+      if (i % 4 === 1 && full > 0.3) put(T.bar / 2, 'glass', pitch(home + 12, mode, r + 4), 3, 0.4, 0.5); // a bell a long way off
+    }
+    if (T.mute && full > 0.6) for (const b of T.mute) if (rng.next() < 0.7) for (const s of [2, 3]) { put(b, 'lute', voice[s], 0.2, 0.34, 0.35); notes.at(-1).mute = true; }
     if (T.drum && full > 0.3) {
       for (const [inst, beats] of Object.entries(T.drum)) for (const b of beats) {
         if (b && rng.next() < 0.22) continue;
@@ -133,7 +138,7 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
         if (next && n.len >= 1 && Math.abs(next.d - d) === 2 && rng.next() < turn) { // a passing note on the way
           push(n.at, d, n.len * 0.66, 0.62);
           push(n.at + n.len * 0.66, (next.d + d) / 2, n.len * 0.34, 0.44);
-        } else push(n.at, d, n.len, (j === 0 ? 0.68 : 0.56) + (i % 4 === 2 ? 0.06 : 0));
+        } else push(n.at, d, n.len * (T.hour === 'day' && n.len <= 2 ? 0.7 : 1), (j === 0 ? 0.68 : 0.56) + (i % 4 === 2 ? 0.06 : 0));
       });
       // where the tune holds its breath, somebody answers with the end of what was said
       const held = notesIn.at(-1);

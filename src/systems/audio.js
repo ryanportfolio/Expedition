@@ -22,6 +22,7 @@ const LOOK_EVERY = 0.4; // s between two looks at what the camera sees
 const RIVAL_NEAR = 20; // tiles from the middle of the view to the other village: its music plays
 const SWING = 14; // tiles/s: a load moved faster than this is heard in the air
 const WARM_MS = 1.5; // ms of a frame spent building the bank until it is done
+const HURRY = [2, 5]; // for the first s after the click that starts the game: this many ms
 const BIG = new Set(['miracle-lightning', 'miracle-meteor', 'miracle-fire']); // the music makes way
 
 export function create(game) {
@@ -46,7 +47,7 @@ export function create(game) {
     setMuted(m) { sys.muted = !!m; },
     toggleMute() { sys.muted = !sys.muted; },
     /** A sound of something only drawn (an axe blow, a footfall), at a world point. */
-    hit(sound, x, y, z, gain = 0.4, intensity = 0.5) { q.push(req(sound, gain, intensity, { x, y, z: z ?? game.world.heightAt(x, y) }, 'hit')); },
+    hit(sound, x, y, z, gain = sound === 'giant-step' ? 0.4 : 0.26, intensity = 0.5) { q.push(req(sound, gain, intensity, { x, y, z: z ?? game.world.heightAt(x, y) }, 'hit')); },
 
     /** View center and half size in world px, or null without a view. */
     view() {
@@ -82,7 +83,7 @@ export function create(game) {
         const clicks = interfaceSounds();
         if (!player.ready) { cues.length = 0; return; }
         const now = player.ctx.currentTime;
-        if (!warm) warm = player.warm(WARM_MS) === true;
+        if (!warm) warm = player.warm(now < HURRY[0] ? HURRY[1] : WARM_MS) === true;
         player.mixer.setPaused(!!game.paused);
         if (!sys.muted) {
           for (const id of clicks) player.ui(...id);

@@ -3,7 +3,8 @@
 //
 // A tune is bars split by |, each note `degree:beats`, degree 0 the home note of the scale and 7 the
 // one an octave up, r a rest. Chords are the degree each bar's chord stands on. `strum` is the pattern
-// under the tune: [beat, which chord note], and `drum` the beats of each hand-drum sound. `level` (dB)
+// under the tune: [beat, which chord note], and `drum` the beats of each hand-drum sound. `mute` = beats
+// on which damped strings knock the chord. `level` (dB)
 // evens out the loudness from one theme to the next.
 
 export const MODES = {
@@ -34,17 +35,17 @@ export const THEMES = {
   },
   // ---- day: walking pace, light hand drum
   meadow: {
-    hour: 'day', home: 67, mode: 'open', bpm: 186, bar: 6, strum: SIX, under: 'lute', leads: ['flute', 'thumb'], drum: { doum: [0], tak: [3], seeds: [2, 5] },
+    hour: 'day', home: 67, mode: 'open', bpm: 186, bar: 6, strum: SIX, under: 'lute', leads: ['flute', 'thumb'], drum: { doum: [0], tak: [3], seeds: [2, 5] }, mute: [2, 5],
     A: { chords: [0, 6, 3, 0, 5, 3, 6, 0], tune: '0:2 1:1 2:2 4:1 | 3:3 1:2 3:1 | 5:2 4:1 3:2 5:1 | 4:5 r:1 | 7:2 6:1 5:2 4:1 | 5:3 3:3 | 1:2 3:1 6:2 5:1 | 4:2 2:1 0:3' },
     B: { chords: [3, 0, 1, 5, 3, 0, 6, 0], tune: '10:3 9:2 7:1 | 9:3 7:3 | 8:2 7:1 5:3 | 7:4 r:2 | 5:2 7:1 10:3 | 9:2 8:1 7:3 | 6:2 5:1 3:3 | 4:5 r:1' },
   },
   orchard: {
-    hour: 'day', home: 57, mode: 'major', bpm: 98, bar: 4, strum: FOUR, under: 'lute', leads: ['lute', 'flute'], drum: { doum: [0, 2.5], tak: [1, 3], seeds: [0.5, 1.5, 3.5] },
+    hour: 'day', home: 57, mode: 'major', bpm: 98, bar: 4, strum: FOUR, under: 'lute', leads: ['lute', 'flute'], drum: { doum: [0, 2.5], tak: [1, 3], seeds: [0.5, 1.5, 3.5] }, mute: [0.5, 1.5, 2.5, 3.5],
     A: { chords: [0, 1, 3, 0, 2, 3, 1, 4], tune: '4:.5 5:.5 7:1 r:.5 5:.5 4:1 | 3:1.5 5:.5 1:2 | 0:.5 3:.5 5:1 7:1 5:1 | 4:3 r:1 | 6:.5 4:.5 2:1 6:1 8:1 | 7:1.5 5:.5 3:2 | 5:.5 4:.5 3:1 1:1 3:1 | 4:3 r:1' },
     B: { chords: [5, 2, 3, 0, 5, 2, 1, 4], tune: '9:1.5 7:.5 5:2 | 6:1 8:1 9:2 | 10:.5 9:.5 7:1 5:2 | 4:1 7:1 9:2 | 9:1.5 10:.5 12:2 | 11:1 9:1 6:2 | 8:1 7:1 5:1 3:1 | 4:2 1:2' },
   },
   brook: {
-    hour: 'day', level: -2, home: 60, mode: 'bright', bpm: 150, bar: 6, strum: [[0, 0], [1, 3], [2, 4], [3, 2], [4, 4], [5, 3]], under: 'harp', leads: ['thumb', 'flute'], drum: { seeds: [0, 3] },
+    hour: 'day', level: -2, home: 60, mode: 'bright', bpm: 150, bar: 6, strum: [[0, 0], [1, 3], [2, 4], [3, 2], [4, 4], [5, 3]], under: 'harp', leads: ['thumb', 'flute'], drum: { doum: [0], seeds: [3] }, mute: [2, 5],
     A: { chords: [0, 1, 0, 1, 5, 1, 4, 0], tune: '2:3 4:3 | 3:4 1:2 | 4:2 6:1 8:3 | 5:6 | 7:3 9:3 | 8:4 5:2 | 6:2 4:1 1:3 | 2:6' },
     B: { chords: [5, 4, 1, 0, 5, 4, 1, 0], tune: '9:4 7:2 | 8:3 6:3 | 5:2 3:1 5:3 | 4:6 | 7:2 5:1 2:3 | 4:3 6:3 | 8:3 3:3 | 4:6' },
   },
@@ -72,7 +73,7 @@ export const THEMES = {
   },
   // ---- a cruel god: low, bare, uneasy
   ash: {
-    hour: 'cruel', level: 3, home: 50, mode: 'dark', bpm: 50, bar: 4, strum: [[0, 0], [2.5, 1]], under: 'lute', leads: ['reed', 'lute'], drum: { doum: [0, 0.75] },
+    hour: 'cruel', level: 3, home: 50, mode: 'dark', bpm: 50, bar: 4, strum: [[0, 0], [1.5, 1], [2.5, 2]], under: 'harp', leads: ['reed', 'lute'], drum: { doum: [0, 0.75] },
     A: { chords: [0, 1, 0, 6, 0, 3, 1, 0], tune: '0:3 r:1 | 1:2 0:2 | r:2 4:1 3:1 | 3:3 r:1 | 2:2 0:2 | 3:1 2:1 0:2 | 1:4 | r:4' },
     B: { chords: [5, 0, 1, 0, 3, 0, 1, 0], tune: 'r:4 | 4:3 2:1 | 1:4 | r:4 | 5:2 3:2 | 4:4 | 1:3 3:1 | 0:4' },
   },

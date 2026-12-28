@@ -53,7 +53,7 @@ export function mapEvent(type, p = {}, world) {
     case 'grab': {
       const pos = where(world, p, p.entityId);
       if (PILES.has(kind)) return req('gather', 0.7, 0.2, pos, type, { kind });
-      if (kind === 'tree') return req('uproot', 0.8, 0.5, pos, type);
+      if (kind === 'tree') return req('uproot', 0.6, 0.5, pos, type);
       return req(GRAB[kind] ?? 'grab', 0.7, 0.5, pos, type, { kind: p.miracle });
     }
     case 'release': {
@@ -72,7 +72,7 @@ export function mapEvent(type, p = {}, world) {
       if (k < 0.04) return null; // settling bumps stay quiet
       const pos = where(world, p, p.entityId);
       const wet = typeof p.water === 'boolean' ? p.water : !!pos && isWater(world, pos.x, pos.y);
-      return req(wet ? 'splash' : LAND[kind] ?? 'landed', 0.35 + 0.65 * k, k, pos, type, { kind });
+      return req(wet ? 'splash' : LAND[kind] ?? 'landed', 0.28 + 0.5 * k, k, pos, type, { kind });
     }
     case 'shake': return req(type, 0.5, 0.5, null, type);
     case 'tether': return req(type, 0.45, 0.5, where(world, p), type);
@@ -88,7 +88,7 @@ export function mapEvent(type, p = {}, world) {
     case 'miracle-cast': {
       const sound = `miracle-${p.miracle}`;
       if (!SOUNDS[sound]) return null;
-      return req(sound, 0.9, 1, where(world, p), type);
+      return req(sound, 0.8, 1, where(world, p), type);
     }
     case 'miracle-fizzle': return req(type, 0.7, 0.5, where(world, p), type);
     case 'heal': return req('voice-thanks', 0.45, 0.5, where(world, p), type, { delay: 0.5 });
@@ -99,7 +99,7 @@ export function mapEvent(type, p = {}, world) {
       const pos = where(world, p, p.buildingId);
       return p.owner === 'rival' ? req(type, 0.4, 0.5, pos, type) : [req(type, 0.75, 0.5, pos, type), req('voice-cheer', 0.4, 0.5, pos, type, { delay: 0.75 })];
     }
-    case 'tree-felled': return req(type, 0.5, 0.5, where(world, p), type);
+    case 'tree-felled': return req(type, 0.32, 0.5, where(world, p), type);
     case 'mine-empty': return req(type, 0.6, 0.5, where(world, p, p.buildingId), type);
     case 'villager-died': return req(type, 0.55, 0.5, where(world, p, p.id), type);
     case 'village-converted': return req(type, 0.9, 1, null, type);

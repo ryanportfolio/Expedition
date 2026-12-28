@@ -171,9 +171,10 @@ function wander(rng, every) {
 }
 /** Two-pole resonator that can move. */
 function reson() {
-  let y1 = 0, y2 = 0;
+  let y1 = 0, y2 = 0, hz = 0, r = 0, c = 0;
   return (x, f, bw) => {
-    const r = Math.exp((-Math.PI * bw) / LOOP_RATE), y = x * (1 - r) + 2 * r * Math.cos((TAU * f) / LOOP_RATE) * y1 - r * r * y2;
+    if (Math.abs(f - hz) > 1) { hz = f; r = Math.exp((-Math.PI * bw) / LOOP_RATE); c = 2 * r * Math.cos((TAU * f) / LOOP_RATE); }
+    const y = x * (1 - r) + c * y1 - r * r * y2;
     y2 = y1; y1 = y;
     return y;
   };
@@ -262,8 +263,8 @@ const LOOPS = {
       const w = rng.next() * 2 - 1;
       lo += pole(320) * (w - lo); lo2 += pole(90) * (lo - lo2);
       if (rng.next() < 7.5 / LOOP_RATE) { e = 0.25 + rng.next() ** 3 * 1.5; f = 900 + rng.next() * 2600; }
-      e *= 0.9925;
-      return (lo - lo2) * (0.6 + 1.1 * flut(t)) + r(w * e, f, 900) * 1.6;
+      e *= 0.985;
+      return (lo - lo2) * (0.7 + 1.1 * flut(t)) + r(w * e, f * 0.7, 700) * 0.8;
     };
   }),
   /** Rain on earth and leaves: a soft bed with separate drops in it. */
@@ -275,7 +276,7 @@ const LOOPS = {
       a += pole(4800) * (w - a); b += pole(700) * (a - b);
       let out = (a - b) * (0.3 + 0.12 * sway(t));
       if (rng.next() < 42 / LOOP_RATE) { const d = drops[rng.int(5)]; d.e = 0.3 + rng.next(); d.f = 900 + rng.next() * 2100; }
-      for (const d of drops) { d.e *= 0.991; out += d.r(w * d.e, d.f, 260) * 0.8; }
+      for (const d of drops) { d.e *= 0.985; out += d.r(w * d.e, d.f, 900) * 0.5; }
       return out;
     };
   }),
@@ -297,7 +298,7 @@ const HITS = {
 
 /** Notes each string or bar is built for (the range the themes use), highest priority first. */
 export const RANGES = { harp: [36, 87], lute: [36, 84], thumb: [54, 96], glass: [60, 96], slats: [48, 90] };
-const near = (tone, midi) => { const [lo, hi] = RANGES[tone]; return Math.min(hi, Math.max(lo, lo + Math.round((midi - lo) / NOTE_STEP) * NOTE_STEP)); };
+export const near = (tone, midi) => { const [lo, hi] = RANGES[tone]; return Math.min(hi, Math.max(lo, lo + Math.round((midi - lo) / NOTE_STEP) * NOTE_STEP)); };
 
 function recipe(name, rate) {
   const [kind, m] = name.split(':');
@@ -313,15 +314,16 @@ const banks = new WeakMap();
 export function bankOf(ctx) {
   let bank = banks.get(ctx);
   if (bank) return bank;
-  const done = new Map(), started = new Map(), todo = ['room', 'doum', 'tak', 'seeds', 'wind', 'sea'];
+  const done = new Map(), started = new Map(), todo = ['room', 'doum', 'tak', 'seeds'];
   for (let i = 0; i < 18; i++) for (const tone of ['harp', 'lute']) { // from the middle of the range outward
     const [lo, hi] = RANGES[tone], mid = near(tone, 60), m = mid + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * NOTE_STEP;
     if (m >= lo && m <= hi) todo.push(`${tone}:${m}`);
   }
+  todo.push('wind');
   for (const [id, n] of Object.entries(TAKES)) for (let i = 0; i < n; i++) todo.push(`${id}:${i}`);
   for (const w of PEOPLE_WORDS) for (let i = 0; i < SPEAKERS; i++) todo.push(`say:${w}/${i}`);
   for (const w of GIANT_WORDS) for (let i = 0; i < 2; i++) todo.push(`giant:${w}/${i}`);
-  todo.push('leaves', 'murmur', 'crickets', 'fire', 'rain');
+  todo.push('sea', 'leaves', 'murmur', 'crickets', 'fire', 'rain');
   for (const tone of ['thumb', 'glass', 'slats']) for (let m = RANGES[tone][0]; m <= RANGES[tone][1]; m += NOTE_STEP) todo.push(`${tone}:${m}`);
 
   const finish = (name, { rate, chans }) => {
@@ -343,9 +345,15 @@ export function bankOf(ctx) {
     },
     /** { buffer, rate } to play `midi` on `tone`. */
     note(tone, midi) {
-      const m = near(tone, midi);
+      let m = near(tone, midi);
+      // a neighbour that is ready beats a note that would hold up the frame
+      if (!bank.has(`${tone}:${m}`)) m = [m - NOTE_STEP, m + NOTE_STEP, m - 2 * NOTE_STEP, m + 2 * NOTE_STEP].find((k) => bank.has(`${tone}:${k}`)) ?? m;
       return { buffer: bank.get(`${tone}:${m}`), rate: 2 ** ((midi - m) / 12) };
     },
+    /** One of these buffers: `first` when it is there, else any that is, else `first` built now. */
+    oneOf(names, first) { return bank.get(bank.has(first) ? first : names.find(bank.has) ?? first); },
+    /** These next: what the coming piece of music needs. */
+    want(names) { const now = [...new Set(names)].filter((n) => !done.has(n)); todo.unshift(...now); },
     /** Spends about `ms` on what is not built yet. Returns whether everything is. */
     warm(ms) {
       const end = performance.now() + ms;

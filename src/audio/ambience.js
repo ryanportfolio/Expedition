@@ -103,7 +103,7 @@ export function createAmbience(mixer, { seed = 1 } = {}) {
       const day = 1 - s.night, dry = 1 - s.rain.level, near = 0.35 + 0.65 * s.close;
       if (now >= nextBird) {
         const wood = 0.25 + 0.75 * s.wood, busy = wood * day * dry * (1 - 0.8 * Math.sqrt(s.sea.level));
-        if (rng.next() < busy + 0.7 * s.dawn) call(rng.pick(s.dawn > 0.4 ? ['fluter', 'fluter', 'warbler', 'caller'] : ['warbler', 'fluter', 'caller']), now, (0.1 + 0.12 * rng.next()) * near, side(), 0.15 + 0.5 * rng.next());
+        if (rng.next() < busy + 0.7 * s.dawn) call(rng.pick(s.dawn > 0.4 ? ['fluter', 'fluter', 'warbler', 'caller'] : ['warbler', 'fluter', 'caller']), now, (0.07 + 0.09 * rng.next()) * near, side(), 0.15 + 0.5 * rng.next());
         nextBird = now + (1.5 + 6 * rng.next()) * (s.dawn > 0.4 ? 0.55 : 1);
       }
       if (now >= nextNight) {
