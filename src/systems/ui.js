@@ -43,7 +43,7 @@ import { createLayer } from '../ui/layer.js';
 import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '../ui/layout.js';
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawBands, WIN_LINE } from '../ui/screens.js';
-import { icon, textWidth } from '../ui/theme.js';
+import { icon, paper, picture, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
@@ -350,7 +350,7 @@ export function create(game) {
     const list = roofs(who);
     if (!list.length) return site(who);
     const x = list.reduce((a, b) => a + b.x, 0) / list.length, y = list.reduce((a, b) => a + b.y, 0) / list.length;
-    return { x: x + 0.3, y: y + 0.3 };
+    return { x: x - 1.3, y: y - 1.3 }; // the temple stands behind the houses, and the goal card covers the top
   }
   function travel(who) {
     const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? (who === 'ship' ? site(who) : heart(who === 'rival' ? 'rival' : 'home'));
@@ -838,6 +838,26 @@ export function create(game) {
 
   const bandHeight = () => Math.round(BANDS * bands * bands * (3 - 2 * bands));
 
+  /** The player's sites that have not got on for a while, each with what it waits for: wood, ore, the
+   * morning (moon) or a builder (person). */
+  const progress = new Map();
+  let waits = { at: -9, list: [] };
+  function waiting() {
+    if (time - waits.at < 1 && time >= waits.at) return waits.list;
+    const n = counts(), list = [], seen = new Set(), day = village()?.sim?.day ?? 0;
+    for (const b of game.world.query({ kind: 'building' })) {
+      if (b.owner !== 'player' || (b.stage !== 'blueprint' && b.stage !== 'building') || b.type === 'wonder') continue;
+      seen.add(b.id);
+      const key = `${b.stage} ${b.woodHave} ${b.oreHave} ${Math.floor(b.progress ?? 0)}`, p = progress.get(b.id);
+      if (!p || p.key !== key) { progress.set(b.id, { key, since: time }); continue; }
+      if (time - p.since < 18) continue;
+      const wood = (b.woodCost ?? 0) - (b.woodHave ?? 0), ore = (b.oreCost ?? 0) - (b.oreHave ?? 0);
+      list.push([b, b.stage === 'blueprint' && wood > 0 && n.wood < 1 ? 'wood' : b.stage === 'blueprint' && ore > 0 && n.ore < 1 ? 'ore' : day > 0.16 && day < 0.44 ? 'moon' : 'person']);
+    }
+    for (const id of progress.keys()) if (!seen.has(id)) progress.delete(id);
+    waits = { at: time, list };
+    return list;
+  }
   /** What belongs to a spot in the world, into the game's own view. */
   let world = { bubble: null, ghost: null, arrows: [] };
   function paintWorld(ctx) {
@@ -848,6 +868,12 @@ export function create(game) {
       const areas = village()?.sim?.reaches?.('player') ?? [];
       if (edge.n !== areas.length || time - edge.at > 2) edge = { n: areas.length, at: time, points: townEdge(areas) };
       drawEdge(ctx, edge.points, game.world.heightAt);
+    }
+    for (const [b, why] of waiting()) {
+      const c = ctx.toView(b.x, b.y, b.z ?? game.world.heightAt(b.x, b.y)), w = 17, x = c.vx - 8, y = c.vy - 30 + (Math.floor(time * 2) % 2);
+      if (x < 0 || y < 0 || x + w >= ctx.w || y + 18 >= ctx.h) continue;
+      paper(ctx, { x, y, w, h: 16 }, { rule: false, r: 3 });
+      if (why === 'wood' || why === 'ore') picture(ctx, getSprite(why), x + 4, y + 4); else icon(ctx, why, x + 5, y + 4);
     }
     // a miracle in hand over the other village: a heart or a skull over everyone it would reach
     const inHand = game.world.get(game.systems.hand?.state?.heldId), ptr = input.pointer;

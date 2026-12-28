@@ -82,6 +82,7 @@ export function createGuide(game) {
       // Pulling up a tree there moves belief by next to nothing, so it does not end the step.
       const ring = game.systems?.alignment?.ring?.();
       const there = p.owner === 'rival' || (ring && Math.hypot(p.x - ring.x, p.y - ring.y) <= ring.r);
+      if (there && p.weight < 0) facts.scaredAt = t;
       if (there && Math.abs(p.weight) >= 0.2) { facts.touched = true; lookSoon(); }
       return;
     }
@@ -187,7 +188,7 @@ export function createGuide(game) {
       home: village ? readHome(village, villagers, buildings) : null,
       giant: c && c.id != null ? { id: c.id, hunger: c.needs.hunger, fatigue: c.needs.fatigue, boredom: c.needs.boredom, sent: !!c.tether } : null,
       deed: facts.deed, fizzle: facts.fizzle, want: st.town?.want?.need ?? null,
-      outshines: st.town?.splendour > st.town?.rivalSplendour,
+      outshines: st.town?.splendour > st.town?.rivalSplendour && !(t - facts.scaredAt < 90), // nobody admires while the smoke still rises
     };
   }
 

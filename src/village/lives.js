@@ -580,7 +580,9 @@ export function createLives(game, S) {
     }
     if (t.kind === 'party') {
       v.task = null;
-      if (S.time() < t.until) return send(v, { ...t.seat, pose: 'dance', t: Math.min(10, t.until - S.time()), sign: pick(v.id, 7) < 0.5 ? 'note' : 'spark' });
+      // no dancing for the crew while another plan waits
+      const busy = v.job === 'builder' && S.own(v.owner).some((b) => (b.stage === 'blueprint' || b.stage === 'building') && b.type !== 'wonder');
+      if (S.time() < t.until && !busy) return send(v, { ...t.seat, pose: 'dance', t: Math.min(10, t.until - S.time()), sign: pick(v.id, 7) < 0.5 ? 'note' : 'spark' });
       return true;
     }
     v.task = null;

@@ -944,7 +944,9 @@ export function createVillageSim(game) {
         // one exception: a builder still waiting for wood on its site leaves it for a building the
         // village has none of (a lost store), so the essentials never queue behind a house.
         if (!valid || site.stage === 'blueprint') {
-          const f = focus(own(v.owner).filter((b) => isSite(b) && !(b.burning > 0) && !bad(v, b.id)));
+          const list = own(v.owner).filter((b) => isSite(b) && !(b.burning > 0) && !bad(v, b.id) && b.type !== 'wonder');
+          // half the crew takes the next site in line, so a second plan does not wait for the first
+          const first = focus(list), f = v.id % 2 && list.length > 1 && own(v.owner, 'store').some(usable) ? focus(list.filter((b) => b !== first)) : first;
           const waits = valid && lacking(site, 'wood') === 0 && !held(v.owner, 'store').some((b) => usable(b) && b.ore >= 1);
           if (!valid || waits || (f && f.type !== site.type && T.essentials.includes(f.type) && !own(v.owner, f.type).some(usable))) site = f;
         }
@@ -1595,6 +1597,7 @@ export function createVillageSim(game) {
     const burning = [], blessed = wonders.of('kind');
     for (const b of buildings) {
       if (b.madeBy === 'village') tendDamage(b, dt); // mending, and a fallen temple (ruin.js)
+      if (b.madeBy === 'village') stocked(b); // whoever brought the last of it: felled trees, the hand, the giant
       if (b.madeBy === 'village' && b.stage === 'blueprint') {
         if (b.hp <= 0 && !(b.woodHave > 0)) {
           // A staked-out plot with no timber on it yet: nothing is left to wreck or clear. It is lost

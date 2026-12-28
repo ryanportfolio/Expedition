@@ -400,6 +400,8 @@ section('trees uproot, orbs carry their miracle', () => {
   n = f.log.length;
   grab(orb, 0.2);
   s.up(0);
+  ok(f.game.systems.hand.state.stowed && f.game.systems.hand.state.held.length === 1, 'a click on an orb only picks it up: it never goes off where it stood');
+  s.down(0); s.up(0);
   const rel = f.since(n).find((e) => e.type === 'release');
   ok(rel && rel.kind === 'orb' && rel.miracle === 'rain', `orb release carries kind and miracle: ${JSON.stringify(rel)}`);
   ok(!f.since(n).some((e) => e.type === 'act'), 'orb release emits no act (miracles reports the cast)');
@@ -892,7 +894,7 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
     const orb = world.get(game.systems.miracles.orbs.orbOn('rain'));
     camera.centerOn(orb.x, orb.y, orb.z);
     step(1 / 30);
-    moveTo(middle(orb)); s.down(0); step(0.3);
+    moveTo(middle(orb)); s.down(0); step(0.6); // held, not clicked
     ok(hs.state.heldId === orb.id, 'the hand holds the rain orb');
     panel = over;
     s.up(0); step(1);

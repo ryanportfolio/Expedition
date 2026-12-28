@@ -23,7 +23,7 @@ export function create(game) {
     paintBadge: view.paintBadge,
     visit(id) {
       const r = id === 'rival' ? game.systems.rival?.focus() : null;
-      if (r) game.camera.glideTo(r.x, r.y, r.z);
+      if (r) { let at = r; game.camera.follow(() => (at = game.systems.rival?.focus() ?? at), 2.5); } // it moves about: the view stays with it until the player moves on
       const t = director.live.find((o) => o.id === id);
       if (!t) return;
       if (!t.on || t.id !== 'child') { director.show(t); return; }

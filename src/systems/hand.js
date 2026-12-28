@@ -250,6 +250,8 @@ export function create(game) {
     // a click on a miracle card, not a drag: the orb stays in the hand and the next click casts it
     if (pr?.card && pr.t < CARD_CLICK && overPanel() && heldList().length) { hand.stowed = true; return; }
     const list = heldList();
+    // the same for an orb clicked on its pedestal: it never goes off where it was picked up
+    if (list[0]?.kind === 'orb' && !hand.stowed && pr?.mode === 'grab' && pr.t < CARD_CLICK && Math.hypot(p.sx - pr.sx, p.sy - pr.sy) < 8) { hand.stowed = true; return; }
     if (list.length && !hand.stowed) {
       const v = releaseVelocity(p.vsx, p.vsy);
       // release speed decides for a group too: a flick throws everything held

@@ -55,7 +55,7 @@ export function updateTown(t, s, dt) {
   const share = (have, per, from) => (pop < from ? 0 : clamp01(pop / per - have));
   const beautyNeed = pop / C.beautyPer;
   ask.homes = clamp01((3 + pop - beds - soon) / (3 + pop * 0.1));
-  ask.food = clamp01(1 - perHead / C.grainPer) * ((n.field + going.field) * 10 >= pop && n.store ? 0.4 : 1);
+  ask.food = clamp01(1 - perHead / C.grainPer) * ((n.field + going.field) * 10 >= pop && n.store && perHead > C.grainPer * 0.3 ? 0.4 : 1);
   ask.fun = share(n.tavern + going.tavern + n.bathhouse + going.bathhouse, C.funPer, C.from.fun);
   ask.beauty = pop < C.from.beauty ? 0 : clamp01((beautyNeed - beauty - going.garden * 2 - going.statue) / Math.max(2, beautyNeed * 0.5));
   ask.faith = share(n.shrine + going.shrine, C.faithPer, C.from.faith);

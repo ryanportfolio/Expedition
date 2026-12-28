@@ -331,7 +331,7 @@ section('nothing happens behind the menu or the card', () => {
   run(game, 6);
   ok(take(), 'the hand holds an orb again');
   game.state.won = true;
-  run(game, DT);
+  run(game, 0.6); // held, not clicked
   s.up(0);
   run(game, 0.2);
   ok(hand.state.held.length === 0, `the village being won does not lock the hand: the orb can be let go (${casts.length} cast)`);
