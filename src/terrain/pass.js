@@ -16,6 +16,9 @@ for (let i = 0; i < GLINT.length; i++) {
 }
 const GLINT_RATE = 5; // steps per second of sim time
 
+/** The glint step at `time`: between two steps the same view shows the same pixels. */
+export const glintStep = (time) => Math.floor(time * GLINT_RATE) & 63;
+
 /**
  * Draws the cache into ctx.buf at camera (ctx.camX, ctx.camY). time = sim seconds. With a chunked
  * cache, every chunk the view touches is painted first if need be; returns the number painted.
@@ -23,7 +26,7 @@ const GLINT_RATE = 5; // steps per second of sim time
 export function drawTerrain(ctx, cache, time) {
   const { w: VW, h: VH, camX, camY } = ctx;
   const { w: CW, h: CH, ox, oy } = cache;
-  const step = Math.floor(time * GLINT_RATE) & 63;
+  const step = glintStep(time);
   // View pixel (vx, vy) shows cache pixel (vx + camX - ox, vy + camY - oy).
   const dx = camX - ox, dy = camY - oy;
   const vx0 = Math.max(0, -dx), vx1 = Math.min(VW, CW - dx);
