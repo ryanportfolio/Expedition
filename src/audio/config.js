@@ -96,7 +96,19 @@ export const LIMITS = {
   'storm-over': lim(1, 1),
   'temple-falls': lim(1, 1),
   pond: lim(0.5, 1),
+  // what the neighbours need
+  'need-open': lim(4, 1, small),
+  'need-met': lim(0.5, 1),
+  'need-met-cruel': lim(0.5, 1),
+  'need-over': lim(4, 1, small),
+  'belief-lost': lim(1, 1),
+  mighty: lim(1, 1),
+  'giant-five': lim(0.5, 1),
   // the other god
+  'rival-lure': lim(2, 1),
+  'great-begins': lim(2, 1),
+  'great-won': lim(1, 1),
+  'great-lost': lim(1, 1),
   'rival-come': lim(2, 1),
   'rival-beaten': lim(0.5, 1),
   'rival-laugh': lim(0.8, 1),
@@ -166,4 +178,4 @@ export const MIX = {
   afterLimiter: 0.72,
 };
 /** Loudest each of the island's own loops gets (src/audio/ambience.js). */
-export const LOOP_LEVEL = { sea: 0.16, wind: 0.085, leaves: 0.034, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13, gale: 0.42, hot: 0.34, rumble: 0.5, cicadas: 0.07 };
+export const LOOP_LEVEL = { sea: 0.12, wind: 0.06, leaves: 0.034, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13, gale: 0.42, hot: 0.34, rumble: 0.5, cicadas: 0.07 };

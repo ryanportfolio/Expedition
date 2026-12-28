@@ -7,7 +7,9 @@
 // Takes: music-<dawn|day|evening|night|kind|cruel|rival|win|feast|kneel|sea|tavern|snow|dust|ash>,
 // ambience-<day|night|shore|far|storm|blizzard|redisles|volcano|shipyard|crossing|evening>, effects (the
 // daily ones in order, at one level; times in effects.json), effects-far (voyage, feast, storms, families) and ui. On request only:
-// theme-<id>, one tune of src/audio/themes.js from its start.
+// theme-<id>, one tune of src/audio/themes.js from its start, and clip-<group>: events as the game turns them into
+// sound, at the game's own levels, some repeated as in play (CLIPS below; times in clip-<group>.json);
+// clip-file takes its list from --events <file.json>.
 // Music is rendered at full music volume, 60 s from the start of a piece.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,18 +39,49 @@ const ambience = {
   evening: scene({ close: 0.9, murmur: at(0.4), crickets: at(0.3), talk: [{ k: 1, pan: -0.4 }, { k: 0.8, pan: 0.5 }] }),
   storm: scene({ close: 0.8, rain: at(1, 0.2), fire: at(0.7, -0.5), murmur: at(0.4) }),
 };
+/** group -> [event, payload, times, s between them]. */
+const act = (what, n, gap) => ['rival-act', { what }, n, gap];
+const CLIPS = {
+  voice: [['rival-come', {}], act('laugh', 2, 1.2), act('grumble'), act('yelp'), act('bow'), ['rival-beaten', {}], act('raspberry')],
+  rope: [act('tug', 5, 0.32), act('creak', 3, 0.42), act('snap'), act('bonk'), act('splash'), act('help')],
+  balloon: [act('pump', 5, 0.62), act('boing', 2, 2.2), act('leak', 3, 0.5), act('squeeze', 3, 0.5)],
+  spells: [act('bolt'), act('frog', 3, 0.45), act('baa', 2, 1), ['miracle-caught', { miracle: 'rain' }], act('whoosh'), ['belief-lost', {}], ['worship-back', {}]],
+  great: [['rival-great', { what: 'flame', how: 'begins' }], ['rival-lure', { count: 2 }], ['rival-great', { what: 'dare', how: 'won' }], ['rival-great', { what: 'flame', how: 'lost' }]],
+  needs: [['need-open', { side: 'kind' }], ['need-met', { side: 'kind' }], ['need-over', {}], ['need-open', { side: 'cruel' }], ['need-met', { side: 'cruel' }]],
+  ship: [['ship-begin', {}], ['ship-plank', {}, 3, 0.6], ['ship-stage', {}], ['ship-ready', {}], ['ship-bell', {}, 2, 2.4], ['ship-call', {}]],
+  giant: [['giant-skill', {}], ['giant-habit', {}], ['giant-five', {}], ['giant-gift', {}], ['giant-cairn', {}, 3, 0.6], ['mighty', {}], ['delight', {}], ['act', {}], ['stroke', { strength: 0.8 }], ['slap', { strength: 0.8 }]],
+};
+
+if (arg('events', null)) CLIPS.file = JSON.parse(fs.readFileSync(arg('events'), 'utf8'));
 const takes = [...Object.keys(music).map((k) => `music-${k}`), ...Object.keys(ambience).map((k) => `ambience-${k}`), 'effects', 'effects-far', 'ui'];
 const only = arg('only', null)?.split(',') ?? takes;
-for (const t of only) if (!takes.includes(t) && !t.startsWith('theme-')) throw new Error(`unknown take ${t}; there are ${takes.join(', ')}`);
+for (const t of only) if (!takes.includes(t) && !t.startsWith('theme-') && !(t.startsWith('clip-') && CLIPS[t.slice(5)])) throw new Error(`unknown take ${t}; there are ${takes.join(', ')}`);
 
 /** Runs in the page. */
-async function inPage({ take, seed, mood, scene }) {
+async function inPage({ take, seed, mood, scene, clip }) {
   const from = (f) => import(`/src/audio/${f}.js`);
   const [{ createMixer }, { createMusic }, { moodOf, compose }, { playNote }, { createAmbience }, { bankOf }, { SOUNDS, UI_SOUNDS }, { playRequest }] =
     await Promise.all(['mixer', 'music', 'score', 'band', 'ambience', 'bank', 'sounds', 'player'].map(from));
   const [what, name] = take.split('-'), RATE = 48000, marks = [];
   let ctx;
-  if (what === 'effects' || what === 'ui') {
+  if (what === 'clip') {
+    const { mapEvent, req } = await from('map'), world = { get: () => null, heightAt: () => 4, tile: () => ({ height: 5 }), seaLevel: 2 }, list = [];
+    let t = 0.5;
+    for (const [type, payload, n = 1, gap = 0] of clip) {
+      marks.push({ id: payload.what ?? type, more: [payload.how, payload.side, n > 1 ? `x${n}` : ''].filter(Boolean).join(' '), t: +t.toFixed(2) });
+      let end = 0;
+      for (let i = 0; i < n; i++) for (const r of [type === 'act' ? req('giant-grunt', 0.45, 0.5, null, 'act') : mapEvent(type, { x: 4, y: 4, ...payload }, world)].flat()) {
+        r.delay = type === 'worship-back' ? 0 : r.delay;
+        list.push([r, t + i * gap]);
+        end = Math.max(end, i * gap + r.delay + SOUNDS[r.sound].duration(r.intensity));
+      }
+      t += end + 1.1;
+    }
+    ctx = new OfflineAudioContext(2, Math.ceil((t + 0.5) * RATE), RATE);
+    const mixer = createMixer(ctx);
+    for (const id of ['rain', 'fire']) bankOf(ctx).get(id);
+    list.forEach(([r, at], i) => playRequest(mixer, { ...r, seed: seed * 31 + i }, at));
+  } else if (what === 'effects' || what === 'ui') {
     const list = [];
     let t = 0.3;
     const all = Object.entries(what === 'ui' ? UI_SOUNDS : SOUNDS), from = all.findIndex(([id]) => id === 'village-cowed'), to = all.findIndex(([id]) => id === 'giant-grow') + 1;
@@ -105,7 +138,7 @@ try {
   const render = async (take) => {
     const page = await browser.newPage(), name = take.split('-')[1];
     await page.goto(`http://127.0.0.1:${port}/src/audio/config.js`); // any small page of this origin
-    const got = await page.evaluate(inPage, { take, seed, mood: music[name] ?? {}, scene: ambience[name] ?? null });
+    const got = await page.evaluate(inPage, { take, seed, mood: music[name] ?? {}, scene: ambience[name] ?? null, clip: CLIPS[name] ?? null });
     await page.close();
     const file = path.join(out, `${take}.wav`);
     fs.writeFileSync(file, wavFile(Buffer.from(got.pcm, 'base64'), 48000, 2));

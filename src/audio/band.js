@@ -12,7 +12,7 @@ function wave(ctx, name) {
   if (!w) waves.set(ctx, (w = {}));
   return (w[name] ??= ctx.createPeriodicWave(new Float32Array(HARMONICS[name].length), Float32Array.from(HARMONICS[name])));
 }
-const LEVEL = { harp: 0.5, lute: 0.5, thumb: 0.4, glass: 0.28, slats: 0.44, bowl: 0.34, doum: 0.42, tak: 0.17, seeds: 0.09, bells: 0.07, claps: 0.36, flute: 0.17, reed: 0.15, fiddle: 0.15, pad: 0.021 };
+const LEVEL = { harp: 0.5, lute: 0.5, thumb: 0.4, glass: 0.28, slats: 0.44, bowl: 0.34, doum: 0.42, tak: 0.17, seeds: 0.09, bells: 0.07, claps: 0.27, flute: 0.17, reed: 0.15, fiddle: 0.15, pad: 0.021 };
 const WET = { harp: 0.4, lute: 0.26, thumb: 0.34, glass: 0.6, slats: 0.3, bowl: 0.55, doum: 0.16, tak: 0.24, seeds: 0.12, bells: 0.3, claps: 0.2, flute: 0.5, reed: 0.45, fiddle: 0.3, pad: 0.55 };
 const HOLDS = new Set(['flute', 'reed', 'fiddle']);
 

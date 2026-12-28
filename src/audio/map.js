@@ -18,6 +18,7 @@ export const AUDIO_EVENTS = [
   'belief-gain', 'child-coming', 'child-born', 'child-grown', 'bucket', 'villager-saved', 'giant-grow',
   'feast', 'firework', 'nature', 'ship-begin', 'ship-plank', 'ship-stage', 'ship-ready', 'ship-bell', 'ship-call', 'aboard', 'ship-sail', 'island-reached', 'landed-ashore',
   'reaction', 'migrants-leave', 'migrants-arrive', 'town-want',
+  'need-open', 'need-met', 'need-over', 'rival-lure', 'rival-great',
   'rival-come', 'rival-beaten', 'rival-away', 'rival-act', 'miracle-caught', 'belief-lost', 'worship-back',
 ];
 
@@ -27,11 +28,13 @@ const PILES = new Set(['grain', 'wood', 'ore']);
 const GRAB = { villager: 'grab-person', rock: 'grab-rock', orb: 'orb-pick' };
 const LAND = { villager: 'landed-person', rock: 'landed-rock', tree: 'landed-tree', grain: 'landed-pile', wood: 'landed-pile', ore: 'landed-pile' };
 
+/** How one of its great moves goes -> sound. */
+const RIVAL_GREAT = { begins: 'great-begins', won: 'great-won', lost: 'great-lost' };
 /** What the other god does -> [sound, gain]. */
 const RIVAL = {
   laugh: ['rival-laugh', 0.6], grumble: ['rival-grumble', 0.6], yelp: ['rival-yelp', 0.7], bonk: ['rival-bonk', 0.8], snap: ['rival-snap', 0.7], tug: ['rival-tug', 0.55],
-  bolt: ['rival-zap', 0.7], frog: ['rival-frog', 0.5], baa: ['rival-baa', 0.6], squeeze: ['rival-squeeze', 0.5], splash: ['splash', 0.6], help: ['voice-wail', 0.55], bow: ['rival-bow', 0.6],
-  creak: ['rival-creak', 0.7], pump: ['rival-pump', 0.7], leak: ['rival-leak', 0.7], boing: ['rival-boing', 0.9], raspberry: ['rival-raspberry', 1], whoosh: ['miracle-fire', 0.4],
+  bolt: ['rival-zap', 0.5], frog: ['rival-frog', 0.8], baa: ['rival-baa', 0.6], squeeze: ['rival-squeeze', 0.45], splash: ['splash', 0.42], help: ['voice-wail', 0.55], bow: ['rival-bow', 0.6],
+  creak: ['rival-creak', 0.45], pump: ['rival-pump', 0.7], leak: ['rival-leak', 0.55], boing: ['rival-boing', 0.9], raspberry: ['rival-raspberry', 0.5], whoosh: ['mighty', 0.32],
 };
 
 /** World position for a payload: explicit x/y wins, else the entity with id `id`. */
@@ -122,10 +125,10 @@ export function mapEvent(type, p = {}, world) {
     case 'villager-died': return req(type, 0.55, 0.5, where(world, p, p.id), type);
     case 'village-converted': return req(p.how === 'scare' ? 'village-cowed' : type, 0.8, 1, null, type);
     // the temple blazes: fire that swells, with a bright rise over it
-    case 'mighty': return [req('miracle-fire', 0.4, 0.4, where(world, p), type), req('belief-hearts', 0.5, 0.6, null, type, { delay: 0.2 })];
+    case 'mighty': return [req(type, 0.32, 0.5, where(world, p), type), req('belief-hearts', 0.5, 0.6, null, type, { delay: 0.2 })];
     case 'giant-skill': return req('giant-grow', 0.6, 0.6, where(world, p), type);
     case 'giant-habit': return req('giant-grunt', 0.6, 0.6, where(world, p), type);
-    case 'giant-five': return req('slap', 0.6, 0.6, where(world, p), type);
+    case 'giant-five': return req(type, 0.65, 0.5, where(world, p), type);
     case 'giant-gift': return req('tale-open', 0.45, 0.5, where(world, p), type);
     case 'giant-cairn': return req('tale-pin', 0.7, 0.5, where(world, p), type);
     case 'delight': return [req('voice-cheer', 0.55, 0.8, where(world, p), type, { delay: 0.3 }), req('belief-hearts', 0.35, 0.3, where(world, p), type)];
@@ -156,19 +159,26 @@ export function mapEvent(type, p = {}, world) {
       return sound ? req(sound, sound === 'storm-over' ? 0.4 : 0.75, 0.5, null, type) : null;
     }
     case 'ship-plank': return req('pour', 0.6, 0.5, where(world, p), type, { kind: 'wood' });
-    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-bell': case 'ship-call': return req(type, type === 'ship-call' ? 0.45 : type === 'ship-bell' ? 0.4 : 0.8, 0.5, where(world, p), type);
+    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-bell': case 'ship-call': return req(type, type === 'ship-call' ? 0.45 : type === 'ship-bell' ? 0.5 : 0.8, 0.5, where(world, p), type);
     case 'aboard': return req(type, 0.4, 0.5, where(world, p), type);
     case 'ship-sail': return req(type, 0.8, 0.5, null, type);
     case 'island-reached': return req(type, 0.5, 0.5, null, type, { delay: 8 });
     case 'landed-ashore': return req(type, 0.6, 0.5, null, type);
     case 'town-want': return req('want', 0.45, 0.5, null, type);
+    // the neighbours' troubles are heard from where they are: nobody is nagged at home
+    case 'need-open': return req(type, p.side === 'cruel' ? 0.42 : 0.3, p.side === 'cruel' ? 0 : 1, where(world, p), type);
+    case 'need-met': return req(p.side === 'cruel' ? 'need-met-cruel' : type, 0.5, 0.5, where(world, p), type);
+    case 'need-over': return req(type, 0.34, 0.5, where(world, p), type);
+    case 'rival-lure': return req(type, 0.6, 0.5, null, type);
+    // the balloon's end is a noise of its own (rival-raspberry): the band waits for it
+    case 'rival-great': return RIVAL_GREAT[p.how] ? req(RIVAL_GREAT[p.how], 0.65, 0.5, null, type, { delay: p.how === 'won' ? (p.what === 'big' ? 1.5 : 0.4) : p.how === 'lost' ? 0.9 : 0 }) : null;
     // the other god (src/rival/): it cannot help being heard
     case 'rival-come': return req(type, 0.75, 0.5, null, type);
     case 'rival-beaten': return req(type, 0.8, 0.5, where(world, p), type);
     case 'rival-away': return req('rival-laugh', 0.5, 1, null, type);
     case 'miracle-caught': return [req(`miracle-${p.miracle}`, 0.45, 0.6, where(world, p), type), req('rival-snap', 0.8, 0.5, where(world, p), type)];
     case 'worship-back': return req('belief-hearts', 0.35, 0.3, null, type, { delay: 0.35 + FLIGHT });
-    case 'belief-lost': return req('tale-done', 0.55, 0, null, type);
+    case 'belief-lost': return req(type, 0.36, 0.5, null, type);
     case 'rival-act': {
       const o = RIVAL[p.what];
       return o ? req(o[0], o[1], 0.5, where(world, p), type) : null;

@@ -101,6 +101,7 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
     if (T.drum && full > 0.3) {
       for (const [inst, beats] of Object.entries(T.drum)) for (const b of beats) {
         if (b && !T.steady && rng.next() < 0.22) continue;
+        if (inst === 'claps' && bar % 16 < 8 && bar < 32) continue; // every other phrase the hands rest
         put(b, inst === 'seeds' && dress ? dress.seeds : inst, 0, 0.3, (inst === 'doum' || inst === 'claps' ? 0.5 : inst === 'tak' ? 0.26 : 0.22) * (b ? 0.8 : 1) * (0.5 + 0.5 * full), inst === 'seeds' ? 0.3 : inst === 'tak' ? -0.2 : 0);
       }
     }
