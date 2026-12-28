@@ -29,12 +29,16 @@
 // - Shaking the hand (shakeReversals fast direction changes) or Escape (unless a building is picked
 //   for placing) empties it: everything held
 //   drops where the hand is and an orb is cancelled (it vanishes uncast; its pedestal refills).
+//   Letting go of an orb over an interface panel cancels it too.
+// - Over a panel the empty hand is not drawn (nor its shadow or the hover outline): the pointer is
+//   the interface's there.
 //
 // Events (spec): grab { entityId, kind, miracle, x, y, z, vx, vy, vz }, release (the same, plus
 // thrown and shaken: a villager dropped slowly takes the job of the place it lands by, a shaken one
 // loses a job set by hand; src/village/sim.js), landed { entityId,
 // speed, kind, x, y, z, water }, stroke / slap { creatureId, strength }, tether { creatureId, x, y },
-// act { actor: 'player', verb: 'throw'|'drop'|'uproot', target, weight, x, y }, shake { count, kind },
+// act { actor: 'player', verb: 'throw'|'drop'|'uproot', target, weight, x, y } (plus owner, the
+// victim's, when a landing killed a villager), shake { count, kind },
 // pour { buildingId, amount }. A drawn pile is announced with grab when it first appears.
 // Entity fields written: held (while carried), airborne (while flying), sinking, uprooted (trees),
 // wood (trees drawn from), amount (piles), hp (villagers killed by a landing, buildings hit by
@@ -100,7 +104,9 @@ export function create(game) {
     const t = world.tile(Math.floor(x), Math.floor(y));
     return !t || t.ground <= HAND.waterGround;
   };
-  const act = (verb, target, weight, x, y) => events.emit('act', { actor: 'player', verb, target, weight, x, y });
+  const act = (verb, target, weight, x, y, extra) => events.emit('act', { actor: 'player', verb, target, weight, x, y, ...extra });
+  /** Is the pointer on an interface panel, not on the world? */
+  const overPanel = () => !!game.systems.ui?.overPanel?.();
   /** The village sim once it is set up on this map, else null (the hand then only carries and throws). */
   const sim = () => (game.systems?.village?.ready ? game.systems.village.sim : null);
   /** The player building under the pointer that passes test(b): the one whose sprite is under it,
@@ -237,6 +243,8 @@ export function create(game) {
   /** Lets entity e out of the hand with launch velocity v ({ vx, vy, vz, thrown }). A slow drop of a
    * pile or tree over a player store or blueprint puts it in (unless shaken out). */
   function releaseOne(e, v, { shaken = false } = {}) {
+    // the ground behind a panel is not where the player meant to cast
+    if (e.kind === 'orb' && overPanel()) { cancelOrb(e); return; }
     setHeld(hand.held.filter((id) => id !== e.id));
     e.held = false;
     launch(e, v.vx, v.vy, v.vz, v.thrown);
@@ -256,18 +264,19 @@ export function create(game) {
     return buildingUnder((b) => s.handSink(b, kind, e));
   }
 
+  /** The held orb vanishes uncast; the orbs module drops it and its pedestal refills. */
+  function cancelOrb(e) {
+    setHeld(hand.held.filter((id) => id !== e.id));
+    world.remove(e.id);
+  }
+
   /** Empties the hand where it is: everything held falls, scattered a little; an orb is cancelled. */
   function shake() {
     const list = heldList();
     if (!list.length) return;
     events.emit('shake', { count: list.length, kind: list[0].kind });
     list.forEach((e, i) => {
-      if (e.kind === 'orb') {
-        // cancelled: the orb vanishes uncast; the orbs module drops it and its pedestal refills
-        setHeld(hand.held.filter((id) => id !== e.id));
-        world.remove(e.id);
-        return;
-      }
+      if (e.kind === 'orb') { cancelOrb(e); return; }
       const a = (i * 2.4) % (Math.PI * 2), k = list.length > 1 ? HAND.shakeScatter : 0;
       releaseOne(e, { vx: Math.cos(a) * k, vy: Math.sin(a) * k, vz: k, thrown: false }, { shaken: true });
     });
@@ -442,7 +451,8 @@ export function create(game) {
       // one tick of flight (0.4 tiles at throw speed) short of the contact.
       world.move(e, f.x, f.y, f.z);
       events.emit('landed', { entityId: e.id, speed, kind: e.kind, x: f.x, y: f.y, z: f.z, water });
-      if (kills) act(lethal || f.thrown ? 'throw' : 'drop', 'villager', HAND.weights.kill, f.x, f.y);
+      // whose villager it was: the rival village hears of its dead wherever they land (alignment.js)
+      if (kills) act(lethal || f.thrown ? 'throw' : 'drop', 'villager', HAND.weights.kill, f.x, f.y, { owner: e.owner });
       if (world.get(e.id) !== e) { hand.flights.delete(e.id); return; } // a listener removed it (an orb cast)
     }
     if (water) { sink(e, f); return; }
@@ -620,11 +630,11 @@ export function create(game) {
       const e = world.get(id);
       if (e) shadow(e);
     }
-    const visible = p.inside || list.length;
+    const visible = list.length > 0 || (p.inside && !overPanel());
     if (visible && !list.length) ctx.list.push(shadowItem(world, drawn.x, drawn.y, 'shadow-s', 0));
     const sel = game.state.selectedCreature != null ? world.get(game.state.selectedCreature) : null;
     if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6, motion ? motion.item(sel) : sel));
-    const hover = hand.hoverId != null ? world.get(hand.hoverId) : null;
+    const hover = visible && hand.hoverId != null ? world.get(hand.hoverId) : null;
     if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7, motion ? motion.item(hover) : hover));
     // the hand goes over everything: queue an overlay that queues itself again, so it lands after
     // the overlays systems later in the order (ui) registered this frame

@@ -146,6 +146,17 @@ export const SOUNDS = {
     },
   },
 
+  /** Miracle without the worship to pay for it: a soft puff of air that deflates, sinking in pitch. */
+  'miracle-fizzle': {
+    duration: () => 0.6,
+    play(ctx, dest) {
+      const t = ctx.currentTime;
+      const puff = filter(ctx, env(ctx, dest, t, { attack: 0.02, peak: 0.6, end: 0.55 }), t, 'bandpass', 900, 1.1, [[220, 0.5]]);
+      noise(ctx, puff, t, 0.6, 'white', 0.8);
+      osc(ctx, env(ctx, dest, t, { attack: 0.03, peak: 0.14, end: 0.45 }), t, 0.45, 'sine', 240, [[90, 0.4]]);
+    },
+  },
+
   /** Building placed: two wood knocks, the second a little lower. */
   'building-placed': {
     duration: () => 0.45,
@@ -164,6 +175,20 @@ export const SOUNDS = {
       const tone = filter(ctx, env(ctx, dest, t, { attack: 0.03, peak: 0.32, hold: 0.3, end: 0.8 }), t, 'lowpass', 1800, 0.7);
       osc(ctx, tone, t, 0.8, 'triangle', 196, [[247, 0.15], [294, 0.32]]);
       osc(ctx, gain(ctx, tone, 0.3), t, 0.8, 'sine', 392, [[494, 0.15], [588, 0.32]]);
+    },
+  },
+
+  /** Building destroyed: a dull collapse, a low thud under sliding rubble and three falling beams. */
+  'building-destroyed': {
+    duration: () => 1.3,
+    play(ctx, dest) {
+      const t = ctx.currentTime;
+      osc(ctx, env(ctx, dest, t, { attack: 0.006, peak: 0.4, end: 0.6 }), t, 0.6, 'sine', 82, [[36, 0.4]]);
+      const rubble = env(ctx, dest, t, { attack: 0.03, peak: 0.4, hold: 0.15, end: 1.3 });
+      noise(ctx, filter(ctx, rubble, t, 'lowpass', 700, 0.8, [[160, 1.2]]), t, 1.3, 'brown', 0.45);
+      knock(ctx, dest, t + 0.08, 150, 0.45);
+      knock(ctx, dest, t + 0.24, 120, 0.35);
+      knock(ctx, dest, t + 0.43, 98, 0.25);
     },
   },
 

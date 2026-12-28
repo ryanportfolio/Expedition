@@ -11,23 +11,32 @@ npm ci
 npm run dev
 ```
 
-Open the address Vite prints. The game starts on the title screen; click or press Enter to play.
+Open the address Vite prints. The game starts on the title screen; click Play or press Enter.
 
 `npm run build` writes a static build to `dist/`, and `npm run preview` serves that build locally.
 
+## Playing
+
+The aim is to win over the village across the island, by kindness, by fear, or by both. The card at the top shows how far you are, and each quarter you reach is safe.
+
+Two advisors speak on the left. The lamb suggests something kind and the crow something cruel. Follow either or neither: nothing is locked. Click the cross to hide a line, or turn hints off in the pause menu. Rest the pointer on a card, a building or a villager to see what it is.
+
 ## Controls
+
+- Press Esc or P, or click the pause button, for how to play and settings: sound, menu size, hints, shake and flash, and edge scrolling. Arrow keys and Enter work there too.
+- Click a village marker at the side of the window, or the card at the top, to travel to the other village. Press H to go home.
 
 - Drag with the left button to grab something and carry it. Let go while the mouse is still to drop it, or while it is moving to throw it. Dragging a tree pulls it up by the roots.
 - Hold the left button on one of your fields to gather its grain. Your store keeps grain, wood and ore: hold the button on its middle (the barn) to take grain out, on its right side (the log stack) for wood, or on its left side (the ore heap) for ore. Hold it still on a tree to draw out the tree's wood until the tree is gone, or on an ore rock (grey stone streaked with rust red) to draw out its ore. The longer you hold, the faster it comes, and the hand shows how much it carries. Keep the button down and move over more fields or trees to gather from them too.
 - Drop grain, wood, ore, a tree or an ore rock on your store to add it to the stock. A store holds up to 20,000 of each; anything past that is left beside it. Drop wood or a tree on a building plan to pay in the wood it still needs; any extra is left beside it for your builders. Hold wood over a building plan to pour it in: the building rises as fast as the wood pours, but it takes half as much wood again as your builders would use.
 - With the left button held, sweep across villagers or trees to pick up several at once (never rocks). Let go with the mouse still and they stay in your hand: click to put them down one at a time, or hold the button to let them out as you move. Let go while moving to throw them all. Trees let go over your store all go in at once; over a building plan, they pay in what it still needs.
-- Shake the hand quickly from side to side, or press Esc, to drop everything it holds (Esc puts a picked building away first). A miracle orb shaken out is cancelled without casting, and its pedestal gets a new orb a few seconds after it was taken.
+- Shake the hand quickly from side to side, or press Esc, to drop everything it holds (Esc puts a picked building away first). A miracle orb shaken out is cancelled without casting, and its pedestal gets a new orb a few seconds after it was taken. Letting go of an orb over a panel cancels it the same way.
 - Move back and forth over the creature with the left button held to stroke it.
 - Right-click the creature to slap it.
 - Click the creature, then right-click the ground to send it there. Esc cancels the selection when the hand is empty.
-- Take a miracle orb (rain, fire, heal or lightning) from its pedestal at your temple and drop or throw it to cast that miracle. Each cast costs worship power.
-- Press a number key from 1 to 3, or click an icon on the build bar, to pick a building, then click the ground to place it. Right-click or Esc cancels.
-- Scroll the mouse wheel to zoom. Pan with WASD, the arrow keys, the middle button or by moving the mouse to the edge of the window.
+- Take a miracle orb (rain, fire, heal or lightning) from its pedestal at your temple and drop or throw it to cast that miracle. Each cast costs worship power, and a new game starts with enough for a first rain, fire or heal.
+- Press a number key from 1 to 3, or click a picture on the Build card, to pick a building, then click the ground to place it. Right-click or Esc cancels.
+- Scroll the mouse wheel to zoom. Pan with WASD, the arrow keys, the middle button or by moving the mouse to the edge of the window, also while the hand carries something.
 - Press M to mute or unmute the sound.
 - Press the backquote key (`) to show or hide the debug panel with the creature's needs and what it has learned. Page Up and Page Down scroll it.
 

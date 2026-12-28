@@ -12,7 +12,8 @@
 //
 // API: game.systems.miracles.cast(miracle, x, y, { free }) and .costs().
 // update(dt) touches only game state; draw(ctx) pushes the orb glows into the draw list and paints the
-// lightning flash over the view buffer.
+// lightning flash over the view buffer (not when game.settings.effects is off or the system asks for
+// reduced motion).
 import { TUNING, MIRACLES } from '../miracles/tuning.js';
 import { createFire } from '../miracles/fire.js';
 import { createEffects } from '../miracles/effects.js';
@@ -61,7 +62,7 @@ export function create(game) {
     draw(ctx) {
       orbs.draw(ctx);
       const k = effects.flash();
-      if (k <= 0) return;
+      if (k <= 0 || !game.settings.effects || game.motion.reduced) return;
       ctx.overlay(({ buf }) => {
         const a = Math.min(1, k), ia = 1 - a;
         const fr = FLASH.r * a, fg = FLASH.g * a, fb = FLASH.b * a;

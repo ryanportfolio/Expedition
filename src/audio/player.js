@@ -2,7 +2,6 @@
 // is created inside the first pointer-down or key-down DOM event. Chain:
 //   voice gain (request gain) -> stereo pan -> master gain (volume, mute) -> limiter -> speakers.
 // Nothing here throws: missing Web Audio, a blocked context or a failing node leaves the game silent.
-import { AUDIO } from './config.js';
 import { SOUNDS } from './sounds.js';
 
 /** `?mute=1` (also `?mute`, `?mute=true`) in a URL query string. */
@@ -15,7 +14,7 @@ export function muteFlag(search) {
   }
 }
 
-export function createPlayer({ cfg = AUDIO } = {}) {
+export function createPlayer({ volume = 1 } = {}) {
   let win = null;
   let master = null;
   let warned = false;
@@ -31,6 +30,7 @@ export function createPlayer({ cfg = AUDIO } = {}) {
     attached: false,
     unavailable: false,
     muted: false,
+    volume,
     played: 0,
 
     /** Listen for the first gesture on `w` (window). Idempotent. */
@@ -42,14 +42,9 @@ export function createPlayer({ cfg = AUDIO } = {}) {
       w.addEventListener('keydown', unlock, true);
     },
 
-    setMuted(m) {
-      player.muted = !!m;
-      if (master && player.ctx) {
-        try {
-          master.gain.setTargetAtTime(player.muted ? 0 : cfg.master, player.ctx.currentTime, 0.015);
-        } catch (err) { warn('mute failed', err); }
-      }
-    },
+    setMuted(m) { player.muted = !!m; applyGain(); },
+    /** Master volume, 0 .. 1; sounds already playing follow it. */
+    setVolume(v) { player.volume = v; applyGain(); },
 
     /** True when a context exists and is running. */
     get ready() { return !!player.ctx && player.ctx.state === 'running'; },
@@ -81,6 +76,13 @@ export function createPlayer({ cfg = AUDIO } = {}) {
     },
   };
 
+  function applyGain() {
+    if (!master || !player.ctx) return;
+    try {
+      master.gain.setTargetAtTime(player.muted ? 0 : player.volume, player.ctx.currentTime, 0.015);
+    } catch (err) { warn('volume change failed', err); }
+  }
+
   function unlock() {
     try {
       if (!player.ctx) {
@@ -92,7 +94,7 @@ export function createPlayer({ cfg = AUDIO } = {}) {
         }
         const ac = new AC();
         master = ac.createGain();
-        master.gain.value = player.muted ? 0 : cfg.master;
+        master.gain.value = player.muted ? 0 : player.volume;
         const limiter = ac.createDynamicsCompressor();
         limiter.threshold.value = -6;
         limiter.knee.value = 6;

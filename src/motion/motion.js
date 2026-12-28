@@ -66,6 +66,8 @@ export function createMotion(game) {
     time: 0,
     particles,
     felled,
+    /** True when the player's system asks for less movement; also stops flashes and camera glides. */
+    get reduced() { return !!reduced?.matches; },
     get alpha() { return alpha; },
     /** Seconds into the first day, for the light (src/render/daylight.js). */
     dayTime: () => motion.time + dayShift,
@@ -153,9 +155,10 @@ export function createMotion(game) {
     },
 
     dust(x, y, z, o) { if (seen(x, y, z)) particles.dust(x, y, z, o); },
-    /** Shakes the view for something that happens at world point (x, y, z), when that is in view. */
+    /** Shakes the view for something that happens at world point (x, y, z), when that is in view and
+     * the player has not turned effects off. */
     shake(power, x, y, z) {
-      if (reduced?.matches || !seen(x, y, z)) return;
+      if (motion.reduced || !game.settings.effects || !seen(x, y, z)) return;
       shakeAmp = Math.min(3, Math.max(shakeAmp, power * 0.8));
     },
     draw(ctx) {

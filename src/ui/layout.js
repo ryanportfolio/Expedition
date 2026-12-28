@@ -1,134 +1,110 @@
-// UI layout and value mapping. Pure functions: no DOM, no game object, no drawing. The HUD, the
-// checks and the scenario all call these, so what is drawn and what is tested come from one place.
+// Interface layout and value mapping. Pure functions: no DOM, no game object, no drawing. What is
+// drawn, what takes a click and what the checks measure all come from here. Rects are
+// { x, y, w, h } in interface-layer px (src/ui/layer.js).
 //
-// Panels hug the view's edges and corners (power top-left, alignment top-centre, rival belief
-// top-right, creature bottom-left, debug panel down the right edge) and never reach the central
-// region (the middle half of the view in each direction). Every rect is { x, y, w, h } in view px.
+// The game: village and goal along the top with two round buttons, the giant, miracles and build bar
+// along the bottom, the two advisors down the left, a marker on a side edge for a village that is off
+// screen. A card's rect is its paper; its ribbon stands RIBBON px above it.
 
-export const MARGIN = 4;
+export const MARGIN = 6;
+export const RIBBON = 6;
 export const GAP = 4;
-export const PAD = 4;
 
-// Panel sizes (view px) and the inner geometry the HUD draws with.
-export const POWER = Object.freeze({ w: 98, h: 25, icon: { x: PAD, y: PAD }, bar: { x: 16, y: 6, w: 64, h: 5 }, value: { x: 83, y: 6 }, pips: { y: 12 }, miracles: { x: 16, y: 15, step: 17 } });
-export const ALIGN = Object.freeze({ w: 92, h: 18, evil: { x: PAD, y: 5 }, scale: { x: 14, y: 6, w: 64, h: 5 }, good: { x: 81, y: 5 }, caret: { y: 12 } });
-export const RIVAL = Object.freeze({ w: 96, h: 25, bar: { x: PAD, y: 6, w: 56, h: 5 }, value: { x: 63, y: 6 }, icon: { x: 83, y: PAD }, legend: { y: 15 } });
-export const CREATURE = Object.freeze({
-  w: 72, h: 47,
-  icon: { x: PAD, y: PAD },
-  lean: { evil: { x: 19, y: 6 }, scale: { x: 28, y: 7, w: 28, h: 4 }, good: { x: 58, y: 6 }, caret: { y: 12 } },
-  needs: { x: PAD, y: 19, step: 8, bar: { x: 14, w: 54, h: 4, dy: 2 } },
-  weakTab: { w: 26, h: 9 },
-});
-export const DEBUG = Object.freeze({ minW: 96, maxW: 156, line: 7 });
-/** Debug panel px above its table: padding, title, three needs, the state line and the rule. */
-export const DEBUG_TOP = PAD + 8 + 4 * 7 + 3;
-export const BANNER = Object.freeze({ maxW: 236, h: 40 });
-/** Build bar (bottom-right): a header row (label, wood stock), then one slot per building kind. */
-const B = { kinds: 3, slot: { w: 21, h: 22 }, gap: 2, pad: 3, head: 9, icon: { x: 4, y: 2 }, key: { x: 2, y: 2 }, cost: { y: 14 } };
-export const BUILD = Object.freeze({
-  ...B,
-  w: B.pad * 2 + B.kinds * B.slot.w + (B.kinds - 1) * B.gap,
-  h: B.pad * 2 + B.head + B.slot.h,
-});
+export const VILLAGE_CARD = Object.freeze({ w: 128, h: 40, scale: { x: 20, y: 27, w: 88, h: 4 } });
+export const GOAL = Object.freeze({ w: 170, h: 28, narrow: 118, bar: { x: 34, y: 11, h: 7 } });
+export const GIANT = Object.freeze({ w: 132, narrow: 50, h: 54, bar: { x: 62, y: 22, step: 9, w: 60, h: 4 } });
+export const MIRACLES = Object.freeze({ w: 168, h: 46, bar: { x: 20, y: 9, w: 118, h: 5 }, slot: { x: 9, y: 19, w: 36, h: 20, step: 38 } });
+export const BUILD = Object.freeze({ w: 132, h: 54, slot: { x: 6, y: 8, w: 39, h: 40, step: 41 } });
+export const BUTTON = 18;
+export const EDGE = Object.freeze({ h: 20 });
+/** Debug panel (src/ui/debug.js). */
+export const DEBUG = Object.freeze({ w: 156, line: 7 });
+export const MENU = Object.freeze({ w: 300, h: 268, row: 27, side: 16 });
 
 export const clamp01 = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 export const clampSigned = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
+export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export const contains = (r, x, y) => !!r && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+/** A card with the ribbon above it. */
+export const withRibbon = (r) => ({ x: r.x, y: r.y - RIBBON, w: r.w, h: r.h + RIBBON });
 
-/** The region panels must stay out of: the middle half of the view on both axes. */
-export function centerRegion(W, H) {
-  return { x: W / 4, y: H / 4, w: W / 2, h: H / 2 };
-}
+/** Panel rects for a W x H layer. giant: there is a creature; debug: its mind panel is open. */
+export function layout(W, H, { giant = true, debug = false } = {}) {
+  const top = MARGIN + RIBBON;
+  const village = { x: MARGIN, y: top, w: VILLAGE_CARD.w, h: VILLAGE_CARD.h };
+  const pause = { x: W - MARGIN - BUTTON, y: MARGIN + 2, w: BUTTON, h: BUTTON };
+  const sound = { ...pause, x: pause.x - BUTTON - 3 };
+  // the goal sits in the middle, moved and narrowed to stay between the village and the buttons
+  const left = village.x + village.w + 20, room = sound.x - GAP - left;
+  const goal = { x: 0, y: top, w: Math.max(GOAL.narrow, Math.min(GOAL.w, room)), h: GOAL.h };
+  goal.x = Math.max(left, Math.min(Math.round((W - goal.w) / 2), sound.x - GAP - goal.w));
 
-export function overlaps(a, b) {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
-export function contains(r, x, y) {
-  return !!r && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
-}
-
-/**
- * Panel rects for a W x H view. opts.creature: draw the creature panel; opts.weak: add the weak
- * tab above it; opts.debug: the debug panel is open; opts.build: the build bar sits in the
- * bottom-right corner (the debug panel then stops above it). The alignment scale drops to a second
- * row when the top row is too narrow for all three panels side by side.
- */
-export function layout(W, H, { creature = true, weak = false, debug = false, debugLines = Infinity, build = false } = {}) {
-  const power = { x: MARGIN, y: MARGIN, w: POWER.w, h: POWER.h };
-  const rival = { x: W - MARGIN - RIVAL.w, y: MARGIN, w: RIVAL.w, h: RIVAL.h };
-  let align = { x: Math.round((W - ALIGN.w) / 2), y: MARGIN, w: ALIGN.w, h: ALIGN.h };
-  if (align.x < power.x + power.w + GAP || align.x + align.w > rival.x - GAP) {
-    align = { ...align, y: MARGIN + Math.max(power.h, rival.h) + GAP };
-  }
-  const topBottom = Math.max(power.y + power.h, rival.y + rival.h, align.y + align.h);
-  const out = { W, H, power, align, rival, creature: null, weakTab: null, debug: null, center: centerRegion(W, H) };
-  if (creature) {
-    out.creature = { x: MARGIN, y: H - MARGIN - CREATURE.h, w: CREATURE.w, h: CREATURE.h };
-    if (weak) out.weakTab = { x: out.creature.x + CREATURE.w - CREATURE.weakTab.w - 3, y: out.creature.y - CREATURE.weakTab.h + 1, ...CREATURE.weakTab };
-  }
-  if (build) {
-    out.build = { x: W - MARGIN - BUILD.w, y: H - MARGIN - BUILD.h, w: BUILD.w, h: BUILD.h };
-    out.buildSlots = [];
-    for (let i = 0; i < BUILD.kinds; i++) {
-      out.buildSlots.push({ x: out.build.x + BUILD.pad + i * (BUILD.slot.w + BUILD.gap), y: out.build.y + BUILD.pad + BUILD.head, w: BUILD.slot.w, h: BUILD.slot.h });
-    }
-  } else {
-    out.build = null;
-    out.buildSlots = [];
-  }
+  const base = (h) => H - MARGIN - h;
+  const small = W < GIANT.w + MIRACLES.w + BUILD.w + 2 * MARGIN + 2 * GAP;
+  const giantCard = giant ? { x: MARGIN, y: base(GIANT.h), w: small ? GIANT.narrow : GIANT.w, h: GIANT.h, small } : null;
+  const build = { x: W - MARGIN - BUILD.w, y: base(BUILD.h), w: BUILD.w, h: BUILD.h };
+  const from = giantCard ? giantCard.x + giantCard.w + GAP : MARGIN, to = build.x - GAP;
+  const mx = Math.round((W - MIRACLES.w) / 2);
+  const miracles = { x: Math.max(from, Math.min(mx, to - MIRACLES.w)), y: base(MIRACLES.h), w: MIRACLES.w, h: MIRACLES.h };
+  const slots = (r, s, n) => Array.from({ length: n }, (_, i) => ({ x: r.x + s.x + i * s.step, y: r.y + s.y, w: s.w, h: s.h }));
+  const L = {
+    W, H, village, goal, sound, pause, giant: giantCard, miracles, build,
+    miracleSlots: slots(miracles, MIRACLES.slot, 4),
+    buildSlots: slots(build, BUILD.slot, 3),
+    /** Where the advisors' faces start, and how low their words may reach. */
+    advice: { x: MARGIN, y: village.y + village.h + 12, bottom: (giantCard ? giantCard.y : H) - 14 },
+    edgeY: Math.round(H * 0.4),
+    debug: null,
+  };
   if (debug) {
-    // right-hand column, at most a quarter of the view wide so it stays out of the central region
-    const w = Math.max(DEBUG.minW, Math.min(DEBUG.maxW, Math.floor(W / 4) - 6));
-    const y = rival.y + rival.h + GAP;
-    // as tall as its lines need (header, needs, state, rule, then the table), at most to the bottom
-    // (or to the build bar's top edge)
-    const want = DEBUG_TOP + debugLines * DEBUG.line + PAD;
-    const bottom = out.build ? out.build.y - GAP : H - MARGIN;
-    out.debug = { x: W - MARGIN - w, y, w, h: Math.max(DEBUG.line * 3, Math.min(want, bottom - y)) };
+    const y = pause.y + pause.h + GAP;
+    L.debug = { x: W - MARGIN - DEBUG.w, y, w: DEBUG.w, h: build.y - RIBBON - GAP - y };
   }
-  // win banner: centred in the band under the top row, clear of the view's centre
-  const bw = Math.min(W - 2 * MARGIN, BANNER.maxW);
-  out.banner = { x: Math.round((W - bw) / 2), y: topBottom + GAP + 2, w: bw, h: BANNER.h };
-  out.topBottom = topBottom;
-  return out;
+  return L;
 }
 
-/** HUD panel rects that capture the pointer (the hand must not act through them). */
-export function captureRects(L) {
-  return [L.power, L.align, L.rival, L.creature, L.weakTab, L.debug, L.build].filter(Boolean);
+/** Rects of the game panels that keep the pointer (the hand must not act through them). */
+export function panelRects(L) {
+  return [withRibbon(L.village), { ...withRibbon(L.goal), x: L.goal.x - 14, w: L.goal.w + 14 }, L.sound, L.pause, L.giant && withRibbon(L.giant), withRibbon(L.miracles), withRibbon(L.build), L.debug].filter(Boolean);
+}
+
+/** The pause menu's rect and the parts of it that take a click. */
+export function menuLayout(W, H) {
+  const w = MENU.w, h = Math.min(MENU.h, H - 16);
+  const r = { x: Math.round((W - w) / 2), y: Math.max(14, Math.round((H - h) / 2) + 6), w, h: 0 };
+  const short = H < MENU.h + 24; // no room for the four how-to-play rows: the settings alone
+  const rows = r.y + 20, set = short ? rows : rows + 12 + 4 * MENU.row + 6;
+  const x1 = r.x + MENU.side, x2 = r.x + 174;
+  const items = [
+    { id: 'volume', kind: 'slider', label: 'Sound', x: x1, y: set + 16, w: 142, h: 13, track: { x: x1 + 58, w: 70 } },
+    { id: 'uiSize', kind: 'slider', label: 'Menu size', x: x1, y: set + 31, w: 142, h: 13, track: { x: x1 + 58, w: 70 } },
+    { id: 'hints', kind: 'toggle', label: 'Hints', x: x2, y: set + 16, w: 110, h: 13 },
+    { id: 'effects', kind: 'toggle', label: 'Shake and flash', x: x2, y: set + 31, w: 110, h: 13 },
+    { id: 'edgePan', kind: 'toggle', label: 'Edge scrolling', x: x2, y: set + 46, w: 110, h: 13 },
+    { id: 'close', kind: 'button', label: 'Keep playing', x: r.x + 90, y: set + 66, w: 120, h: 22 },
+  ];
+  r.h = set + 66 + 22 + 12 - r.y;
+  return { r, short, rows, set, items };
 }
 
 // ---------------------------------------------------------------- values -> pixels
-
-/** Filled pixels of a bar `inner` px long for value v in [0, max]. */
+/** Filled pixels of a bar `inner` px long for value v in [0, max]; anything above 0 shows a pixel. */
 export function barFill(v, max, inner) {
-  if (!(max > 0)) return 0;
-  return Math.round(clamp01(v / max) * inner);
+  if (!(max > 0) || !(v > 0)) return 0;
+  return Math.max(1, Math.round(clamp01(v / max) * inner));
 }
-
-/** Tick position (px from the bar's inner left edge) for a cost on a bar of capacity max. */
-export function tickX(cost, max, inner) {
-  return Math.min(inner - 1, Math.max(0, Math.round(clamp01(cost / max) * inner) - 1));
-}
-
-/** Signed scale: half = px either side of centre. Returns { fill (signed px), caret (px from the
- * scale's left edge) }. */
+/** Signed scale w px wide: signed fill from the centre. */
 export function signedFill(v, w) {
-  const half = Math.floor(w / 2);
-  const a = clampSigned(v);
-  const fill = Math.round(Math.abs(a) * half) * Math.sign(a);
-  return { fill, caret: Math.min(w - 1, Math.max(0, half + fill - (fill > 0 ? 1 : 0))) };
+  return Math.round(clampSigned(v) * Math.floor(w / 2)) || 0;
 }
-
-/** Belief bar: total fill and the impress share of it (scare is the rest). */
+/** Belief bar: total fill and the share of it won by wonder; fear is the rest. */
 export function beliefFill(belief, mix, inner) {
   const fill = barFill(belief, 1, inner);
-  const im = Math.max(0, Number.isFinite(mix?.impress) ? mix.impress : 0);
-  const sc = Math.max(0, Number.isFinite(mix?.scare) ? mix.scare : 0);
-  const impress = im + sc > 0 ? Math.round((fill * im) / (im + sc)) : fill; // no mix recorded: one colour, as the world belief bar does
-  return { fill, impress, scare: fill - impress, impressShare: im + sc > 0 ? im / (im + sc) : 0 };
+  const im = Math.max(0, Number.isFinite(mix?.impress) ? mix.impress : 0), sc = Math.max(0, Number.isFinite(mix?.scare) ? mix.scare : 0);
+  const impress = im + sc > 0 ? Math.round((fill * im) / (im + sc)) : fill;
+  return { fill, impress, scare: fill - impress };
 }
-
-/** Whole-number percent for display. */
-export const pct = (v) => Math.round(clamp01(v) * 100);
+/** Whole percent, rounded down so 100 shows only when it is won. */
+export const pct = (v) => Math.floor(clamp01(v) * 100 + 1e-6);
+/** A count short enough for a card: 340, 9999, 15k. */
+export const short = (n) => (n >= 10000 ? `${Math.floor(n / 1000)}k` : String(Math.floor(Math.max(0, n) || 0)));

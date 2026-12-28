@@ -101,6 +101,8 @@ export default async function audio(t, game) {
     ['miracle-cast', { miracle: 'fire', ...at }, ['miracle-fire']],
     ['miracle-cast', { miracle: 'heal', ...at }, ['miracle-heal']],
     ['miracle-cast', { miracle: 'lightning', ...at }, ['miracle-lightning']],
+    ['miracle-fizzle', { miracle: 'rain', cost: 15, power: 3, ...at }, ['miracle-fizzle']],
+    ['building-destroyed', { buildingId: -1, kind: 'house', ...at }, ['building-destroyed']],
     ['building-placed', { buildingId: hut.id, kind: 'hut' }, ['building-placed']],
     ['building-complete', { buildingId: hut.id, kind: 'hut' }, ['building-complete']],
     ['villager-died', { id: villager.id, cause: 'thrown' }, ['villager-died']],

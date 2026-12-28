@@ -4,7 +4,8 @@
 // (src/audio/map.js); update(dt) rate-limits, voice-caps and distance-attenuates them into
 // `queue` (src/audio/queue.js). Key `KeyM` toggles mute.
 // Frame side (browser only): draw() reads `?mute=1` once, arms the first-gesture unlock that creates
-// the AudioContext (src/audio/player.js), and plays or drops whatever the sim queued.
+// the AudioContext (src/audio/player.js), passes on game.settings.volume when it changes, and plays or
+// drops whatever the sim queued.
 import { mapEvent, AUDIO_EVENTS } from '../audio/map.js';
 import { createSoundQueue } from '../audio/queue.js';
 import { createPlayer, muteFlag } from '../audio/player.js';
@@ -41,11 +42,12 @@ export function create(game) {
       if (failed || typeof window === 'undefined') return;
       try {
         if (!player) {
-          player = createPlayer();
+          player = createPlayer({ volume: game.settings.volume });
           if (muteFlag(window.location?.search)) sys.muted = true;
           player.attach(window);
         }
         if (player.muted !== sys.muted) player.setMuted(sys.muted);
+        if (player.volume !== game.settings.volume) player.setVolume(game.settings.volume);
         if (sys.muted || !player.ready) return;
         for (const r of reqs) if (q.time - r.time <= AUDIO.staleAfter) player.play(r);
       } catch (err) {

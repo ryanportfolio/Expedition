@@ -1,37 +1,29 @@
-// UI check: node only, no browser. Checks the HUD layout for 640x360, 640x323 and 480x360 views
-// (every panel inside the view, clear of the central region and of each other), the state -> widget
-// mapping (bar lengths, ticks, scale markers, belief split) for edge values, that a full render
-// draws exactly the computed bar fills into the view buffer, the thought icons for every brain verb
-// and target, the debug panel toggle, the win banner (once per session, Enter dismisses, a click only
-// after the delay), the title flow (click or Enter -> 'play', one game-start), uiCapture over HUD
-// panels, gating (no UI pixels with the screen unset, the title alone on 'title', the HUD in 'play'),
-// that the HUD drawn through the engine's test LUT leaves no transparent pixel, the won meter (full,
-// "converted by awe" / "converted by fear"), the build bar and placement flow through input.synth
-// (keys 1-4 and slot clicks pick, red ghost and reason over water, straight from that refused click
-// to a valid tile no refused reason remains, green ghost and a new blueprint on open village ground,
-// no grab while a kind is picked, Esc and right click put it away), and that update() and the input handlers
-// touch no DOM and never call Math.random.
-// Exits 1 and prints each failing check.
+// UI check: node only, no browser. Checks, for window sizes from 800x600 to 2560x1440 and every menu
+// size: each panel inside the layer, clear of the others and of the middle of the view; the value
+// mapping (bar lengths, scales, belief split) at edge values; that the panels drawn in the layer hold
+// exactly the computed fills; that the layer keeps its size when the world zooms and is not redrawn
+// when nothing changed; tips for every panel, with no line wider than its paper; the title, pause menu,
+// settings and win card by mouse and by keys; what holds the pointer; the advisors' words and their
+// cross; the markers for a village off screen; planning a building through input.synth; the thought
+// icons; the debug panel; and that update() and the input handlers touch no DOM and never call
+// Math.random. Exits 1 and prints each failing check.
 //
 //   node scripts/check-ui.mjs
 import { readFileSync, readdirSync } from 'node:fs';
 import { registerPainters, getSprite, placeholderSprite } from '../src/art/registry.js';
-import * as uiPainter from '../src/art/painters/ui.js';
-import { idx } from '../src/art/palette.js';
 import { VERBS, TARGETS } from '../src/creature/brain.js';
-import { layout, captureRects, overlaps, contains, barFill, tickX, signedFill, beliefFill, POWER, ALIGN, RIVAL } from '../src/ui/layout.js';
-import { FILL } from '../src/ui/hud.js';
+import { layout, panelRects, menuLayout, withRibbon, overlaps, contains, barFill, signedFill, beliefFill, pct, short } from '../src/ui/layout.js';
+import { layerScale } from '../src/ui/layer.js';
+import { textWidth, wrap, GOLD, RED, GREEN, PAPER } from '../src/ui/theme.js';
+import { titleRects, winRects } from '../src/ui/screens.js';
 import { thoughtView } from '../src/ui/bubble.js';
-import { tableLines } from '../src/ui/debug.js';
-import { count, drawText, measure } from '../src/ui/draw.js';
+import { drawText, measure } from '../src/ui/draw.js';
 import { FONTS } from 'pixelfx';
-import * as buildingPainter from '../src/art/painters/buildings.js';
-import { BUILD_KINDS, costOf, reasonText, footprint } from '../src/ui/build.js';
+import { BUILD_KINDS, costOf, reasonText } from '../src/ui/build.js';
 import { KINDS } from '../src/village/config.js';
-import { makeTestLut } from '../src/dev/test-art.js';
+import { createSettings } from '../src/settings.js';
 
-registerPainters(uiPainter);
-registerPainters(buildingPainter); // the placement ghost is the building's own sprite
+for (const f of readdirSync('src/art/painters')) registerPainters(await import(`../src/art/painters/${f}`));
 const { createGame } = await import('../src/game.js');
 
 let failed = 0, passed = 0;
@@ -44,510 +36,317 @@ const section = (name, fn) => {
   try { fn(); } catch (err) { failed++; console.log(`FAIL [${name}] threw: ${err?.stack || err}`); }
 };
 const DT = 1 / 30;
-const inside = (r, W, H) => r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H;
+const WINDOWS = [[1920, 1080], [1920, 940], [1280, 720], [1366, 650], [1024, 768], [800, 600], [2560, 1440]];
 
-// view (game px) -> device size at scale 3, dpr 1
-const VIEWS = [[640, 360], [640, 323], [480, 360]];
-function newGame({ view = [640, 360], creature = false, screen = 'play' } = {}) {
+function newGame({ window = [1920, 1080], play = true, setup = true } = {}) {
   const game = createGame({ seed: 2 });
-  game.display.setDevice(view[0] * 3, view[1] * 3, 1);
-  if (screen) game.state.screen = screen; // the UI draws only in play; node games start with it unset
-  if (creature) { game.systems.village.setup(); game.systems.creature.setup(); }
+  game.display.setDevice(...window, 1);
+  if (setup) { game.systems.village.setup(); game.systems.creature.setup(); }
+  if (play) game.state.screen = 'play'; // node games start with the screen unset
+  const t = game.world.sites.temple;
+  game.camera.centerOn(t.x, t.y, game.world.heightAt(t.x, t.y));
   return game;
 }
 const run = (game, seconds) => game.clock.run(Math.max(1, Math.round(seconds / DT)), game.tick);
+const show = (game) => { game.renderer.render(); return game.systems.ui.last; };
+const key = (game, code) => { game.input.synth.keyDown(code); game.input.synth.keyUp(code); };
+/** Moves the pointer to the middle of a layer rect. */
+const point = (game, r) => { const v = game.systems.ui.toView(r.x + (r.w >> 1), r.y + (r.h >> 1)); game.input.synth.move(v.sx, v.sy); };
+const click = (game, r) => { point(game, r); game.input.synth.down(0); game.input.synth.up(0); };
+const hit = (game, id) => game.systems.ui.hits().find((h) => h.id === id)?.rect;
+const count = (layer, r, c) => { let n = 0; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (layer.data[y * layer.w + x] === c) n++; return n; };
 
-// ------------------------------------------------------------------ layout
 section('layout', () => {
-  for (const [W, H] of VIEWS) {
-    for (const opts of [{}, { creature: true, weak: true, debug: true }, { creature: false, debug: true }, { creature: true, weak: true, debug: true, build: true }, { creature: false, build: true }]) {
-      const L = layout(W, H, opts);
-      const tag = `${W}x${H} ${JSON.stringify(opts)}`;
-      ok(L.center.x === W / 4 && L.center.w === W / 2 && L.center.y === H / 4 && L.center.h === H / 2, `${tag}: center region is the middle half`);
-      const rects = captureRects(L);
-      ok(rects.length >= 3, `${tag}: at least the three top panels`);
-      for (const [name, r] of Object.entries({ power: L.power, align: L.align, rival: L.rival, creature: L.creature, weakTab: L.weakTab, debug: L.debug, banner: L.banner, build: L.build })) {
-        if (!r) continue;
-        ok(inside(r, W, H), `${tag}: ${name} ${JSON.stringify(r)} inside the view`);
-        ok(!overlaps(r, L.center), `${tag}: ${name} ${JSON.stringify(r)} clear of the center region ${JSON.stringify(L.center)}`);
-      }
-      const panels = [L.power, L.align, L.rival, L.creature, L.debug, L.build].filter(Boolean);
-      if (opts.build) ok(L.buildSlots.length === BUILD_KINDS.length && L.buildSlots.every((r) => contains(L.build, r.x, r.y) && contains(L.build, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: ${BUILD_KINDS.length} build slots inside the bar`);
-      for (let i = 0; i < panels.length; i++) for (let j = i + 1; j < panels.length; j++) {
-        ok(!overlaps(panels[i], panels[j]), `${tag}: panels ${i} and ${j} do not overlap`);
-      }
-      if (L.banner) for (const p of panels) ok(!overlaps(L.banner, p), `${tag}: the win banner covers no panel`);
+  for (const [dw, dh] of WINDOWS) for (const size of [-1, 0, 1]) {
+    const s = layerScale(dw, dh, size), W = Math.floor(dw / s), H = Math.floor(dh / s);
+    for (const giant of [true, false]) {
+      const L = layout(W, H, { giant }), tag = `${dw}x${dh} size ${size} (${W}x${H})`;
+      const rects = panelRects(L), mid = { x: W * 0.36, y: H * 0.36, w: W * 0.28, h: H * 0.28 };
+      rects.forEach((r, i) => {
+        ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${tag}: panel ${i} ${JSON.stringify(r)} inside`);
+        ok(!overlaps(r, mid), `${tag}: panel ${i} ${JSON.stringify(r)} clear of the middle`);
+        for (let j = i + 1; j < rects.length; j++) ok(!overlaps(r, rects[j]), `${tag}: panels ${i} and ${j} apart (${JSON.stringify([r, rects[j]])})`);
+      });
+      ok(L.miracleSlots.every((r) => contains(L.miracles, r.x, r.y) && contains(L.miracles, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: miracles inside their card`);
+      ok(L.buildSlots.every((r) => contains(L.build, r.x, r.y) && contains(L.build, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: buildings inside their card`);
     }
+    const M = menuLayout(W, H);
+    ok(M.r.x >= 0 && M.r.y >= 12 && M.r.y + M.r.h <= H && M.items.every((i) => contains(M.r, i.x, i.y) && contains(M.r, i.x + i.w - 1, i.y + i.h - 1)), `${dw}x${dh} size ${size}: the menu and its controls fit (${JSON.stringify(M.r)} in ${W}x${H})`);
+    const T = titleRects(W, H);
+    ok(T.title.x >= 0 && T.play.y + T.play.h <= H, `${dw}x${dh} size ${size}: the title fits`);
   }
-  // a top row too narrow for three panels drops the alignment scale to a second row
-  const narrow = layout(300, 200);
-  ok(narrow.align.y > narrow.power.y + narrow.power.h && !overlaps(narrow.align, narrow.power) && !overlaps(narrow.align, narrow.rival), 'narrow view: alignment scale moves below the top row');
-  // the layout check itself rejects a rect in the center (the checks above would see it)
-  ok(overlaps({ x: 300, y: 170, w: 10, h: 10 }, layout(640, 360).center), 'overlap test catches a rect in the center');
+  ok(layerScale(1920, 1080) === 3 && layerScale(1920, 940) === 3 && layerScale(1280, 720) === 2 && layerScale(2560, 1440) === 4, 'letters are 3 device px a stroke at 1080p, 2 at 720p, 4 at 1440p');
+  ok(layerScale(1920, 1080, 1) === 4 && layerScale(1920, 1080, -1) === 2, 'the menu size setting moves it a step either way');
 });
 
-// ------------------------------------------------------------------ value mapping
 section('value mapping', () => {
-  const inner = POWER.bar.w;
-  ok(barFill(0, 100, inner) === 0 && barFill(100, 100, inner) === inner && barFill(25, 100, inner) === 16 && barFill(60, 100, inner) === 38, 'power 0 / 100 / 25 / 60 -> 0 / 64 / 16 / 38 px');
-  ok(barFill(150, 100, inner) === inner && barFill(-5, 100, inner) === 0 && barFill(NaN, 100, inner) === 0 && barFill(undefined, 100, inner) === 0, 'power past the cap, negative, NaN and missing clamp');
-  ok(barFill(50, 0, inner) === 0, 'zero capacity fills nothing');
-  ok(tickX(15, 100, inner) === 9 && tickX(20, 100, inner) === 12 && tickX(30, 100, inner) === 18 && tickX(100, 100, inner) === 63 && tickX(0, 100, inner) === 0, 'cost ticks sit on the last pixel the cost fills');
-  const w = ALIGN.scale.w;
-  const a = (v) => signedFill(v, w);
-  ok(a(-1).fill === -32 && a(-1).caret === 0, `alignment -1: full evil, caret at the left end (${JSON.stringify(a(-1))})`);
-  ok(a(0).fill === 0 && a(0).caret === 32, `alignment 0: empty, caret at the centre (${JSON.stringify(a(0))})`);
-  ok(a(1).fill === 32 && a(1).caret === 63, `alignment +1: full good, caret at the right end (${JSON.stringify(a(1))})`);
-  ok(a(0.4).fill === 13 && a(-0.4).fill === -13 && a(5).fill === 32 && a(NaN).fill === 0, 'alignment 0.4 / -0.4 / 5 / NaN -> 13 / -13 / 32 / 0');
-  const bi = RIVAL.bar.w;
-  const b = (v, mix) => beliefFill(v, mix, bi);
-  ok(b(0, { impress: 0, scare: 0 }).fill === 0, 'belief 0: empty');
-  ok(b(1, { impress: 1, scare: 0 }).impress === bi && b(1, { impress: 1, scare: 0 }).scare === 0, 'belief 1 by awe alone: all impress');
-  ok(b(1, { impress: 0, scare: 1 }).scare === bi && b(1, { impress: 0, scare: 1 }).impress === 0, 'belief 1 by fear alone: all scare');
-  const half = b(0.5, { impress: 0.3, scare: 0.2 });
-  ok(half.fill === 28 && half.impress === 17 && half.scare === 11, `belief 0.5 split 3:2 -> 28 = 17 + 11 (${JSON.stringify(half)})`);
-  ok(b(0.55, 'garbage').fill === 31 && b(NaN, null).fill === 0, 'bad mix and NaN belief do not throw');
+  ok(barFill(0, 100, 118) === 0 && barFill(100, 100, 118) === 118 && barFill(0.1, 100, 118) === 1 && barFill(150, 100, 118) === 118 && barFill(NaN, 100, 118) === 0 && barFill(50, 0, 118) === 0, 'bars: empty, full, a sliver for any amount, clamped, NaN and no capacity');
+  ok(signedFill(-1, 88) === -44 && signedFill(1, 88) === 44 && signedFill(0, 88) === 0 && signedFill(NaN, 88) === 0 && signedFill(9, 88) === 44, 'the kind and cruel scale from end to end');
+  const h = beliefFill(0.5, { impress: 0.3, scare: 0.2 }, 100);
+  ok(h.fill === 50 && h.impress === 30 && h.scare === 20, `belief 0.5 split 3:2 (${JSON.stringify(h)})`);
+  ok(beliefFill(0.5, 'garbage', 100).impress === 50 && beliefFill(NaN, null, 100).fill === 0, 'a bad mix does not throw');
+  ok(pct(0.999) === 99 && pct(1) === 100 && pct(0.29) === 29, '100% only when it is won');
+  ok(short(9999) === '9999' && short(20000) === '20k' && short(NaN) === '0', 'long counts are shortened');
 });
 
-// ------------------------------------------------------------------ icons
 section('thought icons', () => {
   for (const v of VERBS) ok(getSprite('ui-verb', { verb: v }) !== placeholderSprite(), `verb icon for ${v}`);
   for (const t of TARGETS) ok(getSprite('ui-target', { target: t }) !== placeholderSprite(), `target icon for ${t}`);
-  for (const k of ['glow', 'jag']) ok(getSprite('ui-mark', { kind: k }) !== placeholderSprite(), `mark ${k}`);
-  for (const s of [1, 2]) ok(getSprite('ui-bubble', { slots: s }) !== placeholderSprite(), `bubble with ${s} slots`);
   ok(getSprite('ui-verb', { verb: 'teleport' }) === placeholderSprite(), 'an unknown verb falls back to the placeholder (so the checks above can fail)');
-  const tv = thoughtView({ key: 'eat:grain', judged: 'eat:villager', feedback: 'slap' });
-  ok(tv.verb === 'eat' && tv.target === 'villager' && tv.mark === 'jag', `after a slap the judged action shows with the jagged mark (${JSON.stringify(tv)})`);
-  const tv2 = thoughtView({ key: 'water:field', judged: 'water:field', feedback: null });
-  ok(tv2.verb === 'water' && tv2.target === 'field' && tv2.mark === null, 'without feedback the current action shows, no mark');
-  ok(thoughtView({ key: 'haul:wood', judged: 'haul:wood', feedback: 'stroke' }).mark === 'glow', 'a stroke shows the glow mark');
-  ok(thoughtView({ key: null, judged: null }) === null && thoughtView(null) === null, 'no action, no bubble');
+  const tv = thoughtView({ key: 'eat:grain', judged: 'haul:wood', feedback: 'slap' });
+  ok(tv.verb === 'haul' && tv.target === 'wood' && tv.mark === 'jag', `after a slap the judged action shows with the jagged mark (${JSON.stringify(tv)})`);
+  ok(thoughtView({ key: null }) === null && thoughtView(null) === null, 'no action, no bubble');
 });
 
-// ------------------------------------------------------------------ render matches state
-function renderCheck(view, st) {
-  const game = newGame({ view, creature: true });
-  Object.assign(game.state, st);
-  const cs = game.systems.creature;
-  game.events.emit('stroke', { creatureId: cs.entity.id, strength: 1 });
-  run(game, DT);
-  game.renderer.render();
-  const ui = game.systems.ui, last = ui.last, buf = game.renderer.view.data, { w: W, h: H } = game.display;
-  const lut = game.renderer.lut;
-  const tag = `${W}x${H}`;
-  ok(W === view[0] && H === view[1], `${tag}: view size`);
-  const hud = last.hud;
-  const P = hud.power;
-  const wantP = barFill(st.power, 100, POWER.bar.w);
-  ok(P.fill === wantP, `${tag}: power ${st.power} -> ${P.fill} px (want ${wantP})`);
-  const body = { ...P.rect, y: P.rect.y + 1, h: P.rect.h - 1 }, top = { ...P.rect, h: 1 };
-  const cBody = lut[idx(...FILL.power.slice(0, 2))], cLit = lut[idx(FILL.power[0], FILL.power[2])];
-  ok(count(buf, W, H, body, cBody) === wantP * (P.rect.h - 1) && count(buf, W, H, top, cLit) === wantP, `${tag}: power bar pixels in the frame = ${wantP} columns`);
-  const A = hud.align, wantA = signedFill(st.alignment, ALIGN.scale.w).fill;
-  // Both fills are counted on every frame: a negative alignment draws only the evil fill, so a check
-  // of the good fill alone (0 px wanted) would pass a frame with no fill at all.
-  const goodBody = lut[idx(FILL.good[0], FILL.good[1])], evilBody = lut[idx(FILL.evil[0], FILL.evil[1])];
-  const aBody = { ...A.rect, y: A.rect.y + 1, h: A.rect.h - 1 };
-  const goodPx = count(buf, W, H, aBody, goodBody), evilPx = count(buf, W, H, aBody, evilBody);
-  ok(A.fill === wantA && goodPx === Math.max(0, wantA) * aBody.h && evilPx === Math.max(0, -wantA) * aBody.h,
-    `${tag}: alignment ${st.alignment} -> ${A.fill} px fill in the frame (want ${wantA}; good ${goodPx} px, evil ${evilPx} px)`);
-  const R = hud.rival, wantR = beliefFill(st.belief, st.beliefMix, RIVAL.bar.w);
-  const rb = { ...R.rect, y: R.rect.y + 1, h: R.rect.h - 1 };
-  ok(R.fill === wantR.fill && count(buf, W, H, rb, R.impressColor) === wantR.impress * rb.h && count(buf, W, H, rb, R.scareColor) === wantR.scare * rb.h,
-    `${tag}: belief ${st.belief} -> ${wantR.impress} awe + ${wantR.scare} fear px in the frame`);
-  const needs = cs.state().needs;
-  for (const [n, d] of Object.entries(hud.creature.needs)) {
-    const want = barFill(needs[n], 1, d.rect.w);
-    ok(d.fill === want && count(buf, W, H, { ...d.rect, y: d.rect.y + 1, h: d.rect.h - 1 }, d.color) >= want * (d.rect.h - 1), `${tag}: ${n} ${needs[n].toFixed(3)} -> ${d.fill} px`);
-  }
-  ok(hud.creature.lean.fill === signedFill(cs.brain.alignmentLean(), 28).fill, `${tag}: creature lean marker matches the brain (${cs.brain.alignmentLean().toFixed(3)})`);
-  ok(last.bubble && last.bubble.view.mark === 'glow', `${tag}: after a stroke the bubble shows the glow mark (${JSON.stringify(last.bubble?.view)})`);
-  return game;
-}
-section('render matches state', () => {
-  const st = { power: 60, alignment: 0.4, belief: 0.55, beliefMix: { impress: 0.35, scare: 0.2 } };
-  for (const v of VIEWS) renderCheck(v, st);
-  renderCheck([640, 360], { power: 0, alignment: -1, belief: 0, beliefMix: { impress: 0, scare: 0 } });
-  renderCheck([640, 360], { power: 100, alignment: 1, belief: 1, beliefMix: { impress: 0, scare: 1 } });
-  renderCheck([640, 360], { power: 25, alignment: 0, belief: 0.5, beliefMix: { impress: 0.25, scare: 0.25 } });
-});
-
-section('weak tab', () => {
-  const game = newGame({ creature: true });
-  const cs = game.systems.creature;
-  game.renderer.render();
-  ok(!game.systems.ui.last.hud.creature.weak && !game.systems.ui.layout().weakTab, 'a fed creature shows no weak tab');
-  cs.debug.holdHunger = 1;
-  cs.debug.candidateFilter = (c) => c.key === 'idle:none'; // no meal resets the starving clock
-  run(game, cs.brain.params.weakAfter + 10);
-  game.renderer.render();
-  const L = game.systems.ui.layout(), last = game.systems.ui.last;
-  ok(cs.brain.weak && last.hud.creature.weak && L.weakTab, 'a starving, weak creature shows the weak tab');
-  const hot = game.renderer.lut[idx('fire', 1)];
-  ok(L.weakTab && count(game.renderer.view.data, game.display.w, game.display.h, L.weakTab, hot) > 20, 'the tab is painted');
-});
-
-// ------------------------------------------------------------------ debug panel
-section('debug panel', () => {
-  const game = newGame({ creature: true });
-  const cs = game.systems.creature, ui = game.systems.ui;
-  run(game, 10); // let it pick and do a few actions, then judge the latest
-  game.events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
-  run(game, DT);
-  ok(!ui.layout().debug, 'debug panel starts closed');
-  game.input.synth.keyDown('Backquote'); game.input.synth.keyUp('Backquote');
-  ok(ui.debugOpen && ui.layout().debug, 'backquote opens it');
-  game.renderer.render();
-  const d = ui.last.debug, table = cs.brain.table();
-  ok(d && d.total === tableLines(table).length && d.total > 0, `it lists the brain table (${d?.total} lines for ${table.rows.length} rows)`);
-  ok(d.rows.every((r) => table.rows.some((t) => t.key === r.key && t.situation === r.situation && t.forbidden === r.forbidden)), 'every drawn row is a table row with its forbidden flag');
-  // a short view truncates and scrolls
-  const g2 = newGame({ view: [480, 200], creature: true });
-  const brain = g2.systems.creature.brain;
-  let t = 1000, i = 0;
-  for (const n of ['hunger', 'fatigue', 'boredom']) for (const level of [0.1, 0.5, 0.9]) for (const k of ['eat:grain', 'throw:rock', 'haul:wood', 'water:field', 'smash:building']) {
-    for (const m of ['hunger', 'fatigue', 'boredom']) brain.needs[m] = 0;
-    brain.needs[n] = level;
-    brain.recordAction(k, t);
-    brain.feedback(i++ % 3 ? 'stroke' : 'slap', 1, t);
-    t += 60; // past the credit window: each feedback lands on this action only
-  }
-  const ui2 = g2.systems.ui;
-  ui2.debugOpen = true;
-  g2.renderer.render();
-  const d2 = ui2.last.debug;
-  ok(d2 && d2.total > 40 && d2.shown < d2.total && inside(ui2.layout().debug, 480, 200), `short view: the panel truncates to fit (${d2?.shown} of ${d2?.total} lines)`);
-  const first = d2.rows[0]?.key + d2.rows[0]?.situation;
-  g2.input.synth.keyDown('PageDown'); g2.input.synth.keyUp('PageDown');
-  g2.renderer.render();
-  ok(ui2.last.debug.scroll === 4 && ui2.last.debug.rows[0]?.key + ui2.last.debug.rows[0]?.situation !== first, `PageDown scrolls it (scroll ${ui2.last.debug.scroll})`);
-  for (let k = 0; k < 40; k++) { g2.input.synth.keyDown('PageDown'); g2.input.synth.keyUp('PageDown'); }
-  g2.renderer.render();
-  ok(ui2.last.debug.scroll + ui2.last.debug.shown === ui2.last.debug.total, 'scrolling stops at the last line');
-  game.input.synth.keyDown('Backquote'); game.input.synth.keyUp('Backquote');
-  ok(!ui.debugOpen && !ui.layout().debug, 'backquote closes it');
-});
-
-// ------------------------------------------------------------------ win banner
-section('win banner', () => {
-  const game = newGame();
-  const ui = game.systems.ui, s = game.input.synth;
-  run(game, 1);
-  ok(!ui.bannerOpen, 'no banner before the win');
-  game.state.won = true; game.state.wonHow = 'scare';
-  run(game, DT);
-  ok(ui.bannerOpen && game.state.uiCapture === true, 'won -> the banner opens and holds the pointer');
-  game.renderer.render();
-  ok(ui.last.banner === true, 'the banner is drawn');
-  s.move(320, 300); s.down(0); s.up(0);
-  ok(ui.bannerOpen, 'a click in its first second does not dismiss it');
-  s.keyDown('Enter'); s.keyUp('Enter');
-  ok(!ui.bannerOpen && game.state.uiCapture === false, 'Enter dismisses it and releases the pointer');
-  game.state.won = false; run(game, DT);
-  game.state.won = true; run(game, DT);
-  game.renderer.render();
-  ok(!ui.bannerOpen && ui.last.banner === false, 'it never appears again in the session');
-  // click after the delay
-  const g2 = newGame();
-  g2.state.won = true; g2.state.wonHow = 'impress';
-  run(g2, 1.2);
-  g2.input.synth.move(320, 300); g2.input.synth.down(0); g2.input.synth.up(0);
-  ok(!g2.systems.ui.bannerOpen, 'a click after a second dismisses it');
-});
-
-// ------------------------------------------------------------------ title flow
-section('title flow', () => {
-  const game = newGame({ screen: null });
-  const ui = game.systems.ui, s = game.input.synth;
-  ok(game.state.screen === undefined && game.state.uiCapture === false, 'node (no canvas): starts with the screen unset, not on the title, holding no input');
-  const starts = [];
-  game.events.on('game-start', (p) => starts.push(p));
-  game.state.screen = 'title';
-  run(game, DT);
-  ok(game.state.uiCapture === true, 'title holds the pointer');
-  game.renderer.render();
-  ok(ui.last.title && !ui.last.hud, 'title drawn, HUD hidden');
-  const rock = game.world.query({ kind: 'rock' }).find((r) => !r.ore); // a press held still on an ore rock draws ore instead
-  const v = game.camera.worldToView(rock.x, rock.y, rock.z ?? game.world.heightAt(rock.x, rock.y));
-  s.move(v.sx, v.sy - 3);
-  run(game, DT);
-  s.down(0);
-  ok(game.state.screen === 'play' && starts.length === 1, `a click starts play and emits game-start once (${starts.length})`);
-  ok(game.systems.hand.state.heldId === null, 'the starting click grabs nothing');
-  s.up(0);
-  s.down(0); s.up(0);
-  s.keyDown('Enter'); s.keyUp('Enter');
-  ok(starts.length === 1, 'later clicks and Enter emit nothing more');
-  game.state.screen = 'title';
-  s.keyDown('Enter'); s.keyUp('Enter');
-  ok(game.state.screen === 'play' && starts.length === 2, 'Enter also starts play from the title');
-});
-
-// ------------------------------------------------------------------ uiCapture
-section('uiCapture over HUD panels', () => {
-  const game = newGame({ creature: true });
-  const L = game.systems.ui.layout(), s = game.input.synth;
-  for (const [name, r] of [['power', L.power], ['align', L.align], ['rival', L.rival], ['creature', L.creature]]) {
-    s.move(r.x + 2, r.y + 2);
-    ok(game.state.uiCapture === true, `pointer over the ${name} panel captures`);
-    ok(contains(r, r.x + 2, r.y + 2), `${name} contains its own corner`);
-  }
-  s.move(320, 180);
-  ok(game.state.uiCapture === false, 'pointer over the world does not');
-  s.leave();
-  ok(game.state.uiCapture === false, 'pointer outside the window does not');
-  game.state.uiCapture = true;
-  ok(game.state.uiCapture === true, 'assigning true pins it');
-  game.state.uiCapture = null;
-  ok(game.state.uiCapture === false, 'assigning null hands it back');
-});
-
-// ------------------------------------------------------------------ gating: UI only in play
-// Frame with the ui system's draw replaced by a no-op: what the world alone puts in the view.
-function worldOnly(game) {
-  const ui = game.systems.ui, real = ui.draw;
-  ui.draw = () => {};
-  game.renderer.render();
-  ui.draw = real;
-  return Uint32Array.from(game.renderer.view.data);
-}
-const sameFrame = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-section('gating: UI only in play', () => {
-  const game = newGame({ creature: true, screen: null });
-  const ui = game.systems.ui, s = game.input.synth, st = game.state;
-  st.power = 60; st.belief = 0.5; st.won = true; st.wonHow = 'impress';
-  run(game, DT);
-  const bare = worldOnly(game);
-  game.renderer.render();
-  ok(st.screen === undefined, 'screen starts unset');
-  ok(!ui.last.hud && !ui.last.bubble && !ui.last.build && !ui.last.title && ui.last.banner === false && !ui.last.debug, 'screen unset: no HUD, bubble, build bar, title or banner');
-  ok(sameFrame(game.renderer.view.data, bare), 'screen unset: the frame equals the world-only frame (no UI pixels)');
-  const L = ui.layout();
-  s.move(L.power.x + 2, L.power.y + 2);
-  ok(st.uiCapture === false && !ui.bannerOpen, 'screen unset: the HUD rects and a won game hold no input');
-  s.keyDown('Digit1'); s.keyUp('Digit1');
-  ok(!ui.build.open, 'screen unset: key 1 picks nothing to build');
-  ui.debugOpen = true;
-  game.renderer.render();
-  ok(!ui.last.debug && sameFrame(Uint32Array.from(game.renderer.view.data), worldOnly(game)), 'screen unset: the debug panel stays hidden too');
-  ui.debugOpen = false;
-  st.screen = 'title';
-  run(game, DT);
-  game.renderer.render();
-  ok(ui.last.title && !ui.last.hud && !ui.last.build && !ui.last.bubble && !ui.bannerOpen, 'title: title only (no HUD, bubble, build bar or banner)');
-  for (const [name, r] of [['power', L.power], ['rival', L.rival], ['creature', L.creature]]) {
-    const n = count(game.renderer.view.data, game.display.w, game.display.h, r, game.renderer.lut[idx('ui-parchment', 5)]);
-    ok(n < 10, `title: no ${name} panel body in the frame (${n} parchment pixels)`);
-  }
-  st.screen = 'play';
-  run(game, DT);
-  game.renderer.render();
-  ok(ui.last.hud && ui.last.build && ui.last.bubble, 'play: HUD, build bar and bubble drawn');
-  ok(ui.bannerOpen && ui.last.banner === true, 'play: a game won before play opens its banner once play starts');
-  for (const [name, r] of [['power', L.power], ['rival', L.rival], ['creature', L.creature], ['build', ui.layout().build]]) {
-    const n = count(game.renderer.view.data, game.display.w, game.display.h, r, game.renderer.lut[idx('ui-parchment', 5)]);
-    ok(n > 100, `play: the ${name} panel is in the frame (${n} parchment pixels)`);
-  }
-  ok(!sameFrame(Uint32Array.from(game.renderer.view.data), worldOnly(game)), 'play: the frame differs from the world-only frame');
-});
-
-section('HUD drawn through the engine test LUT stays opaque', () => {
-  const game = newGame({ creature: true });
-  run(game, DT);
-  game.renderer.lut = makeTestLut();
-  game.systems.ui.debugOpen = true;
-  game.state.won = true; run(game, DT);
-  game.systems.ui.pickBuild('house');
-  game.input.synth.move(320, 200);
-  game.renderer.render();
-  const buf = game.renderer.view.data;
-  let clear = 0;
-  for (const v of buf) if (v >>> 24 !== 255) clear++;
-  ok(game.systems.ui.last.hud && game.systems.ui.last.debug && game.systems.ui.last.build, 'HUD, debug panel and build bar drawn');
-  ok(clear === 0, `every view pixel opaque (${clear} transparent)`);
-  const planted = new Uint32Array(256); planted.set(makeTestLut().subarray(0, 33)); // the old 32-entry LUT
-  game.renderer.lut = planted;
-  game.renderer.render();
-  let clear2 = 0;
-  for (const v of game.renderer.view.data) if (v >>> 24 !== 255) clear2++;
-  ok(clear2 > 0, `control: the old LUT (only indices 1..32 set) leaves transparent pixels (${clear2})`);
-});
-
-// ------------------------------------------------------------------ win: belief full, converted
-section('win banner belief', () => {
-  for (const [mix, how] of [[{ impress: 0.35, scare: 0.2 }, 'impress'], [{ impress: 0, scare: 0 }, 'scare'], [{ impress: 0, scare: 0 }, 'impress']]) {
-    const game = newGame({ creature: true });
-    const st = game.state;
+section('panels show the state', () => {
+  for (const window of WINDOWS) {
+    const game = newGame({ window }), st = game.state, layer = game.systems.ui.layer, tag = window.join('x');
     run(game, DT);
-    const pin = () => { st.belief = 0.55; st.beliefMix = mix; };
-    pin(); game.renderer.render();
-    const before = game.systems.ui.last.hud.rival;
-    ok(before.fill === beliefFill(0.55, mix, RIVAL.bar.w).fill && !before.won && before.label === null, `not won: belief 0.55 fills ${before.fill} px, no converted label`);
-    st.won = true; st.wonHow = how;
-    run(game, DT); pin();
-    game.renderer.render();
-    const R = game.systems.ui.last.hud.rival, buf = game.renderer.view.data, { w: W, h: H } = game.display;
-    const rb = { ...R.rect, y: R.rect.y + 1, h: R.rect.h - 1 };
-    const filled = (count(buf, W, H, rb, R.impressColor) + count(buf, W, H, rb, R.scareColor)) / rb.h;
-    const tag = `won by ${how}, mix ${JSON.stringify(mix)}`;
-    ok(game.systems.ui.bannerOpen && R.won && R.belief === 1 && R.fill === RIVAL.bar.w, `${tag}: the banner is up and the meter reads full (${R.fill} of ${RIVAL.bar.w} px) though belief is 0.55`);
-    ok(filled === RIVAL.bar.w, `${tag}: ${filled} filled columns in the frame`);
-    const wantLabel = how === 'scare' ? 'converted by fear' : 'converted by awe';
-    ok(R.label === wantLabel, `${tag}: the panel labels the village ${wantLabel} (${R.label})`);
-    if (!(mix.impress + mix.scare)) ok(how === 'scare' ? R.scare === RIVAL.bar.w : R.impress === RIVAL.bar.w, `${tag}: with no mix recorded the full bar takes the winning side's colour`);
+    Object.assign(st, { power: 26, alignment: -0.5, belief: 0.35, beliefMix: { impress: 0.24, scare: 0.11 } });
+    const { play, layout: L } = show(game);
+    const g = play.goal, wantG = beliefFill(0.35, st.beliefMix, g.rect.w);
+    ok(g.impress === wantG.impress && count(layer, { ...g.rect, h: 1 }, GOLD[3]) === g.impress && count(layer, { ...g.rect, h: 1 }, RED[3]) === g.scare && g.scare > 0, `${tag}: goal bar gold ${g.impress}, red ${g.scare}`);
+    const m = play.miracles;
+    ok(m.fill === barFill(26, 100, m.rect.w) && count(layer, { ...m.rect, h: 1 }, GOLD[3]) === m.fill, `${tag}: worship bar ${m.fill} px`);
+    ok(m.lit.rain && m.lit.heal && m.lit.fire && !m.lit.lightning, `${tag}: 26 worship pays for all but lightning`);
+    const a = play.village.alignment;
+    ok(a.fill === -22 && count(layer, { ...a.rect, h: 1 }, RED[3]) > 10 && count(layer, { ...a.rect, h: 1 }, GREEN[3]) === 0, `${tag}: cruel shows red, left of the middle (${a.fill})`);
+    ok(L.giant.small ? play.giant.needs === null : Object.keys(play.giant.needs).length === 3, `${tag}: the giant's needs show when there is room`);
+    ok(layer.data.some((v) => v === PAPER[6]) && layer.data[Math.floor(layer.h / 2) * layer.w + (layer.w >> 1)] === 0, `${tag}: paper drawn, the middle left see-through`);
   }
 });
 
-// ------------------------------------------------------------------ build menu
-section('build bar and placement', () => {
-  for (const k of BUILD_KINDS) {
-    ok(getSprite('ui-build', { kind: k }) !== placeholderSprite(), `build icon for ${k}`);
-    ok(costOf(k) === KINDS[k].cost && costOf(k) > 0, `${k} costs ${costOf(k)} wood (village config)`);
-  }
-  ok(getSprite('ui-icon', { name: 'wood' }) !== placeholderSprite(), 'wood icon');
-  ok(getSprite('ui-build', { kind: 'castle' }) === placeholderSprite(), 'an unknown build icon falls back to the placeholder');
-  ok(reasonText('water') === 'cannot build on water' && reasonText('out of range (outside the village influence)') === 'too far from your village' && reasonText('something new') === 'something new', 'village reasons read as player text');
+section('the layer: own size, redrawn only on change', () => {
+  const game = newGame(), ui = game.systems.ui;
+  run(game, DT);
+  show(game);
+  const { w, h } = ui.layer, n = ui.layer.draws;
+  for (let i = 0; i < 5; i++) game.renderer.render();
+  ok(ui.layer.draws === n, `five frames with nothing new draw nothing (${ui.layer.draws - n})`);
+  for (const s of [2, 4, 6]) { game.display.setScale(s); game.renderer.render(); ok(ui.layer.w === w && ui.layer.h === h && ui.layer.scale === 3, `zoom ${s}: the interface stays ${w}x${h}`); }
+  game.state.power = 77;
+  show(game);
+  ok(ui.layer.draws > n && ui.last.play.miracles.fill === barFill(77, 100, 118), 'new worship redraws it');
+  // the pointer finds the same panel at every zoom
+  for (const s of [2, 3, 4, 6]) { game.display.setScale(s); point(game, ui.layout().pause); ok(show(game).hot === 'pause', `zoom ${s}: the pointer is on the pause button (${ui.last.hot})`); }
+});
 
-  const game = newGame({ creature: true });
-  const { world, camera, events } = game;
-  const ui = game.systems.ui, vs = game.systems.village, s = game.input.synth, st = game.state;
+section('tips', () => {
+  const game = newGame({ window: [1280, 720] }), ui = game.systems.ui;
+  run(game, DT);
+  const ids = ui.hits().map((h) => h.id);
+  for (const id of ['pause', 'sound', 'village', 'goal', 'worship', 'giant', 'go:rival', 'miracle:rain', 'miracle:lightning', 'build:house', 'build:store']) {
+    if (!ok(ids.includes(id), `${id} can be pointed at`)) continue;
+    const r = hit(game, id);
+    const v = ui.toView(r.x + 3, r.y + 3); // a card's corner: its middle may hold something of its own
+    game.input.synth.move(v.sx, v.sy);
+    const { tip, play } = show(game);
+    ok(tip?.text && play.tip.lines.every((l) => textWidth(l) <= play.tip.r.w - 14) && play.tip.r.x >= 0 && play.tip.r.y >= 0 && play.tip.r.x + play.tip.r.w <= ui.layer.w && play.tip.r.y + play.tip.r.h <= ui.layer.h, `${id}: a tip inside the window ("${tip?.title}")`);
+    ok(!overlaps(play.tip.r, r), `${id}: the tip does not cover what it explains`);
+  }
+  for (const e of [...game.world.query({ kind: 'villager' }), game.systems.creature.entity]) game.world.remove(e.id); // nobody walks between the hand and the store
+  // in the world: the store tells what it holds, after the hand has rested on it
+  const store = game.world.query({ kind: 'building' }).find((b) => b.type === 'store' && b.owner === 'player');
+  game.camera.centerOn(store.x, store.y, store.z);
+  const v = game.camera.worldToView(store.x, store.y, store.z);
+  game.input.synth.move(v.sx, v.sy);
+  run(game, DT);
+  const early = show(game).tip;
+  run(game, 0.8);
+  const t = show(game).tip;
+  ok(early?.title !== 'Store' && t?.title === 'Store' && t.text.includes(`wood ${store.wood}`), `resting on the store shows its stock ("${t?.text}")`);
+});
+
+section('what just happened', () => {
+  const game = newGame(), ui = game.systems.ui, c = game.world.sites.temple;
+  run(game, DT);
+  game.state.power = 3;
+  game.systems.miracles.cast('fire', c.x + 8, c.y);
+  const t = show(game).tip;
+  ok(t?.bad && /fire/.test(t.title) && /20/.test(t.text) && /3/.test(t.text), `a failed miracle says why ("${t?.title}. ${t?.text}")`);
+  run(game, 6);
+  ok(show(game).tip?.title !== t.title, 'and the line goes away');
+});
+
+section('advisors', () => {
+  const game = newGame(), ui = game.systems.ui;
+  run(game, 3);
+  const say = ui.guide.current(), L = show(game).layout;
+  ok(say.lamb && L.advice.lamb && L.advice.lamb.lines.join(' ') === say.lamb.text, `the lamb speaks ("${say.lamb?.text}")`);
+  for (const who of ['lamb', 'crow']) if (L.advice[who]) {
+    const a = L.advice[who];
+    ok(a.lines.every((l) => textWidth(l) <= a.box.w - 14) && a.box.y >= L.village.y + L.village.h && a.box.y + a.box.h < L.giant.y, `${who}: the words fit their paper, between the cards`);
+  }
+  click(game, L.advice.lamb.close);
+  ok(ui.guide.current().lamb?.id !== say.lamb.id, 'the cross hides that line');
+  game.settings.set('hints', false);
+  const off = show(game).layout.advice;
+  ok(!off.lamb && !off.crow, 'hints off: nobody speaks');
+});
+
+section('markers for a village off screen', () => {
+  const game = newGame(), ui = game.systems.ui, { rival } = game.world.sites;
+  run(game, DT);
+  let e = ui.layout().edges;
+  ok(e.length === 1 && e[0].who === 'rival' && e[0].side === 'right', `at home a marker on the right points to the other village (${JSON.stringify(e.map((x) => [x.who, x.side]))})`);
+  click(game, e[0].rect);
+  run(game, 2);
+  e = ui.layout().edges;
+  const v = game.camera.worldToView(rival.x, rival.y, game.world.heightAt(rival.x, rival.y));
+  ok(v.sx > 0 && v.sx < game.display.w && e.some((x) => x.who === 'home' && x.side === 'left'), 'a click takes the view there, and the marker now points home');
+  key(game, 'KeyH');
+  run(game, 2);
+  ok(ui.layout().edges.every((x) => x.who === 'rival'), 'H goes home');
+});
+
+section('title', () => {
+  for (const how of ['click', 'Enter', 'Space']) {
+    const game = newGame({ play: false, setup: false }), ui = game.systems.ui;
+    let starts = 0;
+    game.events.on('game-start', () => starts++);
+    show(game);
+    ok(ui.layer.data.every((v) => v === 0) && game.state.uiCapture === false, 'screen unset: nothing drawn, no input held');
+    game.state.screen = 'title';
+    const last = show(game);
+    ok(last.title && !last.play && game.state.uiCapture === true, 'the title alone, holding the pointer');
+    if (how === 'click') click(game, titleRects(ui.layer.w, ui.layer.h).play); else key(game, how);
+    ok(game.state.screen === 'play' && starts === 1 && ui.starts === 1, `${how} starts play`);
+    key(game, 'Enter');
+    ok(starts === 1, 'and only once');
+  }
+});
+
+section('pause menu and settings', () => {
+  const game = newGame(), ui = game.systems.ui;
+  run(game, DT);
+  const item = (id) => ui.hits().find((h) => h.id === id).rect;
+  key(game, 'Escape');
+  ok(ui.menuOpen && game.paused === true && game.state.uiCapture === true && show(game).menu, 'Esc pauses and opens the menu');
+  click(game, item('hints'));
+  ok(game.settings.hints === false, 'a click on Hints turns them off');
+  const vol = item('volume');
+  const v = ui.toView(vol.track.x + vol.track.w - 1, vol.y + 4);
+  game.input.synth.move(v.sx, v.sy); game.input.synth.down(0); game.input.synth.up(0);
+  ok(game.settings.volume === 1, `a click at the end of the sound bar is full volume (${game.settings.volume})`);
+  // by keys alone: down to Menu size, right makes it larger; down to a switch, Enter flips it
+  key(game, 'ArrowDown'); key(game, 'ArrowDown'); key(game, 'ArrowRight');
+  const before = ui.layer.w;
+  show(game);
+  ok(game.settings.uiSize === 1 && ui.layer.w < before, 'arrows change the menu size at once');
+  key(game, 'ArrowDown'); key(game, 'Enter');
+  ok(game.settings.hints === true, 'Enter flips the switch the keys are on');
+  key(game, 'KeyP');
+  ok(!ui.menuOpen && game.paused === false && !show(game).menu, 'P closes it and time runs again');
+  click(game, hit(game, 'pause'));
+  ok(ui.menuOpen, 'the button opens it too');
+  click(game, item('close'));
+  ok(!ui.menuOpen && !game.paused, 'Keep playing closes it');
+  // Esc undoes what is in progress before it pauses
+  key(game, 'Digit1'); key(game, 'Escape');
+  ok(ui.build.kind === null && !ui.menuOpen, 'with a building picked Esc puts it away instead');
+  game.state.selectedCreature = game.systems.creature.entity.id;
+  run(game, DT);
+  key(game, 'Escape');
+  ok(game.state.selectedCreature === null && !ui.menuOpen, 'with the giant picked Esc lets go of it instead');
+  run(game, DT);
+  key(game, 'Escape');
+  ok(ui.menuOpen, 'then Esc pauses');
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, val) => kept.set(k, val) };
+  createSettings(store).set('volume', 0.25);
+  ok(createSettings(store).volume === 0.25 && !createSettings(store).set('volume', 7) && createSettings({ getItem: () => '{bad' }).volume === 0.7, 'settings are kept, bad values refused, unreadable ones ignored');
+});
+
+section('win card', () => {
+  const game = newGame(), ui = game.systems.ui, st = game.state;
+  run(game, DT);
+  st.belief = 1; st.beliefMix = { impress: 0.2, scare: 0.8 };
+  run(game, 0.1);
+  ok(st.won && ui.winOpen && show(game).win && st.uiCapture === true, 'won: the card is up and holds the pointer');
+  ok(ui.last.play.goal.fill === ui.last.play.goal.rect.w, 'the goal bar is full');
+  click(game, winRects(ui.layer.w, ui.layer.h).close);
+  ok(ui.winOpen, 'a click in the first second does not close it');
+  run(game, 1.1);
+  click(game, winRects(ui.layer.w, ui.layer.h).close);
+  ok(!ui.winOpen, 'its button closes it');
+  st.won = false; run(game, DT); st.won = true; run(game, DT);
+  ok(!ui.winOpen, 'it never comes back');
+});
+
+section('panels keep the pointer', () => {
+  const game = newGame(), ui = game.systems.ui, s = game.input.synth, W = game.display.w, H = game.display.h;
+  run(game, DT);
+  for (const r of panelRects(ui.layout())) { point(game, r); ok(game.state.uiCapture === true && ui.overPanel(), `over ${JSON.stringify(r)} the interface has the pointer`); }
+  s.move(Math.floor(W * 0.55), Math.floor(H * 0.55));
+  ok(game.state.uiCapture === false && !ui.overPanel(), 'over the world the hand has it');
+  s.leave();
+  ok(game.state.uiCapture === false, 'and with the pointer outside');
+  // at the window's very edge above a card the view must not slide away
+  const r = ui.layout().village, v = ui.toView(r.x + 40, 0);
+  s.move(v.sx, 0);
+  ok(game.camera.edgeBlocked() === true, 'no edge panning just past a card');
+  s.move(Math.floor(W * 0.3), 0);
+  ok(game.camera.edgeBlocked() === false, 'edge panning elsewhere along the edge');
+});
+
+section('planning a building', () => {
+  for (const k of BUILD_KINDS) ok(costOf(k) === KINDS[k].cost && costOf(k) > 0, `${k} costs ${costOf(k)} wood (village config)`);
+  ok(reasonText('water') === 'cannot build on water' && reasonText('something new') === 'something new', 'village reasons read as player text');
+  const game = newGame(), { world, camera, events } = game, ui = game.systems.ui, vs = game.systems.village, s = game.input.synth;
   run(game, DT);
   const grabs = [], placed = [];
   events.on('grab', (p) => grabs.push(p.entityId));
   events.on('building-placed', (p) => placed.push(p));
-  game.renderer.render();
-  const L = ui.layout();
-  // the bar is drawn with its kinds and their costs
-  const bar = ui.last.build;
-  ok(bar && bar.slots.map((x) => x.kind).join() === BUILD_KINDS.join() && bar.slots.every((x) => x.cost === KINDS[x.kind].cost), `bar shows ${bar?.slots.map((x) => `${x.kind}:${x.cost}`).join(' ')}`);
-  // keys 1-3 pick, the same key again puts it away
-  s.keyDown('Digit1'); s.keyUp('Digit1');
-  ok(ui.build.kind === 'house' && st.uiCapture === true, 'key 1 picks house and the UI holds the pointer');
-  s.keyDown('Digit1'); s.keyUp('Digit1');
+  key(game, 'Digit1');
+  ok(ui.build.kind === 'house' && game.state.uiCapture === true, 'key 1 picks house and holds the pointer');
+  key(game, 'Digit1');
   ok(ui.build.kind === null, 'key 1 again puts it away');
-  s.keyDown('Numpad3'); s.keyUp('Numpad3');
-  ok(ui.build.kind === 'store', 'numpad 3 picks store');
-  // a click on a slot picks that kind
-  const slot = L.buildSlots[0];
-  s.move(slot.x + 5, slot.y + 5);
-  ok(st.uiCapture === true, 'pointer over the build bar captures');
-  s.down(0); s.up(0);
-  ok(ui.build.kind === 'house', `a click on slot 1 picks house (${ui.build.kind})`);
-  game.renderer.render();
-  ok(ui.last.build.slots[0].picked && ui.last.build.tip, 'the picked slot is drawn pressed and a tip shows above the bar');
-
-  // aim the pointer at the centre of tile (tx, ty), returns the tile the pointer resolves to
+  click(game, ui.layout().buildSlots[0]);
+  ok(ui.build.kind === 'house' && !show(game).ghost, 'a click on the card picks it; no ghost while the pointer is on the card');
   const aim = (tx, ty) => {
-    const z = world.heightAt(tx + 0.5, ty + 0.5);
-    camera.centerOn(tx + 0.5, ty + 0.5, z);
-    run(game, DT);
-    const v = camera.worldToView(tx + 0.5, ty + 0.5, z);
+    camera.centerOn(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
+    const v = camera.worldToView(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
     s.move(v.sx, v.sy);
-    run(game, DT);
-    const p = game.input.pointer;
-    return p.hit ? { tx: Math.floor(p.x), ty: Math.floor(p.y) } : null;
+    return ui.build.hover;
   };
-  // water: red ghost, the reason, a click plans nothing
-  let water = null;
-  for (let ty = 2; ty < world.h - 2 && !water; ty++) for (let tx = 2; tx < world.w - 2 && !water; tx++) {
-    if (world.tile(tx, ty).ground !== 1) continue;
-    const at = aim(tx, ty);
-    if (at && world.tile(at.tx, at.ty).ground <= 1) water = at;
+  const c = world.sites.village;
+  let water = null, good = null;
+  for (let r = 1; r < 90 && !(water && good); r++) for (let d = -r; d <= r; d++) for (const [dx, dy] of [[d, -r], [d, r], [-r, d], [r, d]]) {
+    const x = Math.floor(c.x) + dx, y = Math.floor(c.y) + dy;
+    if (x < 2 || y < 2 || x > world.w - 3 || y > world.h - 3) continue;
+    if (!water && world.tile(x, y).ground <= 1 && aim(x, y)?.reason === 'water') water = [x, y];
+    if (!good && vs.validate('house', x, y, 'player').ok && aim(x, y)?.ok) good = [x, y];
   }
-  ok(!!water, `found a water tile under the pointer (${JSON.stringify(water)})`);
-  game.renderer.render();
-  const hw = ui.build.hover, gw = ui.last.ghost;
-  ok(hw && !hw.ok && hw.reason === 'water', `over water: invalid, reason "${hw?.reason}"`);
-  ok(gw && !gw.ok && gw.ramp === 'fire' && gw.drawn > 50 && gw.label === 'cannot build on water', `red ghost drawn (${gw?.drawn} px, ${gw?.ramp}) with the reason "${gw?.label}"`);
-  const fireIdx = new Set(Array.from({ length: 8 }, (_, i) => game.renderer.lut[idx('fire', i)]));
-  let red = 0;
-  if (gw) for (let y = Math.max(0, gw.rect.y); y < Math.min(game.display.h, gw.rect.y + gw.rect.h); y++) for (let x = Math.max(0, gw.rect.x); x < Math.min(game.display.w, gw.rect.x + gw.rect.w); x++) if (fireIdx.has(game.renderer.view.data[y * game.display.w + x])) red++;
-  ok(red > 50, `red ghost pixels in the frame (${red})`);
-  // the reason sits straight on the world: every text pixel's eight neighbours are text or the ink
-  // outline, so no ground colour (sand, grass, water) ever touches a letter
-  {
-    const text = game.renderer.lut[idx('fire', 7)], ink = game.renderer.lut[idx('ui-ink', 0)];
-    const lr = gw?.labelRect, V = game.renderer.view.data, VW = game.display.w, VH = game.display.h;
-    let lit = 0, bare = 0;
-    if (lr) for (let y = lr.y; y < lr.y + lr.h; y++) for (let x = lr.x; x < lr.x + lr.w; x++) {
-      if (V[y * VW + x] !== text) continue;
-      lit++;
-      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
-        const nx = x + ox, ny = y + oy;
-        if (nx >= 0 && ny >= 0 && nx < VW && ny < VH && V[ny * VW + nx] !== text && V[ny * VW + nx] !== ink) bare++;
-      }
-    }
-    ok(lr && lit > 40 && bare === 0, `the reason text is ringed by its ink outline (${lit} text px, ${bare} touching ground; rect ${JSON.stringify(lr)})`);
-  }
-  const sites0 = vs.stats().player.sites;
+  ok(water && good, `found water ${water} and open ground ${good}`);
+  aim(...water);
+  let g = show(game).ghost;
+  ok(g && !g.ok && g.ramp === 'fire' && g.label === 'cannot build on water', `red ghost over water with the reason ("${g?.label}")`);
   s.down(0); s.up(0);
-  run(game, DT);
-  ok(placed.length === 0 && vs.stats().player.sites === sites0, 'a click on water plans nothing');
-  ok(ui.build.lastTry && !ui.build.lastTry.ok && ui.build.lastTry.reason === 'water' && vs.lastReason === 'water', `the refused click keeps the reason (${ui.build.lastTry?.reason})`);
-  game.renderer.render();
-  ok(ui.last.build.tip && /water/i.test(ui.last.build.tip.text) && ui.last.build.tip.bad, `the tip shows why (${ui.last.build.tip?.text})`);
-  const refusedAt = game.clock.time;
-
-  // a valid tile near the village: green ghost, a click plans a blueprint there
-  const site = world.sites.village;
-  let good = null;
-  for (let r = 2; r < 9 && !good; r++) for (let dy = -r; dy <= r && !good; dy++) for (let dx = -r; dx <= r && !good; dx++) {
-    const tx = Math.floor(site.x) + dx, ty = Math.floor(site.y) + dy;
-    if (!vs.validate('house', tx, ty, 'player').ok) continue;
-    const at = aim(tx, ty);
-    if (at && vs.validate('house', at.tx, at.ty, 'player').ok) good = at;
-  }
-  ok(!!good, `found a valid house tile near the village (${JSON.stringify(good)})`);
-  game.renderer.render();
-  const hg = ui.build.hover, gg = ui.last.ghost;
-  ok(hg && hg.ok && hg.tx === good.tx && hg.ty === good.ty, `over ${JSON.stringify(good)}: valid`);
-  ok(gg && gg.ok && gg.ramp === 'heal' && gg.drawn > 50 && gg.label === null, `green ghost drawn (${gg?.drawn} px, ${gg?.ramp}), no reason`);
-  // straight from the refused water click to this tile, well inside the message time: the reason
-  // shown must describe the tile under the ghost, so no refused text may remain (ghost or tip strip)
-  const since = game.clock.time - refusedAt, tipG = ui.last.build.tip;
-  ok(since < 1, `the valid tile was reached ${since.toFixed(2)} s after the refused click, inside the message time`);
-  ok(tipG && !tipG.bad && !/water|cannot/i.test(tipG.text) && /click to plan/.test(tipG.text), `right after a refused click, over a valid tile the tip describes this tile ("${tipG?.text}", bad ${tipG?.bad})`);
-  const fp = footprint('house', good.tx, good.ty);
-  const want = camera.worldToView(fp.cx, fp.cy, world.heightAt(fp.cx, fp.cy));
-  const spr = getSprite('house', { owner: 'player', stage: 'done' });
-  ok(gg && gg.rect.x === want.sx - spr.ax && gg.rect.y === want.sy - spr.ay, 'the ghost sits where the building will stand (sprite anchor on the footprint centre)');
-  const solid = spr.data.filter((v) => v).length;
-  ok(gg && gg.drawn < solid * 0.8 && gg.drawn > solid * 0.4, `the ghost is dithered: ${gg?.drawn} of ${solid} sprite pixels drawn`);
+  ok(placed.length === 0 && ui.build.lastTry?.ok === false, 'a click there plans nothing');
+  aim(...good);
+  g = show(game).ghost;
+  ok(g && g.ok && g.ramp === 'heal' && !g.label, 'green ghost on open ground');
   s.down(0); s.up(0);
-  run(game, DT);
-  const b = placed.length === 1 ? world.get(placed[0].buildingId) : null;
-  ok(b && b.kind === 'building' && b.type === 'house' && b.owner === 'player' && b.stage === 'blueprint' && b.tx === fp.ox && b.ty === fp.oy, `the click planned a player house blueprint at ${fp.ox},${fp.oy} (${b && `${b.type} ${b.owner} ${b.stage} ${b.tx},${b.ty}`})`);
-  ok(vs.stats().player.sites === sites0 + 1 && ui.build.placed.length === 1 && ui.build.lastTry.ok, `village sites ${sites0} -> ${vs.stats().player.sites}`);
-  ok(ui.build.kind === 'house', 'the kind stays picked for the next plan');
+  ok(placed.length === 1 && world.get(placed[0].buildingId)?.type === 'house', 'a click there plans the house');
+  key(game, 'Escape');
+  s.move(10, Math.floor(game.display.h * 0.6));
+  ok(/short of wood/.test(show(game).tip?.title ?? ''), `200 wood for a 300 wood house: it says so ("${ui.last.tip?.title}")`);
+  key(game, 'Digit2'); s.down(2); s.up(2);
+  ok(ui.build.kind === null && grabs.length === 0, 'right click puts it away; the hand grabbed nothing');
+});
 
-  // a rock under the pointer while the bar is open: no grab
-  const rock = world.query({ kind: 'rock' }).find((r) => !r.ore); // a press held still on an ore rock draws ore instead
-  camera.centerOn(rock.x, rock.y, rock.z);
-  run(game, DT);
-  const rv = camera.worldToView(rock.x, rock.y, rock.z);
-  s.move(rv.sx, rv.sy - (rock.sprite ? Math.floor(rock.sprite.ay / 2) : 2));
-  run(game, DT);
-  s.down(0); run(game, 0.2);
-  ok(game.systems.hand.state.heldId === null && !rock.held, 'with a kind picked, a press on a rock grabs nothing');
-  s.up(0); run(game, DT);
+section('debug panel', () => {
+  const game = newGame(), ui = game.systems.ui;
+  run(game, 20);
+  key(game, 'Backquote');
+  const { play, layout: L } = show(game);
+  ok(ui.debugOpen && play.debug && L.debug && panelRects(L).every((r) => r === L.debug || !overlaps(r, L.debug)), 'backquote opens the giant\'s mind, clear of the panels');
+  key(game, 'Backquote');
+  ok(!ui.debugOpen && !show(game).play.debug, 'and closes it');
+});
 
-  // Esc and right click put the plan away; the hand then works again
-  s.keyDown('Escape'); s.keyUp('Escape');
-  ok(ui.build.kind === null && st.uiCapture === false, 'Esc puts the plan away and releases the pointer');
-  game.renderer.render();
-  ok(!ui.last.ghost, 'no ghost once put away');
-  s.keyDown('Digit2'); s.keyUp('Digit2');
-  ok(ui.build.kind === 'field', 'key 2 picks field');
-  s.down(2); s.up(2);
-  ok(ui.build.kind === null, 'a right click puts it away');
-  ok(grabs.length === 0, `the hand grabbed nothing during the build flow (${JSON.stringify(grabs)})`);
-  s.down(0); run(game, 0.2);
-  ok(game.systems.hand.state.heldId === rock.id, 'control: with nothing picked the same press grabs the rock');
-  s.up(0); run(game, DT);
-  // the banner puts a picked plan away
-  s.keyDown('Digit3'); s.keyUp('Digit3');
-  st.won = true; run(game, DT);
-  ok(ui.bannerOpen && ui.build.kind === null, 'the win banner puts a picked plan away');
+section('text', () => {
+  ok(wrap('one two three', textWidth('one two')).join('|') === 'one two|three', 'words wrap at the width');
+  for (const f of ['src/systems/ui.js', 'src/ui/panels.js', 'src/ui/screens.js']) ok(!/[\u2013\u2014\u2018\u2019\u201c\u201d]/.test(readFileSync(f, 'utf8')), `${f}: no character the font lacks`);
 });
 
 // ------------------------------------------------------------------ small font letters
@@ -609,7 +408,7 @@ section('small font letters', () => {
 
 // ------------------------------------------------------------------ DOM-free and deterministic
 section('update and input handlers touch no DOM and never call Math.random', () => {
-  const game = newGame({ creature: true });
+  const game = newGame();
   const names = ['window', 'document', 'requestAnimationFrame', 'HTMLCanvasElement', 'navigator', 'localStorage', 'location'];
   const saved = new Map(names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)]));
   const touched = [];
@@ -642,7 +441,8 @@ section('update and input handlers touch no DOM and never call Math.random', () 
   for (const f of files) {
     const code = readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     ok(!/Math\.random/.test(code), `${f}: no Math.random`);
-    ok(!/\b(window|document|requestAnimationFrame|getContext|location)\b/.test(code), `${f}: no DOM access`);
+    // the layer owns the interface's canvas, and makes one only when the game has one
+    if (f !== 'src/ui/layer.js') ok(!/\b(window|document|requestAnimationFrame|getContext|location)\b/.test(code), `${f}: no DOM access`);
   }
 });
 

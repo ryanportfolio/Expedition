@@ -426,7 +426,7 @@ export function createVillageSim(game) {
     time = 0;
     air.clear(); keepJob.clear(); badUntil.clear(); strikes = []; growing.clear(); spreadT = 0; sproutAcc = 0;
     game.state ??= {};
-    game.state.power ??= 0;
+    game.state.power ??= T.startPower;
     // Trees become entities (foresters fell them) unless another system already made them.
     if (!world.query({ kind: 'tree' }).length) {
       for (const t of world.trees) {

@@ -7,8 +7,8 @@
 // to .tmp/screenshots/<basename>/<scenario>/ when D: is missing or not writable, and says so).
 // The page viewport is exactly --window in CSS px at device scale 1, so the view size is
 // floor(W / 3) x floor(H / 3) at zoom 1.
-// Every screenshot is decoded and checked: each game pixel must show as one solid scale x scale
-// block of device pixels matching the view buffer pixel (no smoothing, no offset), and the image must
+// Every screenshot is decoded and checked: every device pixel must match the pixel of the game view or
+// the interface layer it falls in (solid blocks, no smoothing, no offset), and the image must
 // hold more than 8 colours (blank-image guard).
 // Exit 0 only when the scenario finished, made at least one assert and took at least one screenshot,
 // every assert and pixel check passed and the page logged no page error or console error (round 46:
@@ -71,51 +71,49 @@ function outDir(o) {
 
 /**
  * Crisp-pixel check for one screenshot. The scenario is paused inside t.shot while this runs, so the
- * view buffer read here is the frame on screen. Every game pixel (bx, by) must cover device pixels
- * [bx*scale, by*scale] .. +scale-1 as one solid colour (no smoothing, no sub-pixel offset) that matches
- * the view buffer within 4 per channel (colour management slack). Fewer than 9 distinct colours means
- * a blank or near-blank frame and fails too. The page runs at deviceScaleFactor 1, so screenshot
- * pixels are device pixels.
+ * buffers read here are the frame on screen. Two pixel grids share the window: the game view at its
+ * zoom's scale and, over it, the interface layer at its own (src/ui/layer.js). Every device pixel
+ * must match the layer's pixel where that is opaque and the view's pixel where it is see-through,
+ * within 4 per channel (colour management slack), so a smoothed or shifted pixel on either grid
+ * fails. Where the layer is half see-through (shadows, a dimmed screen) the expected colour is the
+ * blend, within 6. Fewer than 9 distinct colours means a blank or near-blank frame and fails too.
+ * The page runs at deviceScaleFactor 1, so screenshot pixels are device pixels.
  */
 async function checkPixels(page, png) {
   const img = decodePng(png);
   const v = await page.evaluate(() => {
     const g = window.__game;
-    const view = g.renderer.view;
-    let b = '';
-    for (let i = 0; i < view.bytes.length; i += 0x8000) b += String.fromCharCode.apply(null, view.bytes.subarray(i, i + 0x8000));
-    return { w: view.w, h: view.h, scale: g.display.scale, b64: btoa(b) };
+    const pack = (bytes) => { let b = ''; for (let i = 0; i < bytes.length; i += 0x8000) b += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(b); };
+    const view = g.renderer.view, ui = g.systems.ui.layer;
+    return {
+      w: view.w, h: view.h, scale: g.display.scale, b64: pack(view.bytes),
+      ui: { w: ui.w, h: ui.h, scale: ui.scale, b64: pack(new Uint8Array(ui.data.buffer)) },
+    };
   });
-  const s = v.scale;
-  const view = Buffer.from(v.b64, 'base64');
+  const s = v.scale, us = v.ui.scale;
+  const view = Buffer.from(v.b64, 'base64'), ui = Buffer.from(v.ui.b64, 'base64');
   if (view.length !== v.w * v.h * 4) return { ok: false, summary: `view buffer ${view.length} bytes, want ${v.w * v.h * 4}` };
   if (img.w < v.w * s || img.h < v.h * s) return { ok: false, summary: `screenshot ${img.w}x${img.h} smaller than view ${v.w}x${v.h} at scale ${s}` };
-  let notSolid = 0, mismatch = 0, maxDiff = 0;
+  let mismatch = 0, maxDiff = 0, layered = 0;
   const colours = new Set();
-  for (let by = 0; by < v.h; by++) {
-    for (let bx = 0; bx < v.w; bx++) {
-      const o = (by * s * img.w + bx * s) * 4;
-      const r = img.px[o], g = img.px[o + 1], b = img.px[o + 2];
-      let solid = true;
-      for (let y = 0; y < s && solid; y++) {
-        for (let x = 0; x < s; x++) {
-          const p = ((by * s + y) * img.w + bx * s + x) * 4;
-          if (img.px[p] !== r || img.px[p + 1] !== g || img.px[p + 2] !== b) { solid = false; break; }
-        }
-      }
-      if (!solid) notSolid++;
-      const q = (by * v.w + bx) * 4;
-      const d = Math.max(Math.abs(view[q] - r), Math.abs(view[q + 1] - g), Math.abs(view[q + 2] - b));
+  for (let y = 0; y < v.h * s; y++) {
+    for (let x = 0; x < v.w * s; x++) {
+      const o = (y * img.w + x) * 4, q = (Math.floor(y / s) * v.w + Math.floor(x / s)) * 4;
+      const ux = Math.floor(x / us), uy = Math.floor(y / us), u = ux < v.ui.w && uy < v.ui.h ? (uy * v.ui.w + ux) * 4 : -1;
+      const a = u < 0 ? 0 : ui[u + 3] / 255;
+      if (a) layered++;
+      let d = 0;
+      for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs((a ? ui[u + k] * a : 0) + view[q + k] * (1 - a) - img.px[o + k]));
       if (d > maxDiff) maxDiff = d;
-      if (d > 4) mismatch++;
-      if (colours.size < 4096) colours.add((r << 16) | (g << 8) | b);
+      if (d > (a > 0 && a < 1 ? 6 : 4)) mismatch++;
+      if (colours.size < 4096) colours.add((img.px[o] << 16) | (img.px[o + 1] << 8) | img.px[o + 2]);
     }
   }
   const blank = colours.size <= 8;
   return {
-    ok: notSolid === 0 && mismatch === 0 && !blank,
-    view: { w: v.w, h: v.h, scale: s }, blocks: v.w * v.h, notSolid, mismatch, maxDiff, colours: colours.size, blank,
-    summary: `${v.w * v.h} blocks of ${s}x${s}: ${notSolid} not solid, ${mismatch} differ from the view buffer (max channel diff ${maxDiff}), ${colours.size} colours${blank ? ' (blank: 8 or fewer)' : ''}`,
+    ok: mismatch === 0 && !blank,
+    view: { w: v.w, h: v.h, scale: s }, layer: { w: v.ui.w, h: v.ui.h, scale: us }, layered, mismatch, maxDiff: Math.round(maxDiff), colours: colours.size, blank,
+    summary: `view ${v.w}x${v.h} at ${s}, interface ${v.ui.w}x${v.ui.h} at ${us}: ${mismatch} device pixels differ (max ${Math.round(maxDiff)}), ${colours.size} colours${blank ? ' (blank: 8 or fewer)' : ''}`,
   };
 }
 

@@ -8,8 +8,8 @@ import { SOUNDS } from './sounds.js';
 
 /** Event types the audio system listens to. */
 export const AUDIO_EVENTS = [
-  'grab', 'release', 'landed', 'stroke', 'slap', 'miracle-cast',
-  'building-placed', 'building-complete', 'villager-died', 'village-converted',
+  'grab', 'release', 'landed', 'stroke', 'slap', 'miracle-cast', 'miracle-fizzle',
+  'building-placed', 'building-complete', 'building-destroyed', 'villager-died', 'village-converted',
 ];
 
 const clamp01 = (v) => Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), 1);
@@ -67,8 +67,11 @@ export function mapEvent(type, p = {}, world) {
       if (!SOUNDS[sound]) return null;
       return req(sound, 1, 1, where(world, p), type);
     }
+    case 'miracle-fizzle':
+      return req(type, 0.7, 0.5, where(world, p), type);
     case 'building-placed':
     case 'building-complete':
+    case 'building-destroyed':
       return req(type, 0.8, 0.5, where(world, p, p.buildingId), type);
     case 'villager-died':
       return req(type, 0.6, 0.5, where(world, p, p.id), type);

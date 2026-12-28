@@ -2,14 +2,9 @@
 //
 //   ui-verb { verb }     9 x 9 thought icon for every creature verb (src/creature/brain.js VERBS)
 //   ui-target { target } 9 x 9 thought icon for every target (TARGETS; 'none' is a faint ellipsis)
-//   ui-icon { name, lit } HUD icons: power, rival, creature (11 x 11), hunger, fatigue, boredom,
-//                        good, evil, and the miracles rain, heal, fire, lightning (7 x 7; lit false
-//                        draws the dim, not-yet-affordable look)
 //   ui-mark { kind }     7 x 7 feedback flourish on the thought bubble: 'glow' after a stroke,
 //                        'jag' after a slap
 //   ui-bubble { slots }  thought bubble for 1 or 2 icons, anchored at the tip of its trailing dots
-//   ui-build { kind }    13 x 11 build bar picture for house, field, store
-//   (ui-icon also has 'wood', a 7 x 7 log end for wood costs and stock)
 //
 // Icons are anchored at their top-left pixel (HUD code places them by corner). Light from the
 // top-left; outlines in ui-ink. World things (trees, villagers, water) use their world ramps so the
@@ -264,192 +259,6 @@ const TARGET_ICONS = {
   ], {}],
 };
 
-// ---------------------------------------------------------------- HUD icons
-const HUD_ICONS = {
-  // an altar stone with its offering flame: worship power
-  power: [[
-    '....f....',
-    '...fFf...',
-    '...fYf...',
-    '..kfFfk..',
-    '.kkkkkkk.',
-    '.kWPPPpk.',
-    '..kpppk..',
-    '.kPPPppk.',
-    'kkkkkkkkk',
-  ], { f: ['fire', 3], F: ['fire', 5], Y: ['fire', 7] }],
-  // the rival's domed clay hut
-  rival: [[
-    '...kkk...',
-    '..kLCCk..',
-    '.kLCCCck.',
-    '.kCCCcck.',
-    'kkkkkkkkk',
-    'kCCkkCcck',
-    'kCckIkcck',
-    'kCckIkcck',
-    'kkkkkkkkk',
-  ], { L: ['clay', 6], C: ['clay', 4], c: ['clay', 2] }],
-  // the creature's hooded head, face in shadow, two ember points
-  creature: [[
-    '...kkkkk...',
-    '..kHHHhhk..',
-    '.kHHhhhhhk.',
-    '.kHkkkkkhk.',
-    'kHkkkkkkkhk',
-    'kHkAkkkAkhk',
-    'kHkkkkkkkhk',
-    'khkkkkkkkhk',
-    'kMhkkkkkhgk',
-    '.kMhhhhhgk.',
-    '..kkkkkkk..',
-  ], { H: ['creature-hide', 6], h: ['creature-hide', 4], A: ['creature-accent', 6], M: ['moss', 5], g: ['creature-hide', 2] }],
-  // a small bowl: hunger
-  hunger: [[
-    '.......',
-    '.G.g.G.',
-    'kkkkkkk',
-    'kLCCCck',
-    '.kCCck.',
-    '..kkk..',
-    '.......',
-  ], { G: ['clay', 7], g: ['clay', 5], L: ['clay', 6], C: ['clay', 4], c: ['clay', 2] }],
-  // a thin moon: fatigue
-  fatigue: [[
-    '..kkk..',
-    '.kWPk..',
-    'kWPk...',
-    'kPk....',
-    'kPPk...',
-    '.kPPkk.',
-    '..kkk..',
-  ], {}],
-  // a restless coil: boredom
-  boredom: [[
-    '.kkkkk.',
-    'kQQQQQk',
-    'kQkkkqk',
-    'kQkQkqk',
-    'kQkkqqk',
-    'kqqqqk.',
-    '.kkkk..',
-  ], { Q: ['cloth-rival', 6], q: ['cloth-rival', 4] }],
-  // a young shoot: good
-  good: [[
-    '.......',
-    '.Hh.hH.',
-    '.hHkHh.',
-    '..hkh..',
-    '...k...',
-    '...k...',
-    '..kkk..',
-  ], { H: ['heal', 5], h: ['heal', 3] }],
-  // a cracked ember shard: evil
-  evil: [[
-    '...k...',
-    '..kRk..',
-    '.kRrrk.',
-    '.kRYrk.',
-    'kRrYrrk',
-    'krrrrqk',
-    '.kkkkk.',
-  ], { R: ['fire', 3], r: ['fire', 1], Y: ['fire', 5], q: ['fire', 0] }],
-  rain: [[
-    '.kkkkk.',
-    'kWWPPpk',
-    '.kkkkk.',
-    '.V.V.V.',
-    'V.V.V..',
-    '.V.V.V.',
-    '.......',
-  ], { V: ['water', 6] }],
-  heal: [[
-    '....kk.',
-    '..kkHk.',
-    '.kHHhk.',
-    'kHHhhk.',
-    'kHhhk..',
-    '.kkk...',
-    'k......',
-  ], { H: ['heal', 6], h: ['heal', 4] }],
-  fire: [[
-    '...f...',
-    '..fF...',
-    '.fFFf..',
-    '.fFYFf.',
-    'fFYYYFf',
-    'fFYYYFf',
-    '.fFFFf.',
-  ], { f: ['fire', 2], F: ['fire', 4], Y: ['fire', 6] }],
-  lightning: [[
-    '...BBB.',
-    '..BWB..',
-    '.BWB...',
-    'BWWWWB.',
-    '..BWB..',
-    '.BWB...',
-    '.B.....',
-  ], { B: ['lightning', 3], W: ['lightning', 7] }],
-  // a sawn log end with its growth rings: wood (build costs and the village's stock)
-  wood: [[
-    '..kkk..',
-    '.kOOOk.',
-    'kOooOok',
-    'kOoOoOk',
-    'kOooobk',
-    '.kbbbk.',
-    '..kkk..',
-  ], { O: ['bark', 6], o: ['bark', 4], b: ['bark', 2] }],
-};
-
-// ---------------------------------------------------------------- build bar (13 x 11)
-// One small picture per building the player may plan, in the player village's own materials.
-const BUILD_ICONS = {
-  // a timber-framed cottage under a thatch roof, fieldstone footing, door on the right
-  house: [[
-    '.....kkk.....',
-    '....kTTtk....',
-    '...kTTTttk...',
-    '..kTTTTtttk..',
-    '.kTTTTttttak.',
-    'kkkkkkkkkkkkk',
-    '.kWbWWbWkddk.',
-    '.kbbbbbbkdDk.',
-    '.kWkWbWwkdDk.',
-    '.kSsSsSskdDk.',
-    '.kkkkkkkkkkk.',
-  ], { T: ['thatch', 6], t: ['thatch', 4], a: ['thatch', 2], W: ['plaster', 6], w: ['plaster', 4], b: ['bark', 3], d: ['bark', 1], D: ['bark', 2], S: ['stone', 5], s: ['stone', 3] }],
-  // a tilled plot: ripe stalks along the top furrow, dark soil rows below
-  field: [[
-    '..G...G...G..',
-    '.GgG.GgG.GgG.',
-    '..g...g...g..',
-    'kkkkkkkkkkkkk',
-    'kDDDDDDDDDDDk',
-    'kdedededededk',
-    'kDDDDDDDDDDDk',
-    'kdedededededk',
-    'kDDDDDDDDDDDk',
-    'kdddddddddddk',
-    'kkkkkkkkkkkkk',
-  ], { G: ['grain', 6], g: ['grain', 4], D: ['dirt', 5], d: ['dirt', 3], e: ['dirt', 1] }],
-  // the store: a plank barn with open doors, an ore heap on its left, split logs on its right
-  store: [[
-    '....kkkkk....',
-    '...kRRRrrk...',
-    '..kRRRRrrqk..',
-    '..kkkkkkkkk..',
-    '...kWbBbwk...',
-    '...kWbkbwk...',
-    '...kwbkbwkkk.',
-    '.kkkwbkbwkOOk',
-    'kEeEkbkbkOoOk',
-    'keEeSbkbskOOk',
-    'kkkkkkkkkkkkk',
-  ], { R: ['bark', 5], r: ['bark', 4], q: ['bark', 2], W: ['plaster', 6], w: ['plaster', 4], b: ['bark', 2], B: ['bark', 4], S: ['stone', 5], s: ['stone', 3], O: ['bark', 6], o: ['bark', 3], E: ['clay', 5], e: ['rock', 4] }],
-};
-const MIRACLES = new Set(['rain', 'heal', 'fire', 'lightning']);
-
 // ---------------------------------------------------------------- marks (7 x 7)
 const MARKS = {
   // a soft warm glow: the creature was stroked
@@ -483,22 +292,6 @@ function paintVerb({ verb = 'idle' } = {}) {
 function paintTarget({ target = 'none' } = {}) {
   const def = TARGET_ICONS[target];
   if (!def) throw new Error(`ui-target: unknown target "${target}"`);
-  return fromMap(def[0], L(def[1]));
-}
-
-function paintIcon({ name = 'power', lit = true } = {}) {
-  const def = HUD_ICONS[name];
-  if (!def) throw new Error(`ui-icon: unknown icon "${name}"`);
-  if (!MIRACLES.has(name) || lit) return fromMap(def[0], L(def[1]));
-  // not affordable yet: the same shape in dim ink shades, outline dropped so it recedes
-  const dim = {};
-  for (const ch of new Set(def[0].join(''))) if (ch !== '.') dim[ch] = ['ui-ink', ch === 'k' ? 1 : ch === 'W' || ch === 'Y' ? 5 : 4];
-  return fromMap(def[0], dim);
-}
-
-function paintBuild({ kind = 'house' } = {}) {
-  const def = BUILD_ICONS[kind];
-  if (!def) throw new Error(`ui-build: unknown building "${kind}"`);
   return fromMap(def[0], L(def[1]));
 }
 
@@ -552,25 +345,16 @@ function paintBubble({ slots = 1 } = {}) {
 export const sprites = {
   'ui-verb': paintVerb,
   'ui-target': paintTarget,
-  'ui-icon': paintIcon,
   'ui-mark': paintMark,
   'ui-bubble': paintBubble,
-  'ui-build': paintBuild,
 };
 
-export const ICON_NAMES = Object.freeze(Object.keys(HUD_ICONS));
-export const BUILD_NAMES = Object.freeze(Object.keys(BUILD_ICONS));
 export const VERB_NAMES = Object.freeze(Object.keys(VERB_ICONS));
 export const TARGET_NAMES = Object.freeze(Object.keys(TARGET_ICONS));
 
 export const previews = {
   'ui-verb': VERB_NAMES.map((verb) => ({ verb })),
   'ui-target': TARGET_NAMES.map((target) => ({ target })),
-  'ui-icon': [
-    ...ICON_NAMES.map((name) => ({ name })),
-    ...[...MIRACLES].map((name) => ({ name, lit: false })),
-  ],
   'ui-mark': [{ kind: 'glow' }, { kind: 'jag' }],
   'ui-bubble': [{ slots: 1 }, { slots: 2 }],
-  'ui-build': BUILD_NAMES.map((kind) => ({ kind })),
 };

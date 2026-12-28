@@ -146,7 +146,8 @@ function record(game) {
   check(moved >= 6, `villagers moved (${moved} moved more than 2 tiles)`);
   check(s1.player.woodDelivered > 0 && s1.player.wood > s0.player.wood, `player wood went up (delivered ${s1.player.woodDelivered}, stock ${s0.player.wood} -> ${s1.player.wood})`);
   check(s1.player.grainHarvested > 0, `player grain harvested (${s1.player.grainHarvested})`);
-  check(s1.power > 0, `power > 0 (${s1.power.toFixed(2)})`);
+  check(s0.power === 20 && s0.power === VILLAGE.startPower && s0.power >= game.systems.miracles.costs().rain, `a new game starts with 20 worship, enough for a first rain (${s0.power})`);
+  check(s1.power > s0.power, `worship adds power (${s0.power} -> ${s1.power.toFixed(2)})`);
   const jobsSeen = Object.entries(s1.player.jobs).filter(([j, n]) => n > 0 && j !== 'idle').length;
   check(jobsSeen >= 3, `player has at least 3 working jobs (${JSON.stringify(s1.player.jobs)})`);
   check(sampler.steps > 200 && sampler.bad === 0, `pathing: ${sampler.steps} tile steps, none onto water/rock, none over 1 height, none skipping a tile${sampler.first ? ` (first bad: ${sampler.first})` : ''}`);
@@ -565,7 +566,8 @@ for (let seed = 2; seed <= 12; seed++) {
 //     while the chaos runs (13-21 villagers at the end of the section 17 seeds), so it earns up to
 //     4-5 worshippers' worth, about 20-24 power a minute, late in the run; less while it is smaller
 //     (1 worshipper at 2-5 villagers, 0 at 1), starving (no worship at 0 grain), or walking to the
-//     temple. Power starts at 0 (village setup).
+//     temple. The run sets power to 0 at the start, not VILLAGE.startPower: every number below was
+//     measured on worship alone, and a free first fire shifts the dice of every seed.
 //   - costs (src/miracles/tuning.js TUNING.costs): fire 20, lightning 30. One fire every 2.1 minutes
 //     at the start, about one a minute once the village has grown. Measured over game seeds 1-50
 //     with chaos seeds 5001-5050: 1-8 paid fire casts per 10-minute run, 5.0 on average, and 13
@@ -579,6 +581,7 @@ for (let seed = 2; seed <= 12; seed++) {
 // fertility stand-in that never harms.
 function runChaos(gameSeed, chaosSeed, { minutes = 10, init = null, each = null } = {}) {
   const game = newGame(gameSeed);
+  game.state.power = 0;
   const { world } = game;
   const vs = game.systems.village;
   const M = game.systems.miracles;
