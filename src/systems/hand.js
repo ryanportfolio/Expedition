@@ -67,6 +67,7 @@ import '../hand/placeholder-art.js';
 
 export { HAND };
 
+const CARD_CLICK = 0.4; // seconds: a shorter press on a miracle card is a click
 const DOUBLE_CLICK = 0.35, DOUBLE_PX = 5; // s and view px between the two clicks that travel
 const LIT_MAX = 60; // things outlined at once inside a miracle's circle
 /** What a villager set down somewhere will do there, by job: { text, icon }. */
@@ -228,6 +229,8 @@ export function create(game) {
       if (!pr.put) { const e = heldList()[0]; if (e) releaseOne(e, releaseVelocity(p.vsx, p.vsy)); }
       return;
     }
+    // a click on a miracle card, not a drag: the orb stays in the hand and the next click casts it
+    if (pr?.card && pr.t < CARD_CLICK && overPanel() && heldList().length) { hand.stowed = true; return; }
     const list = heldList();
     if (list.length && !hand.stowed) {
       const v = releaseVelocity(p.vsx, p.vsy);
@@ -249,6 +252,7 @@ export function create(game) {
   }
 
   function rightDown() {
+    if (hand.stowed && heldList()[0]?.kind === 'orb') { shake(); return; } // puts a clicked miracle back
     const c = pickCreature();
     if (c) {
       slapT = HAND.slapPose;
@@ -288,7 +292,7 @@ export function create(game) {
     world.move(e, x, y, hand.ground + HAND.carryZ);
     gesture = null;
     grab(e);
-    if (p.buttons & 1) press = { mode: 'grab', t: 0, sx: p.sx, sy: p.sy };
+    if (p.buttons & 1) press = { mode: 'grab', t: 0, sx: p.sx, sy: p.sy, card: true };
     else { press = null; hand.stowed = true; }
     updatePose();
     return true;

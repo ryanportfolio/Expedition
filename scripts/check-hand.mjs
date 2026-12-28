@@ -1016,8 +1016,13 @@ section('takeOrb: an orb straight from its card', () => {
   s.down(0);
   ok(hs.takeOrb('rain') === true && world.get(H.heldId)?.miracle === 'rain', 'the hand carries the rain orb at once');
   ok(hs.takeOrb('fire') === false, 'a full hand takes no second one');
+  step(0.5); // a drag that comes back, not a click
   s.up(0); step(0.2);
   ok(!H.held.length && !seen.length && game.state.power === 100, 'let go over the panel it is cancelled for free');
+  s.down(0); hs.takeOrb('rain'); s.up(0); step(0.2);
+  ok(H.stowed && H.held.length === 1, 'a click on the card keeps it in the hand for the next click');
+  s.down(2); s.up(2); step(0.1);
+  ok(!H.held.length && game.state.power === 100, 'the right button puts it back for free');
   s.down(0);
   ok(hs.takeOrb('rain') === true, 'and can be taken again at once, before the pedestal has refilled');
   panel = false;

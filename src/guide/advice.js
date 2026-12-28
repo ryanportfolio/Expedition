@@ -39,21 +39,11 @@ const justWon = (s) => s.won && s.wonFor < 80; // the feast has the stage to its
 const almost = (s) => settled(s) && s.belief >= 0.85;
 
 export const ADVICE = [
-  // ---- the first minutes, in order
+  // ---- the first minutes, in order: one voice a step, taking turns; both only where the player chooses
   {
     id: 'lamb-lift', who: 'lamb', priority: 80, sticky: true, when: step('lift'), done: past('lift'),
     text: 'Pick one up. They trust you.',
     point: (s) => at(s.villager),
-  },
-  {
-    id: 'crow-lift', who: 'crow', priority: 80, sticky: true, when: step('lift'), done: past('lift'),
-    text: 'Pick one up. Then fling them.',
-    point: (s) => at(s.villager),
-  },
-  {
-    id: 'lamb-pray', who: 'lamb', priority: 79, sticky: true, when: step('pray'), done: past('pray'),
-    text: 'Prayer makes miracles.',
-    point: (s) => at(s.temple),
   },
   {
     id: 'crow-pray', who: 'crow', priority: 79, sticky: true, when: step('pray'), done: past('pray'),
@@ -69,28 +59,10 @@ export const ADVICE = [
     point: (s) => at(s.temple),
   },
   {
-    id: 'crow-wait', who: 'crow', priority: 76, sticky: true,
-    when: (s) => s.step === 'orb' && s.praying > 0 && !!s.costs && !canPay(s, 'fire'),
-    done: (s) => s.step !== 'orb' || canPay(s, 'fire'),
-    text: 'Pray harder. I want fire.',
-    point: (s) => at(s.temple),
-  },
-  {
     id: 'lamb-orb', who: 'lamb', priority: 77, sticky: true,
     when: (s) => s.step === 'orb' && !!s.home?.field && canPay(s, 'rain'), done: past('orb'),
     text: 'Rain! The crops will love it.',
     point: (s) => at(s.home?.field) ?? orb(s, 'rain'),
-  },
-  {
-    id: 'crow-orb', who: 'crow', priority: 77, sticky: true,
-    when: (s) => s.step === 'orb' && canPay(s, 'fire'), done: past('orb'),
-    text: 'Or fire. On the trees. For now.',
-    point: (s) => orb(s, 'fire'),
-  },
-  {
-    id: 'lamb-build', who: 'lamb', priority: 76, sticky: true, when: step('build'), done: past('build'),
-    text: 'Let us build what they want.',
-    point: () => null,
   },
   {
     id: 'crow-build', who: 'crow', priority: 76, sticky: true, when: step('build'), done: past('build'),
@@ -101,16 +73,6 @@ export const ADVICE = [
     id: 'lamb-giant', who: 'lamb', priority: 76, sticky: true, when: step('giant'), done: past('giant'),
     text: 'A good giant. Tell it so.',
     point: (s) => at(s.giant?.id),
-  },
-  {
-    id: 'crow-giant', who: 'crow', priority: 76, sticky: true, when: step('giant'), done: past('giant'),
-    text: 'Right-click to scold it. Try it.',
-    point: (s) => at(s.giant?.id),
-  },
-  {
-    id: 'lamb-visit', who: 'lamb', priority: 75, sticky: true, when: step('visit'), done: past('visit'),
-    text: 'We have neighbours! Shall we?',
-    point: (s) => s.rival,
   },
   {
     id: 'crow-visit', who: 'crow', priority: 75, sticky: true, when: step('visit'), done: past('visit'),

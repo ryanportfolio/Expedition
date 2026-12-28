@@ -24,6 +24,7 @@ const QUIET = 20; // seconds an advisor keeps to news after being dismissed
 const DEED = 8;
 const FIZZLE = 12; // seconds a failed miracle is worth talking about
 const NEARLY_FULL = 0.95 * VILLAGE.storeCap;
+const LEARNED = 300; // seconds after which nobody is shown the first steps any more
 const TOUCHED = 0.03; // belief that counts as having done something at the rival village
 
 const WHO = ['lamb', 'crow'];
@@ -167,6 +168,7 @@ export function createGuide(game) {
     // The first step not taken yet, in order, leaving out any this map cannot offer.
     let step = null;
     if (won || !village) step = null;
+    else if (t > LEARNED || belief >= 0.1) step = !facts.touched && rival ? (facts.visited ? 'act' : 'visit') : null; // whoever got this far found their own way
     else if (!facts.lifted && facts.villager !== null) step = 'lift';
     else if (!facts.prayed && temple && villagers.some((v) => v.owner === 'player')) step = 'pray';
     else if (!facts.cast && costs && temple) step = 'orb';

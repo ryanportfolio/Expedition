@@ -224,6 +224,7 @@ const ICONS = {
   mouse: [{ k: INK[1], w: W, l: CLAY[3], r: W }, '..kkkkk../.kllkrrk./kllLkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'.replace('L', 'l')],
   gloveOpen: [{ k: INK[0], w: W, s: PAPER[4] }, '.......kk......./.kk.kkkwwkkk..../kwwkkwwkwwkwwk../kwwkkwwkwwkwwkkk/.kwwkwwkwwkwwkwwk/.kwwkwwkwwkwwkwwk/..kwwwwwwwwwkwwk./kkkwwwwwwwwwwwsk./kwwkwwwwwwwwwwsk./kwwwwwwwwwwwwsk../.kwwwwwwwwwwwsk../..kwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kkkkkkkkk....'],
   gloveGrab: [{ k: INK[0], w: W, s: PAPER[4] }, '....kk.kk.kk...../...kwwkwwkwwkk.../...kwwwwwwwwkwk../....kwwwwwwwwwk../..kkkwwwwwwwwwk../.kwwkwwwwwwwwsk../.kwwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kwwwwwssk..../....kkkkkkkkk....'],
+  glovePoint: [{ k: INK[0], w: W, s: PAPER[4] }, '.kk............./kwwk............/kwwwk.........../.kwwwk........../..kwwwkkkk....../...kwwwwwwkk..../..kkwwwwwwwwk.../.kwwkwwwwwwwwk../.kwwwwwwwwwwwk../..kkwwwwwwwwsk../....kwwwwwwsk.../.....kwwwwssk.../......kkkkkk....'],
   mouseUp: [{ k: INK[1], w: W, l: W, r: W }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   mouseRight: [{ k: INK[1], w: W, l: W, r: CLAY[3] }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   lamb: [{ k: INK[1], w: PAPER[6], W, f: WOOL, p: EAR, y: GOLD[2] },

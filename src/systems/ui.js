@@ -52,6 +52,7 @@ const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and s
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
+const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
@@ -278,7 +279,7 @@ export function create(game) {
   /** Leaves the title: on with the saved game when there is one, unless `fresh`. */
   function start(fresh = false) {
     if (st.screen !== 'title') return false;
-    if (fresh) game.startOver?.();
+    if (fresh || (!game.saved && game.clock.time > TITLE_TIME)) game.startOver?.(); // the town lived on behind the title: a new game starts at its start
     const continued = !!game.saved;
     st.screen = 'play';
     starts++;
@@ -471,7 +472,9 @@ export function create(game) {
     const cost = costs()[m] ?? 0, power = Math.floor(st.power ?? 0);
     if (power < cost) { tell('Not enough worship', `${cost - power} more`, true); return; }
     cancelBuild();
-    game.systems.hand?.takeOrb?.(m, input.pointer);
+    const hand = game.systems.hand, had = hand?.state?.stowed ? game.world.get(hand.state.heldId) : null;
+    if (had?.kind === 'orb') { hand.shake(); if (had.miracle === m) return; } // the same card again puts it back, another one swaps
+    hand?.takeOrb?.(m, input.pointer);
   }
   events.on('key-down', ({ code }) => {
     const enter = code === 'Enter' || code === 'NumpadEnter';
@@ -725,6 +728,7 @@ export function create(game) {
         if (h) drawBands(c, h);
         base.play = paintPlay(c, L, v, hot, tip);
         if (flights.length) { const G = base.play.goal, to = { x: G.rect.x + Math.max(4, G.fill) - 3, y: G.rect.y }; for (const f of flights) drawFlight(c, f, to, time); }
+        base.play.gestured = !!g;
         if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
@@ -750,8 +754,9 @@ export function create(game) {
     const cs = creatureSys();
     if (cs) world.bubble = drawThought(ctx, cs.entity, st.creatureThought);
     if (menu || scene()) return;
-    const say = guide.current();
+    const say = guide.current(), shown = !!last?.play?.gestured; // the glove already points at it
     for (const who of ['lamb', 'crow']) {
+      if (shown) break;
       const at = say[who]?.point;
       if (!at) continue;
       const e = at.entityId != null ? game.world.get(at.entityId) : null;

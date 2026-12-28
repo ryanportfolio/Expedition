@@ -45,6 +45,13 @@ export function drawGesture(c, g, t) {
   }
   // what it carries hangs under the fingers
   if (g.item && h.down) picture(c, g.item, h.x - (g.item.w >> 1), h.y - (g.item.h >> 1) + 4);
+  if (g.kind === 'tap') { // a fingertip beside the thing, so the thing stays in sight
+    const x = h.x + 5 - (h.down ? 2 : 0), y = h.y + 5 - (h.down ? 2 : 0);
+    if (h.down) ring(c, h.x, h.y, 8);
+    icon(c, 'glovePoint', x, y);
+    icon(c, h.down ? 'mouse' : 'mouseUp', x + 16, y + 3);
+    return h;
+  }
   const x = h.x - 8, y = h.y - (h.down ? 9 : 13);
   icon(c, h.down ? 'gloveGrab' : 'gloveOpen', x, y);
   icon(c, h.down ? 'mouse' : 'mouseUp', x + 18, y + 3);

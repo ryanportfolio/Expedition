@@ -101,7 +101,7 @@ function settle(game) {
   check(guide.current().lamb === null && guide.current().crow === null, 'silent before the first tick');
   game.state.power = 0;
   think(guide, 1.1);
-  check(said(guide) === '{"lamb":"lamb-lift","crow":"crow-lift"}', `first: lift a villager (${said(guide)})`);
+  check(said(guide) === '{"lamb":"lamb-lift","crow":null}', `first: lift a villager (${said(guide)})`);
   const v = game.world.get(guide.current().lamb?.point?.entityId);
   check(v?.kind === 'villager' && v.owner === 'player', 'the first arrow is over a villager of yours');
   think(guide, 120);
@@ -109,38 +109,34 @@ function settle(game) {
 
   pick(game, v);
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-pray","crow":"crow-pray"}', `then: the temple, at once (${said(guide)})`);
+  check(said(guide) === '{"lamb":null,"crow":"crow-pray"}', `then: the temple, at once (${said(guide)})`);
   const t = building(game, 'temple');
-  check(guide.current().lamb?.point?.entityId === t.id, 'the arrow is over the temple');
+  check(guide.current().crow?.point?.entityId === t.id, 'the arrow is over the temple');
   put(game, v, t.x, t.y + 1, true);
   think(guide, 1.1);
-  check(!v.byHand && ids(guide).lamb === 'lamb-pray', 'a villager thrown at the temple does not pray, and the line stays');
+  check(!v.byHand && ids(guide).crow === 'crow-pray', 'a villager thrown at the temple does not pray, and the line stays');
   pick(game, v);
   put(game, v, t.x, t.y + 1);
   check(v.job === 'worshipper' && v.byHand, 'a villager set down at the temple becomes a worshipper');
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-wait","crow":"crow-wait"}', `no worship yet: wait for it (${said(guide)})`);
+  check(said(guide) === '{"lamb":"lamb-wait","crow":null}', `no worship yet: wait for it (${said(guide)})`);
 
   const costs = game.systems.miracles.costs();
-  const overOrb = (who) => game.world.get(guide.current()[who]?.point?.entityId)?.miracle;
   game.state.power = costs.rain;
   think(guide, 1.1);
   check(ids(guide).lamb === 'lamb-orb' && game.world.get(guide.current().lamb?.point?.entityId)?.type === 'field', `worship for rain: drag it onto the field the arrow is over (${said(guide)})`);
-  game.state.power = costs.fire;
-  think(guide, 1.1);
-  check(ids(guide).crow === 'crow-orb' && overOrb('crow') === 'fire', `worship for fire: the fire orb (${said(guide)})`);
 
   const f = building(game, 'field'), r = game.world.sites.rival;
   game.systems.miracles.cast('rain', f.x, f.y);
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-build","crow":"crow-build"}', `then: give them what they want (${said(guide)})`);
+  check(said(guide) === '{"lamb":null,"crow":"crow-build"}', `then: give them what they want (${said(guide)})`);
   game.events.emit('building-placed', { kind: 'house', owner: 'rival' });
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-build', 'a plan of the other village is not the player\'s');
+  check(ids(guide).crow === 'crow-build', 'a plan of the other village is not the player\'s');
   game.events.emit('building-placed', { kind: 'house', owner: 'player' });
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-visit","crow":"crow-visit"}', `then: go and see the other village (${said(guide)})`);
-  const at = guide.current().lamb?.point;
+  check(said(guide) === '{"lamb":null,"crow":"crow-visit"}', `then: go and see the other village (${said(guide)})`);
+  const at = guide.current().crow?.point;
   check(at && Math.hypot(at.x - r.x, at.y - r.y) < 1 && Number.isFinite(at.z), 'the arrow is at the other village');
 
   game.camera.centerOn(r.x, r.y, game.world.heightAt(r.x, r.y));
@@ -214,13 +210,13 @@ function settle(game) {
   think(guide, 1.1);
   guide.dismiss('lamb');
   think(guide, 200);
-  check(said(guide) === '{"lamb":null,"crow":"crow-lift"}', `a dismissed step stays away, the other advisor goes on (${said(guide)})`);
+  check(said(guide) === '{"lamb":null,"crow":null}', `a dismissed step stays away (${said(guide)})`);
   pick(game, own(game, 'villager')[0]);
   think(guide, 0.1);
-  check(ids(guide).lamb === 'lamb-pray', 'the next step is something new to say');
+  check(ids(guide).crow === 'crow-pray', 'the next step is something new to say');
   guide.dismiss('nobody');
   guide.dismiss();
-  check(ids(guide).lamb === 'lamb-pray', 'dismissing nobody changes nothing');
+  check(ids(guide).crow === 'crow-pray', 'dismissing nobody changes nothing');
 }
 
 // ---------------------------------------------------------------- 4. urgent lines
@@ -310,7 +306,7 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
   think(guide, 5);
   game.settings.hints = true;
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-pray', 'a step taken with hints off still counts');
+  check(ids(guide).crow === 'crow-pray', 'a step taken with hints off still counts');
 }
 
 // ---------------------------------------------------------------- 7. the guide changes nothing
