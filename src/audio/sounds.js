@@ -456,7 +456,7 @@ const D = {
   /** Cloth and rope under strain. */
   'rival-tug': [0.3, (s) => { s.tone('triangle', 210 * s.v, { a: 0.02, peak: 0.25, end: 0.22, glide: [[300 * s.v, 0.18]] }); s.hiss(['bandpass', 900, 2], { a: 0.03, peak: 0.35, end: 0.2 }); }, 0.05],
   /** The rope is about to go. */
-  'rival-creak': [0.55, (s) => { s.take('strain', 0.8, 0, 1.25 + 0.2 * s.r.next()); for (let i = 0; i < 3; i++) s.hiss(['bandpass', 2300, 3], { at: 0.08 + i * 0.11, a: 0.0006, peak: 0.4, end: 0.025 }); }, 0.15],
+  'rival-creak': [1.0, (s) => { s.take('strain', 0.8, 0, 1.25 + 0.2 * s.r.next()); for (let i = 0; i < 3; i++) s.hiss(['bandpass', 2300, 3], { at: 0.08 + i * 0.11, a: 0.0006, peak: 0.4, end: 0.025 }); }, 0.15],
   /** One stroke of a pump, and rubber stretching. */
   'rival-pump': [0.6, (s) => { s.breath(['bandpass', 700, 1.4, [[1500, 0.2]]], { rise: 0.05, peak: 0.6, end: 0.24 }); s.tone('triangle', 170 * s.v, { at: 0.05, a: 0.03, peak: 0.3, end: 0.4, glide: [[340 * s.v, 0.3]] }); }, 0.12],
   /** Air getting out where it should not. */
