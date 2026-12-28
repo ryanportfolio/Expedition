@@ -16,7 +16,7 @@
 //   2. The hand body is the largest bright, blue-white region (opened so impact rays and motes split
 //      off), plus the enclosed shading inside it; see-through gaps that show the navy background stay
 //      gaps.
-//   3. All six poses are reduced by one shared factor (SCALE), so palm and fingers are the same size
+//   3. All six poses are reduced by one shared factor per size (SIZES), so palm and fingers are the same size
 //      in every pose. A native pixel is body when at least half of it is covered; its colour is the
 //      mean colour of the body under it, matched to the nearest `hand-glow` shade by lightness.
 //   4. Cleanup: no orphan pixels or 1 px holes; interior shades never drop below shade 3, shade 3
@@ -47,13 +47,19 @@ const CROPS = { open: [50, 60, 540, 400], grab: [590, 60, 520, 400], hold: [1130
 const NAVY = [2, 26, 66]; // the sheet's background
 
 // ---- bake rules
-const SCALE = 0.26; // native pixels per source pixel, shared by every pose
-const BODY_SIZE = [44, 56]; // hand body, longest side in native px (as the hand-art scenario measures it)
+const LARGE = 0.26; // native pixels per source pixel, shared by every pose
+// Two sizes: the full one, and a smaller one ('-s') for the close zooms, where the full hand would fill
+// a quarter of the screen. body = longest side of the hand in native px (as the hand-art scenario measures it).
+const SIZES = [{ suffix: '', scale: LARGE, body: [44, 56] }, { suffix: '-s', scale: 0.18, body: [30, 40] },
+  // the open hand drawn in over people and animals, one for each zoom (src/hand/shy.js); no loose motes
+  { name: 'near-2', scale: 0.18, body: [30, 40] }, { name: 'near-3', scale: 0.156, body: [26, 36] }, { name: 'near-4', scale: 0.108, body: [17, 26] }];
 // Per pose, in source pixels: anchor = grip point; wrist = where the arm starts to dissolve (a point
 // on the cut line and the direction toward the elbow) and how far (native px) the particles reach;
 // erase = boxes [x0, y0, x1, y1] where only blue-white hand pixels are kept.
 const POSES = {
-  open: { anchor: [200, 120], wrist: { at: [92, 140], dir: [-1, 0.25], len: 7 } },
+  // open: the pointer sits in the crook in front of the fingertips, off the hand, so nothing it points at is covered
+  // (clear: native px further off, the same at both sizes, because a villager is the same size at both)
+  open: { anchor: [266, 38], clear: [7, -6], wrist: { at: [92, 140], dir: [-1, 0.25], len: 7 } },
   grab: { anchor: [205, 150], wrist: { at: [70, 150], dir: [-1, 0.6], len: 7 } },
   hold: { anchor: [236, 74], wrist: { at: [70, 160], dir: [-1, 0.6], len: 7 }, erase: [[219, 64, 252, 114]] },
   point: { anchor: [290, 70], wrist: { at: [94, 90], dir: [-1, 0], len: 7 } },
@@ -151,7 +157,7 @@ function morph(mask, w, h, r, grow) {
   return out;
 }
 
-function bakePose(pose, idx) {
+function bakePose(pose, idx, SCALE, near = false) {
   const P = POSES[pose];
   const { width: w, height: h, rgba } = decodePNG(readFileSync(join(SRC_DIR, `${pose}.png`)));
   const R = (i) => rgba[i * 4], G = (i) => rgba[i * 4 + 1], B = (i) => rgba[i * 4 + 2];
@@ -264,7 +270,7 @@ function bakePose(pose, idx) {
   }
 
   // 5. wrist: past the cut line the body breaks into 2x2 particles that thin out
-  const { at: [wx, wy], dir: [dx0, dy0], len } = P.wrist;
+  const { at: [wx, wy], dir: [dx0, dy0] } = P.wrist, len = (P.wrist.len * SCALE) / LARGE;
   const dl = Math.hypot(dx0, dy0), ux = dx0 / dl, uy = dy0 / dl;
   const cx = wx * SCALE + M, cy = wy * SCALE + M;
   // native px past the wrist line; the line is ragged (shifted up to 1.5 px every 2 px along it), not straight
@@ -304,15 +310,15 @@ function bakePose(pose, idx) {
   for (let i = 0; i < W * H; i++) if (!out[i] && particles[i] >= 0) out[i] = glow(particles[i]);
 
   // 6. loose motes, lines and hearts from the source (outside the body and its bloom)
-  const near = morph(body, w, h, 6, true);
+  const bloom = morph(body, w, h, 6, true);
   const loose = new Uint8Array(w * h), pink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
-    if (near[i] || erased[i]) continue;
+    if (bloom[i] || erased[i]) continue;
     if (pinkish(i) && L[i] > 80) pink[i] = 1;
     else if (L[i] > MOTE_LUM && !pinkish(i)) loose[i] = 1;
   }
   const put = (x, y, v) => { const X = Math.round(x), Y = Math.round(y); if (X >= 0 && Y >= 0 && X < W && Y < H && !out[Y * W + X]) out[Y * W + X] = v; };
-  for (const [mask, isPink] of [[loose, false], [pink, true]]) {
+  if (!near) for (const [mask, isPink] of [[loose, false], [pink, true]]) {
     for (const px of components(mask, w, h).comps) {
       let sx = 0, sy = 0, maxL = 0;
       for (const q of px) { sx += q % w; sy += (q - (q % w)) / w; maxL = Math.max(maxL, L[q]); }
@@ -343,7 +349,8 @@ function bakePose(pose, idx) {
   }
 
   // anchor and trim
-  const ax = Math.round(P.anchor[0] * SCALE) + M, ay = Math.round(P.anchor[1] * SCALE) + M;
+  const [clearX, clearY] = (P.clear ?? [0, 0]).map((v) => (near ? Math.round((v * SCALE) / LARGE) : v));
+  const ax = Math.round(P.anchor[0] * SCALE) + M + clearX, ay = Math.round(P.anchor[1] * SCALE) + M + clearY;
   let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (out[y * W + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const tw = x1 - x0 + 1, th = y1 - y0 + 1, data = new Uint8Array(tw * th);
@@ -388,9 +395,9 @@ async function bakeAll() {
   const toChar = new Map();
   for (let s = 0; s < 8; s++) { toChar.set(pal.idx('hand-glow', s), CHARS.glow[s]); toChar.set(pal.idx('heart', s), CHARS.heart[s]); }
   const poses = {};
-  for (const pose of ORDER) {
-    const b = bakePose(pose, idx);
-    poses[pose] = { ...b, rows: Array.from({ length: b.h }, (_, y) => Array.from(b.data.subarray(y * b.w, (y + 1) * b.w), (v) => (v ? toChar.get(v) : '.')).join('')) };
+  for (const { suffix, name, scale, body: want } of SIZES) for (const pose of name ? ['open'] : ORDER) {
+    const b = bakePose(pose, idx, scale, !!name);
+    poses[name ?? pose + suffix] = { want, ...b, rows: Array.from({ length: b.h }, (_, y) => Array.from(b.data.subarray(y * b.w, (y + 1) * b.w), (v) => (v ? toChar.get(v) : '.')).join('')) };
   }
   const lines = [
     '// GENERATED by scripts/bake-hand.mjs from art-src/hand/<pose>.png (concept 12 panels). Do not edit by hand:',
@@ -401,7 +408,7 @@ async function bakeAll() {
     "// '.' transparent, '0'-'7' `hand-glow` shade 0-7, 'a'-'h' `heart` shade 0-7.",
     'export const HAND_POSES = {',
   ];
-  for (const pose of ORDER) {
+  for (const pose of Object.keys(poses)) {
     const p = poses[pose];
     lines.push(`  'hand-${pose}': {`, `    w: ${p.w}, h: ${p.h}, ax: ${p.ax}, ay: ${p.ay},`, '    data: [');
     for (const r of p.rows) lines.push(`      '${r}',`);
@@ -418,9 +425,9 @@ async function writeSheet(file, poses, pal) {
   const luts = [makeLut(1), makeLut(-1)]; // what handLut gives at alignment 0 and -1
   const Z = 6, PAD = 8;
   const cells = [];
-  for (const pose of ORDER) {
+  for (const pose of Object.keys(poses)) {
     const p = poses[pose];
-    const src = decodePNG(readFileSync(join(SRC_DIR, `${pose}.png`)));
+    const src = decodePNG(readFileSync(join(SRC_DIR, `${pose.replace('-s', '').replace(/near-./, 'open')}.png`)));
     const row = [{ kind: 'src', img: src }];
     row.push({ kind: 'sprite', p, z: Z, bg: BG.grass, lut: luts[0] });
     for (const [bg, lut] of [[BG.grass, luts[0]], [BG.water, luts[0]], [BG.sand, luts[0]], [BG.grass, luts[1]]]) row.push({ kind: 'sprite', p, z: 1, bg, lut });
@@ -476,11 +483,11 @@ if (args.includes('--import')) {
 } else {
   const { text, poses, pal } = await bakeAll();
   let badSize = false;
-  for (const pose of ORDER) {
+  for (const pose of Object.keys(poses)) {
     const p = poses[pose], long = Math.max(...p.body);
     console.log(`hand-${pose}: ${p.w}x${p.h}, anchor ${p.ax},${p.ay}, body ${p.body[0]}x${p.body[1]}`);
-    if (long < BODY_SIZE[0] || long > BODY_SIZE[1]) {
-      console.error(`bake-hand: hand-${pose} body is ${long} px along its longest side (want ${BODY_SIZE[0]}-${BODY_SIZE[1]}); adjust SCALE or its wrist line`);
+    if (long < p.want[0] || long > p.want[1]) {
+      console.error(`bake-hand: hand-${pose} body is ${long} px along its longest side (want ${p.want[0]}-${p.want[1]}); adjust SIZES or its wrist line`);
       badSize = true;
     }
   }

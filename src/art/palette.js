@@ -18,9 +18,9 @@ const neutral = (name, colors) => {
 export const RAMPS = Object.freeze([
   // Shared outline and neutral greys. Shade 0 is the outline ink.
   neutral('ink', ['#0a0a11', '#212028', '#3a3842', '#55525e', '#756c78', '#96898d', '#b3a9a6', '#cfc9c4']),
-  // Land. Good: muted meadow green (01, 15). Evil: ash-grey and soot-black with dead olive-brown midtones.
+  // Land. Good: clear, sunlit meadow green, warm in the lights. Evil: ash-grey and soot-black with dead olive-brown midtones.
   shifting('grass',
-    ['#1f3a18', '#365a20', '#54782a', '#7d9c37', '#93ab3e', '#adb949', '#cfce6c', '#e9e2a0'],
+    ['#16361c', '#245425', '#3b742c', '#5b9636', '#78ae3f', '#9cc44e', '#cadb77', '#ece9ae'],
     ['#0a0705', '#1c1713', '#2f271f', '#453b2e', '#5b5141', '#70685a', '#858076', '#9b9891']),
   // Good: worn earth and paths (06 field). Evil: charred soil, near-black with grey-brown ash tops (06 bottom field).
   shifting('dirt',
@@ -34,13 +34,13 @@ export const RAMPS = Object.freeze([
   shifting('rock',
     ['#2b2530', '#443b45', '#61555a', '#80726f', '#9f9086', '#bbab9b', '#d5c6b1', '#ecdfca'],
     ['#070b14', '#151a25', '#242a38', '#353c4b', '#464e5f', '#5a6270', '#6f7582', '#848994']),
-  // Good: muted sea teal (01, chroma well below the magic ramps). Evil: near-black slate with a faint cold highlight (15 river).
+  // Good: deep blue through turquoise shallows to foam. Evil: near-black slate with a faint cold highlight (15 river).
   shifting('water',
-    ['#10355a', '#154f7a', '#1c6b97', '#2a88b0', '#46a5c4', '#6fc0d4', '#a0d8e0', '#d8f1ee'],
+    ['#10406c', '#155983', '#1d759c', '#2a92b1', '#49aec0', '#7ccbcd', '#b1e2da', '#e6f8f0'],
     ['#000103', '#03080f', '#0a151e', '#16232d', '#24333c', '#32424b', '#41565f', '#536e77']),
   // Tree crowns. Good: deep pine and oak greens, cooler and darker than grass (01). Evil: soot-black to dead olive.
   shifting('foliage',
-    ['#10240f', '#1b3716', '#2b4d1d', '#416626', '#5d8030', '#80993e', '#a5b155', '#c9c97a'],
+    ['#0f2612', '#193c1a', '#275422', '#3a6f2a', '#558a33', '#7aa442', '#a4bd59', '#ccd27e'],
     ['#030201', '#0e0b06', '#1c180f', '#2d291a', '#403b27', '#524d39', '#646150', '#777568']),
   // Trunks, timber, roots. Good: brown timber grain (06 barn). Evil: charred near-black wood, ember orange only in the top two shades (06 bottom).
   shifting('bark',
@@ -62,10 +62,11 @@ export const RAMPS = Object.freeze([
     ['#141c48', '#1f2f6e', '#2b4796', '#3b65b8', '#5486d2', '#78a5e2', '#a3c4ee', '#cfe1f8'],
     ['#1e0008', '#350813', '#52111b', '#711c21', '#8b3029', '#9c4d3c', '#a66b58', '#b6856f']),
   neutral('cloth-rival', ['#04191e', '#142f33', '#244749', '#35605f', '#4d7974', '#6d9288', '#91a99f', '#b1c3b8']),
-  // Creature (21): cracked slate. Good: cool slate grey. Evil: darker, near-black stone.
+  // The giant's stone. Good: field stone, dusky violet in shade to warm cream where the evening sun
+  // lands. Evil: soot-stained basalt, still light enough on top to keep its shape against scorched land.
   shifting('creature-hide',
-    ['#090b12', '#1a1d25', '#2c313b', '#3f4752', '#535e69', '#6a757e', '#848d92', '#9ea6a9'],
-    ['#05060b', '#101217', '#1c1f25', '#292c33', '#373b42', '#454a50', '#55595f', '#65696f']),
+    ['#1c1722', '#39313d', '#594c53', '#7b6b69', '#9e8c80', '#c0ac94', '#dfcba9', '#f7e8c6'],
+    ['#07060b', '#1a181f', '#2e2b32', '#434046', '#59555a', '#706b6e', '#888282', '#a19a97']),
   // Creature seams and chest light (21). Good: soft amber ember. Evil: hot red-orange.
   shifting('creature-accent',
     ['#3f1000', '#5d290a', '#80410b', '#a35c07', '#c07d21', '#d1a35b', '#dfc89b', '#f6ebc9'],
@@ -76,7 +77,7 @@ export const RAMPS = Object.freeze([
     ['#390109', '#620312', '#8d0a17', '#b12e20', '#c9583f', '#a69b92', '#c5b8af', '#ddd8d2']),
   // Crops. Good: ripe wheat (01 fields), a touch more golden than thatch. Evil: blighted, dried stalks (06 bottom field).
   shifting('grain',
-    ['#492b0a', '#60421a', '#7b5a20', '#957429', '#ac9040', '#c0ad6a', '#d3ca9a', '#ebe7bf'],
+    ['#492b0a', '#64421a', '#815a1e', '#a07727', '#ba953a', '#d0b15a', '#e2cf8c', '#f2ebc0'],
     ['#17090a', '#2b1919', '#412b27', '#593e36', '#6f5347', '#836a5c', '#968374', '#ab9b8b']),
   // Miracle and effect ramps keep their identity at any alignment; saturation lives here.
   neutral('fire', ['#46000c', '#750007', '#9d2300', '#c24600', '#e06f00', '#f49c24', '#f1ce8d', '#fff6cb']),
@@ -100,8 +101,8 @@ export const RAMPS = Object.freeze([
   shifting('heart',
     ['#2a0a14', '#46162a', '#65233b', '#86344c', '#a64b5e', '#c06a76', '#d6909a', '#ebbcc0'],
     ['#1a0507', '#2e0d10', '#451619', '#5e2224', '#763331', '#8a4943', '#9c645c', '#b08680']),
-  // Appended (step 4). The breeder's job colour: the heart ramp's good rose, held at every alignment,
-  // so a hand-set breeder's glow reads the same in a good and an evil town.
+  // Appended (step 4). The heart ramp's good rose, held at every alignment, so a child's smock
+  // and a newborn's bundle look the same in a good and an evil town.
   neutral('rose', ['#2a0a14', '#46162a', '#65233b', '#86344c', '#a64b5e', '#c06a76', '#d6909a', '#ebbcc0']),
   // Player roofs: fired terracotta tiles. Evil: the charred, ember-topped look the thatch has.
   shifting('tile',

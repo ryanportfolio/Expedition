@@ -7,7 +7,7 @@
 // The check also runs itself against deliberately broken copies of the island
 // and fails if any rule misses the break it is meant to catch.
 
-import { buildIsland, SCALE } from '../src/world/island.js';
+import { buildIsland, COVER, SCALE } from '../src/world/island.js';
 
 const W = 64 * SCALE;
 const N = W * W;
@@ -16,10 +16,11 @@ const MIN_ROCKS = 20 * SCALE * SCALE;
 
 const quiet = process.argv.includes('--quiet');
 
-const GROUND_NAMES = ['deep', 'shallow', 'sand', 'grass', 'dirt', 'rock'];
+const GROUND_NAMES = ['deep', 'shallow', 'sand', 'grass', 'dirt', 'rock', 'bridge', 'landmark'];
+const SPECIES = ['broad', 'pine', 'birch', 'gold', 'blossom', 'olive', 'willow', 'cypress'];
 const isWater = (g) => g === 0 || g === 1;
-const isLandG = (g) => g >= 2 && g <= 5;
-const isWalkG = (g) => g === 2 || g === 3 || g === 4;
+const isLandG = (g) => g >= 2 && g <= 7 && g !== 6; // a bridge stands over water
+const isWalkG = (g) => g >= 2 && g <= 7 && g !== 5;
 
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -48,13 +49,14 @@ function shapeProblems(m) {
   if (p.length) return p;
   for (let i = 0; i < N; i++) {
     if (m.height[i] > 15) p.push(`height ${m.height[i]} at ${xy(i)} is over 15`);
-    if (m.ground[i] > 5) p.push(`ground ${m.ground[i]} at ${xy(i)} is not 0..5`);
+    if (m.ground[i] > 7) p.push(`ground ${m.ground[i]} at ${xy(i)} is not 0..7`);
+    if (!(m.cover?.[i] <= Math.max(...Object.values(COVER)))) p.push(`cover ${m.cover?.[i]} at ${xy(i)}`);
     if (p.length > 5) break;
   }
   const objOk = (o) => typeof o.x === 'number' && typeof o.y === 'number' && o.x >= 0 && o.y >= 0 && o.x < W && o.y < W;
   m.trees.forEach((t, n) => {
     if (!objOk(t)) p.push(`tree ${n} position (${t.x},${t.y}) is outside the map`);
-    else if (t.kind !== 'pine' && t.kind !== 'broad') p.push(`tree ${n} has kind ${t.kind}`);
+    else if (!SPECIES.includes(t.kind)) p.push(`tree ${n} has kind ${t.kind}`);
   });
   m.rocks.forEach((r, n) => {
     if (!objOk(r)) p.push(`rock ${n} position (${r.x},${r.y}) is outside the map`);
@@ -87,48 +89,80 @@ const RULES = [
   },
   {
     id: 2,
-    name: 'water at or below sea level, land above it; shallow exactly where water touches land',
+    name: 'water at or below sea level or held in by higher land; land above sea level; shallow exactly where water touches land',
     run(m) {
       const p = [];
+      let raised = 0, falls = 0;
       each((x, y, i) => {
         const g = m.ground[i];
-        if (isWater(g) && m.height[i] > m.seaLevel) p.push(`water ${xy(i)} h${m.height[i]} is above sea level`);
         if (isLandG(g) && m.height[i] <= m.seaLevel) p.push(`land ${xy(i)} h${m.height[i]} is not above sea level`);
         if (!isWater(g)) return;
+        if (m.height[i] > m.seaLevel) { // the lake: only a waterfall toward the viewer may let it out
+          raised++;
+          for (const [dx, dy] of D4) {
+            const j = (y + dy) * W + x + dx;
+            if (isWater(m.ground[j]) ? m.height[j] === m.height[i] : m.height[j] > m.height[i]) continue;
+            if (isWater(m.ground[j]) && dy === 1 && m.height[j] <= m.seaLevel) falls++;
+            else p.push(`lake ${xy(i)} h${m.height[i]} spills over ${gname(m, j)} ${xy(j)} h${m.height[j]}`);
+          }
+        }
         const touches = nb(x, y, D8).some((j) => isLandG(m.ground[j]));
         if (g === 1 && !touches) p.push(`shallow ${xy(i)} does not border land`);
         if (g === 0 && touches) p.push(`deep ${xy(i)} borders land`);
       });
+      if (raised < 30) p.push(`only ${raised} lake tiles`);
+      if (falls < 2) p.push(`the waterfall is ${falls} tiles wide`);
+      this.info = `${raised} lake tiles, a waterfall ${falls} tiles wide`;
       return p;
     },
   },
   {
     id: 3,
-    name: 'sand on every land tile next to water (8-neighbour), sand only within 2 tiles of water',
+    name: 'sand on every land tile next to the open sea, sand only within 3 tiles of water',
     run(m) {
       const p = [];
-      const dW = waterDistance(m);
+      const dW = waterDistance(m), sea = openSea(m);
       each((x, y, i) => {
         const g = m.ground[i];
-        if (isLandG(g) && dW[i] === 1 && g !== 2) p.push(`${gname(m, i)} ${xy(i)} touches water but is not sand`);
-        if (g === 2 && dW[i] > 2) p.push(`sand ${xy(i)} is ${dW[i]} tiles from water`);
+        if (isLandG(g) && g !== 2 && g !== 7 && nb(x, y, D8).some((j) => sea[j])) p.push(`${gname(m, i)} ${xy(i)} touches the sea but is not sand`);
+        if (g === 2 && dW[i] > 3) p.push(`sand ${xy(i)} is ${dW[i]} tiles from water`);
       });
       return p;
     },
   },
   {
     id: 4,
-    name: 'walkable land steps at most 1 between 4-neighbours (rock may form cliffs)',
+    name: 'walkable steps are 1, or cliffs that face the viewer (a few at corners may not); every walkable tile can be walked to; few cliffs, in long runs',
     run(m) {
-      const p = [];
+      const p = [], edge = new Set();
+      let away = 0; // these hide whoever walks behind them
       each((x, y, i) => {
         if (!isWalkG(m.ground[i])) return;
         for (const j of nb(x, y, [[1, 0], [0, 1]])) {
           if (!isWalkG(m.ground[j])) continue;
-          const d = Math.abs(m.height[i] - m.height[j]);
-          if (d > 1) p.push(`${xy(i)} h${m.height[i]} -> ${xy(j)} h${m.height[j]}`);
+          const d = m.height[i] - m.height[j];
+          if (d < -1) away++;
+          if (d > 1) edge.add(i);
         }
       });
+      const start = m.sites.village.y * W + m.sites.village.x, seen = flood(start, (i, j) => isWalkG(m.ground[j]) && Math.abs(m.height[i] - m.height[j]) <= 1);
+      let walk = 0, reached = 0;
+      each((x, y, i) => { if (isWalkG(m.ground[i])) { walk++; if (seen[i]) reached++; } });
+      if (reached !== walk) p.push(`${walk - reached} walkable tiles cannot be reached from the village`);
+      // Runs of cliff tiles (8-neighbour): scattered steps read as noise.
+      const left = new Set(edge);
+      let runs = 0, shortest = Infinity;
+      for (const i of edge) {
+        if (!left.delete(i)) continue;
+        const q = [i];
+        for (let k = 0; k < q.length; k++) for (const j of nb(q[k] % W, (q[k] / W) | 0, D8)) if (left.delete(j)) q.push(j);
+        runs++;
+        shortest = Math.min(shortest, q.length);
+      }
+      if (away > edge.size / 6) p.push(`${away} cliff edges face away`);
+      if (runs > 10) p.push(`${runs} separate cliffs`);
+      if (edge.size < 40) p.push(`only ${edge.size} cliff tiles`);
+      this.info = `${reached} walkable tiles, all reachable; ${edge.size} cliff tiles in ${runs} runs, the shortest ${shortest}; ${away} edges face away`;
       return p;
     },
   },
@@ -192,7 +226,7 @@ const RULES = [
       const t = s.temple;
       const ti = t.y * W + t.x;
       const td = Math.hypot(t.x - v.x, t.y - v.y);
-      if (td > 8) p.push(`temple is ${td.toFixed(2)} tiles from the village centre`);
+      if (td > 10) p.push(`temple is ${td.toFixed(2)} tiles from the village centre`);
       if (inCircle(t.x, t.y, v)) p.push('temple is inside the village circle');
       if (!isWalkG(m.ground[ti])) p.push(`temple tile is ${gname(m, ti)}`);
       if (m.height[ti] < floors.village + 1) p.push(`temple h${m.height[ti]} is not above the village floor h${floors.village}`);
@@ -251,6 +285,8 @@ const RULES = [
         near[key] = m.trees.filter((t) => Math.hypot(t.x - c.x, t.y - c.y) <= 12).length;
         if (near[key] < 15) p.push(`${near[key]} trees within 12 tiles of the ${key}`);
       }
+      const kinds = new Set(m.trees.map((t) => t.kind));
+      if (kinds.size < SPECIES.length) p.push(`only ${kinds.size} species`);
       if (m.rocks.length < MIN_ROCKS) p.push(`${m.rocks.length} rocks`);
       for (const r of m.rocks) {
         const i = tileOf(r);
@@ -278,6 +314,25 @@ const RULES = [
     },
   },
 ];
+
+RULES.push({
+  id: 12,
+  name: 'landmarks: each kind stands on its own ground, off the road, one bridge carries the road over the river',
+  run(m) {
+    const p = [];
+    for (const kind of ['oldtree', 'stones', 'spring', 'shrine', 'wreck']) {
+      const list = m.landmarks.filter((o) => o.kind === kind);
+      if (list.length !== 1) p.push(`${list.length} of ${kind}`);
+      for (const o of list) if (m.ground[tileOf(o)] !== 7) p.push(`${kind} stands on ${gname(m, tileOf(o))}`);
+    }
+    for (const o of m.landmarks) if (o.kind === 'stack' && m.ground[tileOf(o)] !== 0) p.push(`sea stack on ${gname(m, tileOf(o))}`);
+    let bridge = 0;
+    each((x, y, i) => { if (m.ground[i] === 6) { bridge++; if (m.height[i] !== m.seaLevel + 1) p.push(`bridge ${xy(i)} h${m.height[i]}`); } });
+    if (bridge < 4) p.push(`${bridge} bridge tiles`);
+    this.info = `${m.landmarks.length} landmarks, ${bridge} bridge tiles`;
+    return p;
+  },
+});
 
 const DETERMINISM = {
   id: 11,
@@ -318,6 +373,27 @@ function inCircle(x, y, c) {
   return (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= c.r * c.r;
 }
 
+/** Tiles reached from `start` by 4-neighbour steps that ok(from, to) allows. */
+function flood(start, ok) {
+  const seen = new Uint8Array(N), q = [start];
+  seen[start] = 1;
+  for (let k = 0; k < q.length; k++) for (const j of nb(q[k] % W, (q[k] / W) | 0, D4)) if (!seen[j] && ok(q[k], j)) { seen[j] = 1; q.push(j); }
+  return seen;
+}
+
+/** The sea without the river: water within 4 tiles of a 9 x 9 block of nothing but water. */
+function openSea(m) {
+  const out = new Uint8Array(N);
+  each((x, y) => {
+    for (let oy = -4; oy <= 4; oy++) for (let ox = -4; ox <= 4; ox++) {
+      const nx = x + ox, ny = y + oy;
+      if (nx >= 0 && ny >= 0 && nx < W && ny < W && !isWater(m.ground[ny * W + nx])) return;
+    }
+    for (let oy = -4; oy <= 4; oy++) for (let ox = -4; ox <= 4; ox++) if (x + ox >= 0 && y + oy >= 0 && x + ox < W && y + oy < W) out[(y + oy) * W + x + ox] = 1;
+  });
+  return out;
+}
+
 // Chebyshev (8-neighbour) distance from each tile to the nearest water tile.
 // Off-map counts as water, which matches a map whose border is all water.
 function waterDistance(m) {
@@ -352,15 +428,16 @@ function hashIsland(m) {
   let h = 0x811c9dc5;
   for (const b of m.height) h = fnv(h, b);
   for (const b of m.ground) h = fnv(h, b);
-  const rest = JSON.stringify({ w: m.w, h: m.h, seaLevel: m.seaLevel, trees: m.trees, rocks: m.rocks, sites: m.sites });
+  for (const b of m.cover) h = fnv(h, b);
+  const rest = JSON.stringify({ w: m.w, h: m.h, seaLevel: m.seaLevel, trees: m.trees, rocks: m.rocks, sites: m.sites, landmarks: m.landmarks });
   for (let i = 0; i < rest.length; i++) h = fnv(h, rest.charCodeAt(i) & 0xff);
   return h.toString(16).padStart(8, '0');
 }
 
 function sameIsland(a, b) {
   if (a.height.length !== b.height.length || a.ground.length !== b.ground.length) return false;
-  for (let i = 0; i < a.height.length; i++) if (a.height[i] !== b.height[i] || a.ground[i] !== b.ground[i]) return false;
-  const rest = (m) => JSON.stringify({ w: m.w, h: m.h, seaLevel: m.seaLevel, trees: m.trees, rocks: m.rocks, sites: m.sites });
+  for (let i = 0; i < a.height.length; i++) if (a.height[i] !== b.height[i] || a.ground[i] !== b.ground[i] || a.cover[i] !== b.cover[i]) return false;
+  const rest = (m) => JSON.stringify({ w: m.w, h: m.h, seaLevel: m.seaLevel, trees: m.trees, rocks: m.rocks, sites: m.sites, landmarks: m.landmarks });
   return rest(a) === rest(b);
 }
 
@@ -382,6 +459,7 @@ function clone(m) {
     ...m,
     height: new Uint8Array(m.height),
     ground: new Uint8Array(m.ground),
+    cover: new Uint8Array(m.cover),
     trees: m.trees.map((t) => ({ ...t })),
     rocks: m.rocks.map((r) => ({ ...r })),
     sites: JSON.parse(JSON.stringify(m.sites)),
@@ -395,7 +473,7 @@ function clone(m) {
 function asciiMap(m) {
   const chars = [];
   each((x, y, i) => {
-    let c = '~-.,:^'[m.ground[i]] ?? '?';
+    let c = '~-.,:^=+'[m.ground[i]] ?? '?';
     if (inCircle(x, y, m.sites.village)) c = 'V';
     else if (inCircle(x, y, m.sites.rival)) c = 'R';
     chars[i] = c;
@@ -446,9 +524,12 @@ function selfTest(base) {
     { rule: 1, what: 'land on the border', mut: (m) => { m.ground[2 * W + 30] = 3; m.height[2 * W + 30] = 3; } },
     { rule: 2, what: 'deep water next to land', mut: (m) => { const i = m.ground.indexOf(1); m.ground[i] = 0; } },
     { rule: 2, what: 'land at sea level', mut: (m) => { const i = m.ground.indexOf(3); m.height[i] = m.seaLevel; } },
+    { rule: 2, what: 'a hole in the lake shore', mut: (m) => { const i = m.height.findIndex((h, k) => m.ground[k] === 1 && h > m.seaLevel && isLandG(m.ground[k - 1])); m.height[i - 1] = 4; } },
     { rule: 3, what: 'grass on the shore', mut: (m) => { const i = m.ground.indexOf(2); m.ground[i] = 3; } },
     { rule: 3, what: 'sand far inland', mut: (m) => { m.ground[v.y * W + v.x] = 2; } },
     { rule: 4, what: 'a 2-high step on grass', mut: (m) => { const i = firstLandPairStep(m); m.height[i + 1] = m.height[i] + 2; } },
+    { rule: 4, what: 'the bridge gone and every slope a cliff', mut: (m) => { each((x, y, i) => { if (m.height[i] === 5) m.height[i] = 7; }); } },
+    { rule: 0, what: 'an unknown tree', mut: (m) => { m.trees[0].kind = 'palm'; } },
     { rule: 5, what: 'a peak of 13', mut: (m) => { const i = m.ground.indexOf(5); m.height[i] = 13; } },
     { rule: 5, what: 'flat land', mut: (m) => { for (let i = 0; i < N; i++) if (isLandG(m.ground[i])) m.height[i] = 3 + (i % 2); } },
     { rule: 6, what: 'too much land', mut: (m) => { each((x, y, i) => { if (Math.min(x, y, W - 1 - x, W - 1 - y) > 4) m.ground[i] = 3; }); } },
@@ -462,6 +543,7 @@ function selfTest(base) {
     { rule: 9, what: 'a tree on sand', mut: (m) => { const i = m.ground.indexOf(2); m.trees[0].x = (i % W) + 0.5; m.trees[0].y = ((i / W) | 0) + 0.5; } },
     { rule: 9, what: 'no trees near the rival', mut: (m) => { m.trees = m.trees.filter((t) => Math.hypot(t.x - r.x, t.y - r.y) > 12); } },
     { rule: 9, what: 'too few rocks', mut: (m) => { m.rocks.length = MIN_ROCKS - 1; } },
+    { rule: 12, what: 'the wreck gone', mut: (m) => { m.landmarks = m.landmarks.filter((o) => o.kind !== 'wreck'); } },
     { rule: 10, what: 'creature start in the sea', mut: (m) => { m.sites.creatureStart = { x: 1, y: 1 }; } },
   ];
   const missed = [];
@@ -514,7 +596,7 @@ if (a) {
     const st = selfTest(a);
     line(st.missed.length === 0, 'st', `check self-test: ${st.total - st.missed.length}/${st.total} planted breaks caught`, st.missed.join('; '));
     if (!quiet) {
-      console.log('\nMap  ~ deep  - shallow  . sand  , grass  : dirt  ^ rock  T tree  o rock  V village  R rival  * temple  C creature\n');
+      console.log('\nMap  ~ deep  - shallow  . sand  , grass  : dirt  ^ rock  = bridge  + landmark  T tree  o rock  V village  R rival  * temple  C creature\n');
       console.log(asciiMap(a));
       console.log('\nHeights (hex, one digit per tile)\n');
       console.log(heightDump(a));

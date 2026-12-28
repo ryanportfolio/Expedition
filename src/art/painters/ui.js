@@ -37,6 +37,18 @@ const L = (extra) => ({ ...BASE, ...extra });
 
 // ---------------------------------------------------------------- verbs (9 x 9)
 const VERB_ICONS = {
+  // a mallet over a peg
+  build: [[
+    '.kkkkkk..',
+    'kSSSSssk.',
+    'kSsssssk.',
+    '.kkbkkk..',
+    '..kbk....',
+    '..kbk....',
+    '..kbk.kk.',
+    '..kbkkBk.',
+    '...k..kk.',
+  ], { S: ['rock', 6], s: ['rock', 4], b: ['bark', 5], B: ['bark', 4] }],
   // a clay bowl heaped with grain
   eat: [[
     '.........',

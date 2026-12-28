@@ -8,6 +8,7 @@ import { CREATURE } from './tunables.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
+import { isWalkGround } from '../village/path.js';
 
 /**
  * Movement sampler: feed it the creature's position each tick (sample(x, y)); it counts a stand on
@@ -25,7 +26,7 @@ export function moveSampler(world) {
     sample(x, y) {
       const t = Math.floor(y) * world.w + Math.floor(x);
       const g = world.ground[t];
-      if (!(g >= 2 && g <= 4)) { bad.water++; bad.first ||= `on ground ${g} at ${x.toFixed(2)},${y.toFixed(2)}`; }
+      if (!isWalkGround(g)) { bad.water++; bad.first ||= `on ground ${g} at ${x.toFixed(2)},${y.toFixed(2)}`; }
       if (last >= 0 && last !== t) {
         steps++;
         const dh = Math.abs(world.height[t] - world.height[last]);
@@ -146,6 +147,7 @@ export async function creatureTrial(game, h) {
     {
       const strokeAt = { before: null, after: null };
       const agg = () => brain.table().aggregates.find((x) => x.key === 'water:field')?.score ?? 0;
+      game.systems.village.sim.setDay(0.55); // by day, when there are crops still growing
       const before = actsOf('water:field');
       const off = events.on('act', (a) => {
         if (a.actor === 'creature' && a.verb === 'water' && actsOf('water:field') === before + 1) {
@@ -273,6 +275,9 @@ export async function creatureTrial(game, h) {
       const ours = () => world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0).length;
       const oursBefore = ours();
       place(r.x, r.y);
+      // Whatever it did just before has to be long enough ago not to share the blame.
+      cs.debug.candidateFilter = () => false;
+      h.step(12);
       let waited = Infinity;
       for (let i = 0; i < 8 && waited === Infinity; i++) { order(r.x, r.y); waited = force('eat:villager', 18).waited; }
       off();
@@ -345,9 +350,9 @@ export async function creatureTrial(game, h) {
     // ---- its lean after this training, drawn through its own LUT and the sprite's lean step
     {
       cs.draw();
-      const lean = brain.alignmentLean(), st = cs.state();
-      const step = lean >= 0.33 ? 1 : lean <= -0.33 ? -1 : 0;
-      h.assert(cs.entity.lut === makeLut(lean) && st.leanStep === step && cs.entity.sprite === getSprite('creature', { pose: st.pose, frame: st.frame, facing: st.facing, lean: step }),
+      const st = cs.state(), lean = st.lean, step = st.leanStep;
+      h.assert(step === cs.soul.look && Math.abs(step) <= 5, `its look is a step from -5 to 5 (${step})`);
+      h.assert(cs.entity.lut === makeLut(lean) && st.leanStep === step && cs.entity.sprite === getSprite('creature', { pose: st.pose, frame: st.frame, facing: st.facing, lean: step, size: st.size, load: st.load, ...st.extras }),
         `drawn with getSprite('creature', { pose, frame, facing, lean ${step} }) and makeLut(${lean.toFixed(3)})`);
       h.log('lean', lean.toFixed(3), JSON.stringify(brain.table().aggregates));
       await shot('lean');

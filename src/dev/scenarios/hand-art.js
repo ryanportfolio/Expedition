@@ -42,7 +42,7 @@ const OX = 20 * (SCALE - 1), OY = 40 * (SCALE - 1);
 
 const POSES = ['hand-open', 'hand-grab', 'hand-hold', 'hand-point', 'hand-stroke', 'hand-slap'];
 const SHADOWS = ['shadow-s', 'shadow-m', 'shadow-l'];
-const MIRACLES = ['rain', 'fire', 'heal', 'lightning'];
+const MIRACLES = ['rain', 'fire', 'heal', 'lightning', 'bounty', 'meteor'];
 const named = (name, opts, fallback, fallbackOpts) => (listSprites().includes(name) ? getSprite(name, opts) : getSprite(fallback, fallbackOpts));
 const same = (a, b) => a.w === b.w && a.h === b.h && a.ax === b.ax && a.ay === b.ay && a.data.every((v, i) => v === b.data[i]);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -126,8 +126,9 @@ export default async function handArtScenario(t, game) {
       const v = hs.data[y * hs.w + x];
       if (v >= g0 && v < g0 + 8) gap = Math.min(gap, Math.max(Math.abs(x - hs.ax), Math.abs(y - hs.ay)));
     }
-    const tol = n === 'hand-hold' ? 2 : 1;
-    t.assert(gap <= tol, `${n} grip point (${hs.ax}, ${hs.ay}) is ${gap} px from the hand (at most ${tol})`);
+    // hand-open points: its hot spot is off the fingers, so the hand never covers what it points at
+    const [least, most] = n === 'hand-open' ? [8, 16] : [0, n === 'hand-hold' ? 2 : 1];
+    t.assert(gap >= least && gap <= most, `${n} grip point (${hs.ax}, ${hs.ay}) is ${gap} px from the hand (${least} to ${most})`);
   }
   // hand colour by alignment (handLut): icy at +1 and 0, the half blend at -0.5, crimson-ash at -1;
   // any LUT that is not an alignment LUT passes through unchanged
@@ -195,7 +196,7 @@ export default async function handArtScenario(t, game) {
   };
   const moveTo = (q) => { s.move(q.sx, q.sy); tick(); };
   // the open and carry poses hang over grass (ground type 3 on the island map), off the village square
-  const OPEN = [OX + 27.5, OY + 42.5], CARRY = [OX + 28.5, OY + 43.5];
+  const OPEN = [OX + 21.5, OY + 45.5], CARRY = [OX + 22.5, OY + 46.5];
   const grass = ([x, y]) => world.ground[Math.floor(y) * world.w + Math.floor(x)] === 3;
   t.assert(grass(OPEN) && grass(CARRY), 'hover and carry spots are grass');
   /** Share of `sprite`'s opaque pixels found in the view buffer, drawn at view (vx, vy) under the LUT. */
@@ -218,7 +219,8 @@ export default async function handArtScenario(t, game) {
     inset.last = null;
     renderer.render();
     const hs = getSprite(hand.pose), hv = camera.worldToView(hand.x, hand.y, hand.z), share = inView(hs, hv.sx, hv.sy, handLut(renderer.lut));
-    t.assert(share > 0.97, `${shot}: painted ${hand.pose} pixels in the view at the anchor (${(share * 100).toFixed(1)}%)`);
+    // a small thing in the hand is drawn over the fingers that pinch it
+    t.assert(share > (hand.held.length ? 0.88 : 0.97), `${shot}: painted ${hand.pose} pixels in the view at the anchor (${(share * 100).toFixed(1)}%)`);
     {
       // the inset shows the same pixels 3x: the middle of each 3x3 block equals the native pixel
       const { data: buf, w: bw, h: bh } = renderer.view, L = inset.last;
@@ -408,12 +410,12 @@ export default async function handArtScenario(t, game) {
   await board('water', water);
   await board('grass-evil', ground3, -1);
 
-  // the four orbs on the temple pedestals (set up by the miracles system)
+  // the orbs on the temple pedestals (set up by the miracles system)
   const temple = world.sites.temple;
   camera.centerOn(temple.x + 0.5, temple.y + 0.5, world.heightAt(temple.x, temple.y) + 2);
   t.step(0.5);
   const peds = game.systems.miracles.orbs.pedestals;
-  t.assert(peds.length === 4, `four pedestals (got ${peds.length})`);
+  t.assert(peds.length === MIRACLES.length, `a pedestal for every miracle (got ${peds.length})`);
   for (const ped of peds) {
     const o = world.get(ped.orbId);
     t.assert(o && o.sprite === getSprite('orb', { miracle: ped.miracle }) && o.sprite !== placeholderSprite(), `${ped.miracle} orb on its pedestal wears the painted orb`);

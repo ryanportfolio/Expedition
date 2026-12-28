@@ -100,31 +100,3 @@ export function drawRing(ctx, samples, belief, converted) {
     }
   }
 }
-
-/** Paints the belief bar with its top-center at view pixel (cx, top). */
-export function drawBeliefBar(ctx, cx, top, belief, mix, converted) {
-  const { buf, w, h, lut } = ctx;
-  const x0 = Math.round(cx - (BAR.w >> 1)), y0 = Math.round(top);
-  const put = (x, y, c) => { if (x >= 0 && x < w && y >= 0 && y < h) buf[y * w + x] = lut[c]; };
-  const inner = BAR.w - 2;
-  const b = converted ? 1 : Math.max(0, Math.min(1, belief));
-  const fill = Math.round(b * inner);
-  const im = Math.max(0, mix?.impress || 0), sc = Math.max(0, mix?.scare || 0);
-  const imPx = im + sc > 0 ? Math.round((fill * im) / (im + sc)) : fill;
-  for (let y = 0; y < BAR.h; y++) {
-    for (let x = 0; x < BAR.w; x++) {
-      const edgeX = x === 0 || x === BAR.w - 1, edgeY = y === 0 || y === BAR.h - 1;
-      if (edgeX && edgeY) continue; // rounded corners
-      if (edgeX || edgeY) { put(x0 + x, y0 + y, COL.outline); continue; }
-      const i = x - 1, topRow = y === 1;
-      let c;
-      if (i < imPx) c = topRow ? COL.impressLit : COL.impress;
-      else if (i < fill) c = topRow ? COL.scareLit : COL.scare;
-      else c = topRow ? COL.troughLit : COL.trough;
-      put(x0 + x, y0 + y, c);
-    }
-  }
-  return { x: x0, y: y0, w: BAR.w, h: BAR.h, fill, impressPx: imPx };
-}
-
-export const BAR_SIZE = BAR;

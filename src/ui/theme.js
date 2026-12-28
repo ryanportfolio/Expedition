@@ -166,6 +166,42 @@ export function picture(c, s, x, y, crop = [0, 0, s.w, s.h], { mask = null, lut 
     if (v && (!mask || mask(i, j))) rect(c, x + i * k, y + j * k, k, k, lut[v]);
   }
 }
+/** Sprite s in the middle of rect r, as large as it fits by halves. Each pixel takes the commonest colour of the four it
+ * stands for, and the darkest when they tie, so outlines hold. Kept per sprite: it is drawn often. */
+const halves = new WeakMap();
+export function halved(s) {
+  let o = halves.get(s);
+  if (o) return o;
+  const w = s.w >> 1, h = s.h >> 1, data = new Uint8Array(w * h);
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const q = [0, 1, s.w, s.w + 1].map((d) => s.data[j * 2 * s.w + i * 2 + d]);
+    const solid = q.filter((v) => v);
+    if (solid.length < 2) continue;
+    data[j * w + i] = solid.sort((a, b) => solid.filter((v) => v === b).length - solid.filter((v) => v === a).length || ((a - 1) & 7) - ((b - 1) & 7))[0];
+    x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j);
+  }
+  o = { w, h, data, box: [x0, y0, x1 - x0 + 1, y1 - y0 + 1] };
+  halves.set(s, o);
+  return o;
+}
+/** The box round what is painted in s. */
+const boxes = new WeakMap();
+function boxOf(s) {
+  let b = boxes.get(s);
+  if (!b) {
+    let x0 = s.w, x1 = -1, y0 = s.h, y1 = -1;
+    for (let i = 0; i < s.data.length; i++) if (s.data[i]) { const x = i % s.w, y = (i / s.w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    boxes.set(s, (b = x1 < 0 ? [0, 0, s.w, s.h] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]));
+  }
+  return b;
+}
+export function thumb(c, s, r) {
+  // small things at full size, houses at half, a wonder at a quarter
+  const full = boxOf(s), o = full[2] <= r.w && full[3] <= r.h ? { ...s, box: full } : r.h > 24 && full[3] > r.h * 3 ? halved(halved(s)) : halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
+  // too tall: keep the roof; too wide: keep the middle
+  picture(c, o, r.x + ((r.w - w) >> 1), r.y + ((r.h - h) >> 1), [bx + ((bw - w) >> 1), by, w, h]);
+}
 /** The frame's LUT with every colour turned to a shade of paper: pictures of what can't be used now. */
 const fadedOf = new WeakMap();
 export function faded(lut) {
@@ -183,11 +219,19 @@ const NIGHT = ramp('#0d0f1c', '#2a3350', '#46567f');
 const ICONS = {
   person: [{ k: INK[1], s: SKIN, b: BLUE[2] }, '..kkk../.ksssk./.ksssk./..kkk../.kbbbk./kbbbbbk/kbbbbbk/kkkkkkk'],
   flame: [{ k: CLAY[0], o: CLAY[3], y: GOLD[2], w: GOLD[3] }, '....k..../...kok.../..kook.../..kooyk../.kooyyok./.koyyyok./.koywyok./..kywyk../...kkk...'],
+  cold: [{ k: INK[2], o: PAPER[2], y: PAPER[3], w: PAPER[4] }, '....k..../...kok.../..kook.../..kooyk../.kooyyok./.koyyyok./.koywyok./..kywyk../...kkk...'],
   bowl: [{ k: INK[1], g: GOLD[2], c: CLAY[3], d: CLAY[2] }, '..g.g../.ggggg./kkkkkkk/kcccddk/.kccdk./..kkk..'],
   moon: [{ k: BLUE[0], w: BLUE[3] }, '..kkk../.kwwk../kwwk.../kwwk.../kwwwk.k/.kwwwk./..kkk..'],
   ball: [{ k: INK[1], r: RED[2], w: W }, '..kkk../.krrwk./krrwwrk/kwwwwrk/kwrrwwk/.krrwk./..kkk..'],
   sun: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '...k.../.k.y.k./..yyy../kyywyyk/..yyy../.k.y.k./...k...'],
   skull: [{ k: RED[0], w: W }, '.kkkkk./kwwwwwk/kwkwkwk/kwwwwwk/.kwkwk./.kkkkk.'],
+  roof: [{ k: INK[1], r: CLAY[2], w: W, d: INK[3] }, '....kk..../...krrk.../..krrrrk../.krrrrrrk./krrrrrrrrk/.kwwwwwwk./.kwwddwwk./.kwwddwwk./.kkkkkkkk.'],
+  flower: [{ k: INK[1], p: RED[3], y: GOLD[3], g: GREEN[1] }, '...kkk..../.kkpppkk../kppkykppk./kppyyyppk./kppkykppk./.kkpppkk../...kkk..../....g.g.../....gg....'],
+  star: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '....k..../...kyk.../kkkkykkkk/kwyyyyyyk/.kyyyyyk./..kyyyk../.kyykyyk./.kkk.kkk.'],
+  heart: [{ k: RED[0], r: RED[2], w: RED[3] }, '.kk.kk./kwrkrrk/krrrrrk/krrrrrk/.krrrk./..krk../...k...'],
+  broken: [{ k: RED[0], r: RED[2], w: RED[3] }, '.kk...kk./kwrk.krrk/krrk.krrk/krk.krrrk/.krk.krk./..kk.kk../...k.k...'],
+  heartlet: [{ k: RED[0], r: RED[2] }, '.k.k./krkrk/krrrk/.krk./..k..'],
+  skullet: [{ k: RED[0], w: PAPER[4] }, '.kkk./kwwwk/kkwkk/.kwk./.kkk.'],
   pause: [{ k: INK[2] }, 'kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk'],
   sound: [{ k: INK[2] }, '...k..k/..kk.k./kkkk..k/kkkk..k/kkkk..k/..kk.k./...k..k'],
   mute: [{ k: INK[2], r: RED[2] }, '...k.../..kk.r.r/kkkk.r.r/kkkk..r./kkkk.r.r/..kk.r.r/...k...'],
@@ -196,6 +240,10 @@ const ICONS = {
   left: [{ k: CLAY[2] }, '...k/..kk/.kkk/kkkk/.kkk/..kk/...k'],
   down: [{ k: INK[1], w: GOLD[3], y: GOLD[2] }, '.kkkkk./.kwyyk./.kwyyk./kkwyykk/kwyyyyk/.kyyyk./..kyk../...k...'],
   mouse: [{ k: INK[1], w: W, l: CLAY[3], r: W }, '..kkkkk../.kllkrrk./kllLkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'.replace('L', 'l')],
+  gloveOpen: [{ k: INK[0], w: W, s: PAPER[4] }, '.......kk......./.kk.kkkwwkkk..../kwwkkwwkwwkwwk../kwwkkwwkwwkwwkkk/.kwwkwwkwwkwwkwwk/.kwwkwwkwwkwwkwwk/..kwwwwwwwwwkwwk./kkkwwwwwwwwwwwsk./kwwkwwwwwwwwwwsk./kwwwwwwwwwwwwsk../.kwwwwwwwwwwwsk../..kwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kkkkkkkkk....'],
+  gloveGrab: [{ k: INK[0], w: W, s: PAPER[4] }, '....kk.kk.kk...../...kwwkwwkwwkk.../...kwwwwwwwwkwk../....kwwwwwwwwwk../..kkkwwwwwwwwwk../.kwwkwwwwwwwwsk../.kwwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kwwwwwssk..../....kkkkkkkkk....'],
+  glovePoint: [{ k: INK[0], w: W, s: PAPER[4] }, '.kk............./kwwk............/kwwwk.........../.kwwwk........../..kwwwkkkk....../...kwwwwwwkk..../..kkwwwwwwwwk.../.kwwkwwwwwwwwk../.kwwwwwwwwwwwk../..kkwwwwwwwwsk../....kwwwwwwsk.../.....kwwwwssk.../......kkkkkk....'],
+  mouseUp: [{ k: INK[1], w: W, l: W, r: W }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   mouseRight: [{ k: INK[1], w: W, l: W, r: CLAY[3] }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   lamb: [{ k: INK[1], w: PAPER[6], W, f: WOOL, p: EAR, y: GOLD[2] },
     '.....kkkkkkk....../...kkwwwwwwwkk..../..kwwwWWwwwwwwk.../.kwwWWwwwwwwwwwk../.kwwwwwwwwwwwwwk../kkkwwffffffffwwkkk/kpfkfffffffffffkfp/.kkfffkffffkfffkk./...ffffffffffff.../...kffffffffffk.../....kfffkkfffk..../....kffffffffk..../.....kffffffk...../..kkkwkkkkkkwkkk../.kwwwwwwwwwwwwwwk./kwwWWwwwyyywwWWwwk/kwwwwwwwyyywwwwwwk'],
@@ -204,7 +252,8 @@ const ICONS = {
 };
 const MAPS = Object.fromEntries(Object.entries(ICONS).map(([n, [leg, s]]) => [n, { leg, rows: s.split('/') }]));
 export const iconSize = (n) => ({ w: Math.max(...MAPS[n].rows.map((r) => r.length)), h: MAPS[n].rows.length });
-export function icon(c, n, x, y) {
-  const { leg, rows } = MAPS[n];
-  rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') px(c, x + i, y + j, leg[r[i]]); });
+/** `r`: only what lies within that many px of the icon's middle (a portrait in a round frame). */
+export function icon(c, n, x, y, r = 0) {
+  const { leg, rows } = MAPS[n], mx = 9, my = 9;
+  rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.' && (!r || (i - mx) ** 2 + (j - my) ** 2 <= r * r + r)) px(c, x + i, y + j, leg[row[i]]); });
 }

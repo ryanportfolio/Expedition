@@ -1,4 +1,4 @@
-// Miracle orbs: four pedestals round the player temple building, one orb on each.
+// Miracle orbs: six pedestals round the player temple building, one orb on each.
 //
 // Life of an orb: it floats on its pedestal with a gentle bob and a glow in its miracle's color.
 // The hand grabs it (`grab`): the pedestal starts its respawn countdown and the orb follows wherever
@@ -28,7 +28,10 @@ import { TUNING, MIRACLES } from './tuning.js';
 import { FX } from './fx.js';
 import { createGlowLayer } from './glow-layer.js';
 
-export function createOrbs(game, { resolve }) {
+/** 0..1 from a release speed in tiles/s: a drop is 0, the hardest throw 1. */
+const forceOf = (speed) => Math.max(0, Math.min(1, (speed - 5) / 13));
+
+export function createOrbs(game, { resolve, show }) {
   const O = TUNING.orbs;
   let pedestals = []; // { miracle, x, y, z, orbId, cooldown }
   let siteKey = null;
@@ -47,7 +50,7 @@ export function createOrbs(game, { resolve }) {
       miracle: p.miracle, grabbable: true, sprite: getSprite('orb', { miracle: p.miracle }),
     });
     const [mod, opts] = FX.orb(p.miracle, game.rng.int(1e6));
-    orbs.set(e.id, { miracle: p.miracle, pedestal: p, state: 'pedestal', flight: 0, phase: MIRACLES.indexOf(p.miracle) / 4 });
+    orbs.set(e.id, { miracle: p.miracle, pedestal: p, state: 'pedestal', flight: 0, phase: MIRACLES.indexOf(p.miracle) / MIRACLES.length });
     glows.add(e.id, mod, opts);
     glows.place(e.id, e.x, e.y, e.z, e.id);
     p.orbId = e.id;
@@ -130,7 +133,7 @@ export function createOrbs(game, { resolve }) {
     const px = Number.isFinite(x) ? x : e?.x, py = Number.isFinite(y) ? y : e?.y;
     const pz = e ? e.z : game.world.heightAt(px, py);
     if (e) game.world.remove(id);
-    resolve(o.miracle, px, py, pz);
+    resolve(o.miracle, px, py, pz, o.force ?? 0);
   }
 
   game.events.on('grab', ({ entityId } = {}) => {
@@ -143,7 +146,7 @@ export function createOrbs(game, { resolve }) {
     take(entityId); // a release without a grab still frees the pedestal
     const speed = Math.hypot(vx, vy, vz);
     if (speed <= O.castSpeed) finish(entityId, x, y);
-    else { o.state = 'flying'; o.flight = 0; }
+    else { o.state = 'flying'; o.flight = 0; o.force = forceOf(speed); }
   });
   game.events.on('landed', ({ entityId } = {}) => {
     const o = orbs.get(entityId);
@@ -169,6 +172,7 @@ export function createOrbs(game, { resolve }) {
         game.world.move(e, e.x, e.y, o.pedestal.z + O.hover + bob);
       } else if (o.state === 'flying') {
         o.flight += dt;
+        show.trail(e, o.miracle, o.force ?? 0);
         if (o.flight >= O.flightTimeout) { finish(id); continue; }
       }
       glows.place(id, e.x, e.y, e.z, e.id);
@@ -183,7 +187,22 @@ export function createOrbs(game, { resolve }) {
     }
   }
 
+  const save = () => ({ siteKey, anchor, templeId, pedestals, orbs, time });
+  function load(s) {
+    glows.clear();
+    orbs.clear();
+    ({ siteKey, anchor, templeId, pedestals, time } = s ?? { siteKey: null, anchor: null, templeId: null, pedestals: [], time: 0 });
+    for (const [id, o] of s?.orbs ?? []) {
+      orbs.set(id, o);
+      const [mod, opts] = FX.orb(o.miracle, id), e = game.world.get(id);
+      glows.add(id, mod, opts);
+      if (e) glows.place(id, e.x, e.y, e.z, id);
+    }
+  }
+
   return {
+    save,
+    load,
     update,
     /** Push the orb glows into the draw list (render path only). */
     draw(ctx) { glows.draw(ctx); },
@@ -191,6 +210,13 @@ export function createOrbs(game, { resolve }) {
     /** Live pedestal records (read-only for callers). */
     get pedestals() { return pedestals; },
     orbs,
+    /** The orb of `miracle` for the hand to take at once: the one on its pedestal, or a new one there
+     * when the last was just used (worship power is what limits casting). Null without a temple. */
+    conjure(miracle) {
+      const p = pedestals.find((q) => q.miracle === miracle);
+      if (!p) return null;
+      return (p.orbId !== null ? game.world.get(p.orbId) : null) ?? spawnOrb(p);
+    },
     orbOn(miracle) { return pedestals.find((p) => p.miracle === miracle)?.orbId ?? null; },
   };
 }

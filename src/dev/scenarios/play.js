@@ -6,8 +6,8 @@
 // it on a player field (miracle-cast), and strokes the creature after it has finished an action
 // (stroke). Last, acts inside the rival village's ring convert it (village-converted) and the game
 // is won. The camera is left to the bootstrap until play has started: the player's temple must sit in
-// the central half of the view under the title and after game-start. Screenshots: title, early-play,
-// after-miracle, win.
+// the central half of the view under the title and after game-start. Then the feast plays by itself (src/voyage/feast.js).
+// Screenshots: title, early-play, after-miracle, win, coming, feast.
 export default async function play(t, game) {
   const { world, events, camera, input } = game;
   const s = input.synth, p = input.pointer;
@@ -153,8 +153,21 @@ export default async function play(t, game) {
   t.step(1);
   t.assert(st.won === true, `game.state.won (${st.won}, how ${st.wonHow})`);
   t.assert(villagers('rival').length === 0 && villagers('player').length > 0, `rival villagers joined the player (${villagers('rival').length} rival left)`);
-  t.assert(ui.winOpen, 'the win card is up');
-  camera.centerOn(ring.x, ring.y, world.heightAt(ring.x, ring.y));
-  tick();
+  t.assert(st.scene === 'win' && !ui.last?.play, 'the panels step aside for the scene');
+  const V = game.systems.voyage.feast, poses = (p) => world.query({ kind: 'villager' }).filter((v) => p.includes(v.pose)).length;
+  t.step(2);
+  t.assert(game.systems.rival.state.pose === 'doff', `the other god takes its cuff off (${game.systems.rival.state.pose})`);
+  t.assert(poses(['kneel']) >= 5, `their people kneel (${poses(['kneel'])})`);
   await t.shot('win');
+  waited = 0;
+  t.step(3.6);
+  t.assert(V.state?.phase === 'coming', `they come over (${V.state?.phase})`);
+  await t.shot('coming');
+  while (V.state?.phase !== 'feast' && waited < 10) { t.step(1); waited++; }
+  t.assert(V.state?.phase === 'feast' && !game.systems.village.sim.travellers, `everybody is at the feast (after ${waited} s more)`);
+  t.step(8);
+  t.assert(poses(['cheer', 'wave']) >= 12 && cs.state().action?.key === 'play:villager', `the people dance with the giant (${poses(['cheer', 'wave'])}, giant ${cs.state().action?.key})`);
+  await t.shot('feast');
+  t.step(7);
+  t.assert(!st.scene && ui.last?.play, 'the view and the panels come back by themselves');
 }

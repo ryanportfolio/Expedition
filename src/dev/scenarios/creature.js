@@ -7,9 +7,6 @@
 // drawn through its own LUT. Screenshots: walking (in the village), mid-action, hurt-after-slap,
 // weak, tethered, lean. The thought state is logged. The camera follows the creature for every shot.
 //
-// Until the creature painter lands, the creature system draws the stand-in sprites from
-// src/creature/placeholder-art.js (a gaunt slate figure in the creature-hide and creature-accent
-// ramps, so its own LUT shows); a registered painter wins.
 import { buildIsland } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
 import { lutFor } from '../../art/lut.js';

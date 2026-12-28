@@ -71,7 +71,8 @@ export function createInput(events) {
       const p = input.pointer;
       samples.length = 0;
       p.vsx = p.vsy = p.vx = p.vy = 0;
-      for (const [b, n] of BUTTONS) if (p.buttons & b) input.up(n);
+      input.cancelling = true; // the buttons come up, but nobody let go of them
+      try { for (const [b, n] of BUTTONS) if (p.buttons & b) input.up(n); } finally { input.cancelling = false; }
     },
     addWheel(dy) {
       // the camera keeps a remainder under one zoom step; turning the wheel the other way drops it
@@ -176,6 +177,9 @@ export function createInput(events) {
   function sample() {
     const p = input.pointer;
     const t = input.now();
+    const was = samples[samples.length - 1];
+    // ms the pointer has lain still: its speed below looks back over the window and outlives the stop
+    p.still = was && was.sx === p.sx && was.sy === p.sy && t >= was.t ? (p.still ?? 0) + t - was.t : 0;
     samples.push({ t, sx: p.sx, sy: p.sy, x: p.x, y: p.y });
     // drop samples older than the window, and any stamped later than now: a clock that jumped back
     // (input.now switched from real time to sim time, as scenarios do) left them, and mixing the two

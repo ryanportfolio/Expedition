@@ -212,7 +212,7 @@ section('throw a rock far, bounce and settle', () => {
   const rock = sp('rock', OX + 19.5, OY + 40.5, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }) });
   const n = f.log.length;
   grab(rock);
-  flick(0.2, -1, 12); // north over the flat village plateau
+  flick(-1, 0.12, 12); // west over flat ground, away from the river and the sea
   const rel = f.since(n).find((e) => e.type === 'release');
   ok(rel && near(Math.hypot(rel.vx, rel.vy), 12, 0.05), `release speed ~12 tiles/s (${rel && Math.hypot(rel.vx, rel.vy).toFixed(2)})`);
   ok(rel && near(rel.vz, 12 * HAND.loft, 0.06), 'release vz = speed * loft');
@@ -400,6 +400,8 @@ section('trees uproot, orbs carry their miracle', () => {
   n = f.log.length;
   grab(orb, 0.2);
   s.up(0);
+  ok(f.game.systems.hand.state.stowed && f.game.systems.hand.state.held.length === 1, 'a click on an orb only picks it up: it never goes off where it stood');
+  s.down(0); s.up(0);
   const rel = f.since(n).find((e) => e.type === 'release');
   ok(rel && rel.kind === 'orb' && rel.miracle === 'rain', `orb release carries kind and miracle: ${JSON.stringify(rel)}`);
   ok(!f.since(n).some((e) => e.type === 'act'), 'orb release emits no act (miracles reports the cast)');
@@ -489,7 +491,18 @@ section('stroke, slap, select and tether', () => {
     step(0.6);
     return { strokes: f.since(n).filter((e) => e.type === 'stroke'), pose };
   };
-  ok(rub([1, -1, 1]).strokes.length === 0, 'drag with 2 reversals over the creature: no stroke');
+  ok(rub([1]).strokes.length === 1, 'one short move with the button down on the creature is already a stroke');
+  ok(rub([]).strokes.length === 0, 'a press without a move is none');
+  game.state.selectedCreature = null;
+  { // beside him: his box is 40 px wide, so 25 px off is 5 px (15 on screen) past his side
+    const n = f.log.length, m = middle(c), q = { sx: m.sx + 25, sy: m.sy };
+    moveTo(q);
+    ok(hand.target === c, 'a few px beside the creature he is what a press takes');
+    s.down(0); for (let i = 0; i < 4; i++) { s.move(q.sx + 3 * i, q.sy); step(1 / 30); } s.up(0); step(0.6);
+    ok(f.since(n).filter((e) => e.type === 'stroke').length === 1, 'and a rub that starts there counts');
+    moveTo({ sx: m.sx + 40, sy: m.sy });
+    ok(hand.target !== c, 'farther off he is not');
+  }
   const three = rub([1, -1, 1, -1]);
   ok(three.strokes.length === 1 && three.strokes[0].creatureId === c.id && three.strokes[0].strength >= 0.2 && three.strokes[0].strength <= 1, `3 reversals: one stroke ${JSON.stringify(three.strokes[0])}`);
   ok(three.pose === 'hand-stroke', `pose while stroking: ${three.pose}`);
@@ -497,7 +510,7 @@ section('stroke, slap, select and tether', () => {
   ok(game.state.selectedCreature === null, 'stroking does not select the creature');
   // a rub away from the creature strokes nothing
   const away = f.log.length;
-  moveTo(f.camera.worldToView(OX + 18.5, OY + 38.5, world.heightAt(OX + 18.5, OY + 38.5)));
+  moveTo(f.camera.worldToView(OX + 16.5, OY + 40.5, world.heightAt(OX + 16.5, OY + 40.5)));
   s.down(0);
   const p = game.input.pointer;
   for (const dir of [1, -1, 1, -1, 1]) for (let i = 0; i < 3; i++) { s.move(p.sx + 4 * dir, p.sy); step(1 / 30); }
@@ -601,7 +614,7 @@ section('game.state.uiCapture blocks new grabs, strokes, slaps and tethers, neve
 // The hand in bulk on the real island with both villages set up: draw grain from a field and drop
 // it on the store; draw a standing tree's wood; take wood out of the store (its right third), drop
 // some on a blueprint and pour the rest in (god-building at godBuildFactor x the cost); multi
-// pick-up of villagers (stowed, one out per click, the rest poured out) and of trees (dropped on the
+// pick-up of villagers (all set down together) and of trees (dropped on the
 // store at once); never two rocks; shaking empties the hand. Step 3: the store's thirds draw ore,
 // grain and wood; an ore rock drains or goes in whole; a store at its cap takes only what fits.
 section('the hand in bulk', () => {
@@ -617,6 +630,7 @@ section('the hand in bulk', () => {
   // The store's thirds as the hand reads them (storeKindAt): left ore, middle grain, right wood.
   const third = (b, k) => { const o = over(b); return { sx: o.sx + 20 * k, sy: o.sy }; };
   const woodSide = (b) => third(b, 1), oreSide = (b) => third(b, -1);
+  game.settings.set('edgePan', false); // a tree near the edge of the view must not slide it away
   camera.centerOn(store.x, store.y, world.heightAt(store.x, store.y));
   step(1 / 30);
   const seen = { shake: [], pour: [] };
@@ -711,30 +725,27 @@ section('the hand in bulk', () => {
   s.up(0); step(1 / 30);
   if (H.held.length) hs.shake();
 
-  // multi pick-up: villagers swept up, stowed, put out one per click, the rest poured out
+  // multi pick-up: villagers the hand rests on join in; one only passed over does not; letting go sets all down
   const fig = getSprite('test-figure');
   const vx = store.x + 3, vy = store.y + 3;
   const group = [0, 1, 2].map((i) => sp('villager', vx + i * 0.8, vy, { hp: 1, sprite: fig, grabbable: true, owner: 'player' }));
   step(1 / 30);
+  for (const v of group) Object.assign(v, { path: null, work: null, plan: null, wait: 60 }); // they have a will of their own otherwise
   for (const v of group) world.move(v, vx + group.indexOf(v) * 0.8, vy, world.heightAt(vx + group.indexOf(v) * 0.8, vy));
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
   for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }
+  ok(H.held.length === 1, `one only passed over stays where it is (${H.held.length})`);
+  for (const v of group.slice(1)) { moveTo(middle(v)); step(HAND.sweepRest + 0.05); }
   ok(H.held.length === 3 && group.every((v) => v.held), `sweeping across villagers holds all three (${H.held.length})`);
   step(0.2); // the hand comes to rest: a slow release
   s.up(0); step(1 / 30);
-  ok(H.stowed && H.held.length === 3 && group.every((v) => v.held), 'a group stays in the hand when the button is let go slowly');
-  moveTo(at(vx, vy + 2)); step(0.2); s.down(0); s.up(0); step(1 / 30);
-  ok(H.held.length === 2 && group.filter((v) => !v.held).length === 1, `a click puts one out (${H.held.length} left)`);
-  s.down(0);
-  for (let i = 0; i < 30 && H.held.length; i++) step(1 / 30);
-  s.up(0); step(1 / 30);
-  ok(!H.held.length && !H.stowed && group.every((v) => !v.held), 'holding the button pours the rest out');
+  ok(!H.held.length && !H.stowed && group.every((v) => !v.held && v.hp === 1), 'let go slowly, all of them are set down');
   step(1);
   // a flick throws a whole group; a press on two overlapping villagers takes only the front one
   for (const [i, v] of group.entries()) { v.path = null; v.work = null; v.wait = 5; world.move(v, vx + i * 0.8, vy, world.heightAt(vx + i * 0.8, vy)); }
   step(1 / 30);
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
-  for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }
+  for (const v of group.slice(1)) { moveTo(middle(v)); step(HAND.sweepRest + 0.05); }
   const nGroup = H.held.length;
   f.flick(1, 0, 10);
   step(1 / 30);
@@ -766,8 +777,10 @@ section('the hand in bulk', () => {
   for (const v of still) v.wait = 0;
 
   // Step 3. The store's thirds: a press held on the middle draws grain, on the left third ore.
-  // Villagers are made ungrabbable meanwhile, so one standing by the store is not picked instead.
-  for (const v of world.query({ kind: 'villager' })) v.grabbable = false;
+  // Villagers are made ungrabbable meanwhile, so one standing by the store is not picked instead, and
+  // stand still, so no farmer brings a harvest into the count.
+  for (const v of world.query({ kind: 'villager' })) { v.grabbable = false; v.path = null; v.work = null; v.wait = 60; }
+  VILLAGE.familyEvery.player = Infinity; // a birth would take grain out of the count
   store.grain = 1000; store.ore = 1000;
   for (const [pt, kind] of [[over(store), 'grain'], [oreSide(store), 'ore']]) {
     const before = store[kind];
@@ -778,8 +791,9 @@ section('the hand in bulk', () => {
     moveTo(over(store)); step(0.2); s.up(0); step(1 / 30);
     ok(!H.held.length && store[kind] === before, `dropped back on the store, the ${kind} goes back in (${store[kind]})`);
   }
+  for (const v of world.query({ kind: 'villager' })) { v.path = null; v.work = null; v.wait = 60; } // no miner brings a load meanwhile
   // An ore rock: a press held still drains its ore; one pulled up and dropped on the store goes in whole.
-  const oreRocks = [0, 1].map((i) => sp('rock', store.x + 3 + i * 3, store.y - 4, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }), size: 2, ore: true, grabbable: true, hp: 1 }));
+  const oreRocks = [0, 1].map((i) => sp('rock', store.x + 1 + i * 3, store.y + 4, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }), size: 2, ore: true, grabbable: true, hp: 1 }));
   step(1 / 30);
   const oreA = oreIn(oreRocks[0]);
   moveTo(middle(oreRocks[0])); s.down(0);
@@ -814,6 +828,7 @@ section('the hand in bulk', () => {
   moveTo(middle(rocks[1])); step(1 / 30);
   ok(H.held.length === 1 && !rocks[1].held, `rocks are never swept up together (${H.held.length}: ${H.held.map((id) => world.get(id)?.kind)})`);
   s.up(0); step(1);
+  world.move(rocks[0], vx - 5, vy + 5, world.heightAt(vx - 5, vy + 5)); // it was set down on the other one
 
   // shake: fast side-to-side while holding empties the hand
   const v2 = rocks[1];
@@ -891,7 +906,7 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
     const orb = world.get(game.systems.miracles.orbs.orbOn('rain'));
     camera.centerOn(orb.x, orb.y, orb.z);
     step(1 / 30);
-    moveTo(middle(orb)); s.down(0); step(0.3);
+    moveTo(middle(orb)); s.down(0); step(0.6); // held, not clicked
     ok(hs.state.heldId === orb.id, 'the hand holds the rain orb');
     panel = over;
     s.up(0); step(1);
@@ -899,36 +914,40 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
       over ? `let go over a panel the orb is gone uncast (${casts.join(',') || 'no cast or fizzle'})` : `let go over the world it casts (${casts.join(',')})`);
     step(5);
   }
-  /** What the hand's draw adds: draw-list items (shadow, hover outline) and overlays (the hand). */
+  /** What the hand's draw adds: draw-list items (its shadow) and overlays (one for the outlines, one for
+   * the hand), and the thing the outline goes round. */
   const drawn = () => {
     const out = { items: 0, overlays: 0 };
+    out.target = hs.target?.id ?? null;
     hs.draw({ list: { push() { out.items++; } }, overlay() { out.overlays++; } });
     return out;
   };
   const rock = sp('rock', f.site.x + 0.5, f.site.y + 0.5, { sprite: getSprite('test-figure') });
   camera.centerOn(rock.x, rock.y, rock.z);
+  for (const v of world.query({ kind: 'villager' })) v.grabbable = false; // nobody passing by is picked instead
+  for (const kind of ['wood', 'grain', 'ore']) for (const it of world.query({ kind, x: rock.x, y: rock.y, r: 4 })) world.remove(it.id);
   step(1 / 30);
   moveTo(middle(rock)); step(1 / 30);
   const target = hs.state.hoverId;
   const open = drawn();
   panel = true;
   const hidden = drawn();
-  ok(target !== null && open.items === 2 && open.overlays === 1, `over the world: shadow, hover outline and hand are drawn (${JSON.stringify(open)})`);
-  ok(hidden.items === 0 && hidden.overlays === 0, `over a panel none of them is (${JSON.stringify(hidden)})`);
+  ok(target !== null && open.items === 1 && open.overlays === 2 && open.target === rock.id, `over the world: shadow, outlines and hand are drawn (${JSON.stringify(open)}, a ${world.get(open.target)?.kind} ${world.get(open.target)?.job ?? ''})`);
+  ok(hidden.items === 0 && hidden.overlays === 1 && hidden.target === null, `over a panel no shadow, no outline and no hand (${JSON.stringify(hidden)})`);
   panel = false;
   s.down(0); step(0.3);
   panel = true;
-  ok(hs.state.held.length === 1 && drawn().overlays === 1, 'a hand that carries something is still drawn over a panel');
+  ok(hs.state.held.length === 1 && drawn().overlays === 2, 'a hand that carries something is still drawn over a panel');
   delete ui.overPanel;
   s.up(0); step(1);
-  ok(drawn().overlays === 1, 'an interface without overPanel counts as not over a panel');
+  ok(drawn().overlays === 2, 'an interface without overPanel counts as not over a panel');
 });
 
 // The amount label stays on screen: drawn with and without a tag, the pixels that differ are the
 // label's. Near the right edge of the view it moves to the hand's left, whole and clear of the hand.
 section('the amount label stays in view', () => {
   const W = 160, H = 90, lut = makeLut(0);
-  const hand = { x: 0, y: 0, z: 0, pose: 'hand-hold' }, tag = { text: '1234', icon: 'wood' };
+  const hand = { x: 0, y: 0, z: 0, pose: 'hand-hold' }, tag = { text: '1234', icon: getSprite('wood') };
   const sprite = getSprite(hand.pose);
   /** Columns of the label's pixels with the hand at view x vx. */
   const labelCols = (vx) => {
@@ -950,6 +969,237 @@ section('the amount label stays in view', () => {
   const atFit = labelCols(fit), past = labelCols(fit + 1);
   ok(atFit.length === mid.length && Math.min(...atFit) > fit - sprite.ax && Math.max(...atFit) === W - 1, `a label that just fits stays right of the hand, whole (${atFit.length} of ${mid.length} px, rightmost column ${Math.max(...atFit)})`);
   ok(past.length === mid.length && Math.max(...past) < fit + 1 - sprite.ax, `one pixel further right it moves left of the hand, whole (${past.length} of ${mid.length} px)`);
+});
+
+// What is outlined is what a press takes: a villager near the pointer wins over the ripe field under it,
+// from as far off as HAND.catch says and no further, and the job shown before letting go is the job given.
+section('the target is what a press takes, and small things are easy to catch', () => {
+  const f = setup();
+  const { game, world, camera, s, step, middle, moveTo } = f;
+  game.systems.village.setup();
+  const hs = game.systems.hand, H = hs.state;
+  const field = world.query({ kind: 'building' }).find((b) => b.owner === 'player' && b.type === 'field' && b.stage === 'done');
+  camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+  field.growth = 1;
+  const v = world.query({ kind: 'villager' }).find((u) => u.owner === 'player');
+  for (const u of world.query({ kind: 'villager' })) { u.path = null; u.work = null; u.wait = 60; if (u !== v) world.move(u, field.x + 12, field.y + 12, world.heightAt(field.x + 12, field.y + 12)); }
+  world.move(v, field.x, field.y, world.heightAt(field.x, field.y));
+  v.sprite = getSprite('test-figure');
+  const m = middle(v), half = v.sprite.w / 2;
+  for (const scale of [2, 3, 6]) {
+    game.display.setScale(scale);
+    camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+    const q = middle(v), off = Math.round(half + (HAND.catch.person.reach * 0.7) / scale), far = Math.round(half + (HAND.catch.person.reach + HAND.stick) / scale) + 4;
+    moveTo({ sx: q.sx + off, sy: q.sy });
+    ok(hs.target?.id === v.id, `scale ${scale}: ${off} px beside a villager on a ripe field picks the villager (${hs.target?.kind})`);
+    moveTo({ sx: q.sx + far, sy: q.sy }); step(HAND.hold + 0.1); // the outline holds a moment first
+    ok(hs.target?.id === field.id, `scale ${scale}: ${far} px beside him it is the field (${hs.target?.kind})`);
+  }
+  game.display.setScale(3);
+  camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+  moveTo({ sx: m.sx + Math.round(half) + 5, sy: m.sy });
+  const shown = hs.target;
+  s.down(0); step(0.1);
+  ok(shown?.id === v.id && H.heldId === v.id && hs.target === null, 'the press takes the thing that was outlined; a full hand outlines nothing');
+  const temple = world.query({ kind: 'building' }).find((b) => b.owner === 'player' && b.type === 'temple');
+  camera.centerOn(temple.x, temple.y, world.heightAt(temple.x, temple.y));
+  for (const b of [temple, field]) {
+    camera.centerOn(b.x, b.y, world.heightAt(b.x, b.y));
+    moveTo(camera.worldToView(b.x, b.y, world.heightAt(b.x, b.y))); step(0.5);
+    const want = b === temple ? 'worshipper' : 'farmer', hint = H.drop;
+    ok(hint?.job === want && hint.place === b.id, `over the ${b.type} the hand promises ${want} (${JSON.stringify(hint)})`);
+    s.up(0); step(1.5);
+    ok(v.job === want, `and that is the job he gets (${v.job})`);
+    if (b === temple) { v.path = null; v.work = null; v.wait = 60; moveTo(middle(v)); s.down(0); step(0.2); }
+  }
+});
+
+section('takeOrb: an orb straight from its card', () => {
+  const f = setup();
+  const { game, world, s, step, moveTo } = f;
+  game.systems.village.setup();
+  step(1 / 30);
+  const hs = game.systems.hand, H = hs.state, ui = game.systems.ui;
+  const seen = [];
+  for (const type of ['miracle-cast', 'miracle-fizzle']) game.events.on(type, (e) => seen.push([type, e.x, e.y]));
+  let panel = true;
+  ui.overPanel = () => panel;
+  game.state.power = 100;
+  const v = world.sites.village, far = f.camera.worldToView(v.x + 6, v.y + 6, world.heightAt(v.x + 6, v.y + 6));
+  moveTo({ sx: 300, sy: 340 });
+  s.down(0);
+  ok(hs.takeOrb('rain') === true && world.get(H.heldId)?.miracle === 'rain', 'the hand carries the rain orb at once');
+  ok(hs.takeOrb('fire') === false, 'a full hand takes no second one');
+  step(0.5); // a drag that comes back, not a click
+  s.up(0); step(0.2);
+  ok(!H.held.length && !seen.length && game.state.power === 100, 'let go over the panel it is cancelled for free');
+  s.down(0); hs.takeOrb('rain'); s.up(0); step(0.2);
+  ok(H.stowed && H.held.length === 1, 'a click on the card keeps it in the hand for the next click');
+  s.down(2); s.up(2); step(0.1);
+  ok(!H.held.length && game.state.power === 100, 'the right button puts it back for free');
+  s.down(0);
+  ok(hs.takeOrb('rain') === true, 'and can be taken again at once, before the pedestal has refilled');
+  panel = false;
+  moveTo(far); step(0.5);
+  const at = { x: H.x, y: H.y };
+  s.up(0); step(0.2);
+  ok(seen.length === 1 && seen[0][0] === 'miracle-cast' && Math.hypot(seen[0][1] - at.x, seen[0][2] - at.y) < 0.3, `let go over the land it casts there (${JSON.stringify(seen)})`);
+  game.state.power = 0;
+  ok(hs.takeOrb('heal') === false && !H.held.length && seen.at(-1)[0] === 'miracle-fizzle', 'without the worship for it nothing is taken, and the player is told');
+  game.state.power = 100;
+  ok(hs.takeOrb('heal') === true && H.stowed, 'taken with no button down it stays in the hand');
+  step(0.2); s.down(0); s.up(0); step(0.2);
+  ok(!H.held.length && seen.at(-1)[0] === 'miracle-cast', 'until a click casts it');
+  // the click lands where it is made, however fast the pointer got there; a flick with the button down throws
+  const click = (flick) => {
+    game.state.power = 100;
+    moveTo({ sx: far.sx - 160, sy: far.sy }); step(0.4);
+    hs.takeOrb('rain');
+    for (const k of [120, 80, 40, 0]) moveTo({ sx: far.sx - k, sy: far.sy });
+    s.down(0);
+    if (flick) for (const k of [25, 50]) moveTo({ sx: far.sx + k, sy: far.sy });
+    const n = seen.length, p = game.input.pointer, to = { x: p.x, y: p.y };
+    s.up(0);
+    step(1.6);
+    return seen.length > n ? Math.hypot(seen[n][1] - to.x, seen[n][2] - to.y) : NaN;
+  };
+  const placed = click(false), thrown = click(true);
+  ok(placed < 0.6, `a click on arrival casts at the pointer (${placed.toFixed(2)} tiles off)`);
+  ok(thrown > 2, `a flick throws the orb on (${thrown.toFixed(2)} tiles)`);
+  delete ui.overPanel;
+});
+
+section('the land: right drag, order, double click', () => {
+  const f = setup();
+  const { game, world, camera, s, step, sp, middle, moveTo } = f;
+  const c = sp('creature', OX + 24.5, OY + 42.5);
+  const at = (x, y) => camera.worldToView(x, y, world.heightAt(x, y));
+  const g = at(OX + 19.5, OY + 44.5);
+  moveTo(g);
+  let x = camera.x, y = camera.y;
+  s.down(2); s.move(g.sx + 30, g.sy - 20); step(1 / 30);
+  ok(camera.x === x - 30 && camera.y === y + 20 && game.systems.hand.state.pose === 'hand-grab', `a right drag pulls the land along, in a closed hand (${camera.x - x}, ${camera.y - y}, ${game.systems.hand.state.pose})`);
+  s.up(2);
+  // with the giant picked out: a drag still only drags, a click orders
+  moveTo(middle(c)); s.down(0); s.up(0);
+  moveTo(at(OX + 19.5, OY + 44.5));
+  let n = f.log.length;
+  const p = game.input.pointer;
+  s.down(2); s.move(p.sx + 12, p.sy); step(1 / 30); s.up(2);
+  ok(!f.since(n).some((e) => e.type === 'tether') && game.state.selectedCreature === c.id, 'dragging the land orders nothing and keeps the giant picked out');
+  s.down(2); s.up(2);
+  ok(f.since(n).filter((e) => e.type === 'tether').length === 1, 'a right click still sends him');
+  // a right press on the giant slaps and drags nothing
+  moveTo(middle(c));
+  x = camera.x; n = f.log.length;
+  s.down(2); s.move(p.sx + 12, p.sy); step(1 / 30); s.up(2);
+  ok(camera.x === x && f.since(n).some((e) => e.type === 'slap'), 'a right press on the giant slaps, and the land stays');
+  // two quick clicks travel; two slow ones do not
+  const spot = { x: OX + 17.5, y: OY + 45.5 }, q = at(spot.x, spot.y);
+  moveTo(q); x = camera.x;
+  s.down(0); s.up(0); step(1); s.down(0); s.up(0); step(1);
+  ok(camera.x === x, 'two slow clicks stay put');
+  s.down(0); s.up(0); step(0.1); s.down(0); s.up(0); step(0.1);
+  const mid = at(spot.x, spot.y);
+  ok(Math.hypot(mid.sx - game.display.w / 2, mid.sy - game.display.h / 2) < 12, `two quick clicks on empty ground travel there (${mid.sx}, ${mid.sy})`);
+});
+
+// Throws have somewhere to end: someone thrown rolls on and is put where they stop before anyone hears of
+// it, stones skip, rocks stack and fall when the lower one goes, a flying rock bowls people over.
+section('landings: slide, skip, stack, bowl, lie', () => {
+  const f = setup();
+  const { game, world, s, step, sp, grab, flick, moveTo, middle } = f;
+  const heard = [];
+  for (const type of ['landed', 'skip', 'hit', 'release']) game.events.on(type, (e) => heard.push({ type, ...e, at: world.get(e.entityId) && { x: world.get(e.entityId).x, y: world.get(e.entityId).y, air: world.get(e.entityId).airborne } }));
+  const last = (type, id) => heard.filter((e) => e.type === type && e.entityId === id).at(-1);
+  const fig = getSprite('test-figure'), ball = getSprite('test-sphere', { ramp: 'rock', r: 3 });
+  const flat = (() => { // open level ground, 6 x 3 tiles
+    const { x: vx, y: vy } = f.site;
+    let best = null;
+    for (let y = 4; y < world.h - 4; y++) for (let x = 4; x < world.w - 12; x++) {
+      const d = Math.hypot(x - vx, y - vy);
+      if (best && d >= best.d) continue;
+      let ok = true;
+      for (let j = -1; j <= 1 && ok; j++) for (let i = -1; i <= 8; i++) { const g = world.ground[(y + j) * world.w + x + i]; if (g < 3 || g > 4 || world.heightAt(x + i, y + j) !== world.heightAt(x, y)) { ok = false; break; } }
+      if (ok) best = { x: x + 0.5, y: y + 0.5, d };
+    }
+    return best;
+  })();
+  f.camera.centerOn(flat.x, flat.y, world.heightAt(flat.x, flat.y));
+  const put = (kind, dx, dy, more) => { const e = sp(kind, flat.x + dx, flat.y + dy, more); step(1 / 30); return e; };
+  // a throw slides, and the listener finds the villager at rest where they stop
+  const v = put('villager', 0, 0, { hp: 1, sprite: fig });
+  world.move(v, flat.x, flat.y, world.heightAt(flat.x, flat.y));
+  game.systems.hand.launch(v, 7, 0, 5, true);
+  step(2);
+  const l = last('landed', v.id);
+  ok(l && l.thrown && l.at.x - l.x > 0.5 && l.at.x - l.x <= HAND.slideMax + 0.01 && l.at.air === false && v.x === l.at.x, `someone thrown rolls on, and is at rest when the landing is told (${l && (l.at.x - l.x).toFixed(2)} tiles past ${l?.x.toFixed(2)}, airborne ${l?.at.air})`);
+  game.systems.hand.launch(v, 0, 0, 5);
+  step(2);
+  ok(last('landed', v.id).x === v.x && !last('landed', v.id).thrown, 'set down gently they stay where they land');
+  // bowling
+  world.move(v, flat.x + 3, flat.y, world.heightAt(flat.x, flat.y));
+  const r = put('rock', 0, 0, { sprite: ball });
+  world.move(r, r.x, r.y, r.z + 0.6);
+  game.systems.hand.launch(r, 12, 0, 3, true);
+  const hp = v.hp;
+  step(0.5);
+  ok(last('release', v.id)?.by === 'rock' && v.hp === hp, `a flying rock bowls someone over without killing them (hp ${v.hp})`);
+  step(2);
+  // stacking
+  const rocks = [0, 1, 2].map((i) => put('rock', i * 1.5, 1, { sprite: ball }));
+  const setOn = (e, on) => { moveTo(middle(e)); s.down(0); s.move(game.input.pointer.sx + 4, game.input.pointer.sy); step(0.2); moveTo(f.camera.worldToView(on.x, on.y, world.heightAt(on.x, on.y))); step(0.8); s.up(0); step(0.8); };
+  setOn(rocks[1], rocks[0]);
+  ok(rocks[1].on === rocks[0].id && rocks[1].z > rocks[0].z + 0.2 && Math.hypot(rocks[1].x - rocks[0].x, rocks[1].y - rocks[0].y) < 1e-6, `a rock set down on a rock stays on it (z ${rocks[1].z.toFixed(2)} over ${rocks[0].z.toFixed(2)})`);
+  setOn(rocks[2], rocks[0]);
+  ok(rocks[2].on === rocks[1].id && rocks[2].z > rocks[1].z + 0.2, 'and a third on both');
+  world.remove(rocks[0].id);
+  step(1.5);
+  ok(rocks[1].on == null && rocks[2].on == null && onTerrain(world, rocks[1]) && onTerrain(world, rocks[2]), 'with the lowest gone the others come down');
+  // skipping: over 14 tiles of open water
+  let sea = null;
+  for (let y = 3; y < world.h - 3 && !sea; y++) for (let x = 3; x < world.w - 18 && !sea; x++) { let n = 0; while (n < 14 && world.ground[y * world.w + x + n] <= HAND.waterGround) n++; if (n === 14) sea = { x: x + 0.5, y: y + 0.5 }; }
+  const throwAt = (size, vx) => { const e = world.spawn('rock', { x: sea.x, y: sea.y, size }); world.move(e, sea.x, sea.y, world.heightAt(sea.x, sea.y) + 1); game.systems.hand.launch(e, vx, 0, 2, true); const n = heard.length; step(3); return { skips: heard.slice(n).filter((q) => q.type === 'skip').length, gone: !world.get(e.id), wet: heard.slice(n).find((q) => q.type === 'landed')?.water }; };
+  const small = throwAt(1, 12), slow = throwAt(1, 4), big = throwAt(3, 12);
+  ok(small.skips >= 2 && small.gone && small.wet === true, `a small stone thrown flat skips, then sinks (${JSON.stringify(small)})`);
+  ok(slow.skips === 0 && big.skips === 0, `a slow or a big one just sinks (${slow.skips}, ${big.skips})`);
+  // a thrown tree lies down; picked up again it does not
+  const tree = put('tree', 0, -0.5, { sprite: getSprite('test-tree') });
+  game.systems.hand.launch(tree, 6, 0, 4, true);
+  step(2);
+  ok(tree.lying === 1, `a thrown tree lies on its side (${tree.lying})`);
+  moveTo(middle(tree)); s.down(0); s.move(game.input.pointer.sx + 5, game.input.pointer.sy); step(0.2);
+  ok(!tree.held || tree.lying === 0, 'and hangs straight again in the hand');
+  s.up(0); step(1);
+});
+
+section('people run to someone who comes down hard, and a tickle makes them laugh', () => {
+  const f = setup();
+  const { game, world, s, step, middle, moveTo } = f;
+  game.systems.village.setup();
+  step(0.2);
+  const all = world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.job !== 'child');
+  const [v, ...rest] = all, c = f.site, z = world.heightAt(c.x, c.y);
+  all.forEach((u, i) => { u.path = u.work = u.react = u.plan = u.task = null; u.inside = null; u.wait = 60; world.move(u, c.x + (i ? 2.5 + (i % 3) * 0.6 : 0), c.y + (i ? i % 4 : 0), z); });
+  const thrown = (dead) => { v.hp = dead ? 0 : 1; game.events.emit('landed', { entityId: v.id, speed: dead ? 18 : 9, kind: 'villager', x: v.x, y: v.y, z, water: false, thrown: true }); return rest.filter((u) => u.react).map((u) => u.react.steps.map((q) => q[0])); };
+  game.events.emit('landed', { entityId: v.id, speed: 10, kind: 'villager', x: v.x, y: v.y, z, water: false, thrown: false });
+  ok(!v.react && !rest.some((u) => u.react), 'a gentle set-down alarms nobody');
+  const help = thrown(false);
+  ok(v.react?.steps[0][0] === 'dizzy' && help.length > 1 && help.some((q) => q.includes('come') && q.includes('reach')), `thrown, he sees stars and others run over to help (${help.length} of ${rest.length})`);
+  for (const u of all) { u.react = null; u.reactAt = -99; }
+  const grief = thrown(true);
+  ok(grief.some((q) => q.includes('come') && q.includes('mourn')), 'killed, they stand by him');
+  for (const u of all) { u.react = null; u.reactAt = -99; }
+  const t = rest[0];
+  f.camera.centerOn(t.x, t.y, z);
+  world.move(t, c.x - 3, c.y - 3, world.heightAt(c.x - 3, c.y - 3));
+  let laughs = 0;
+  game.events.on('tickle', (e) => { if (e.entityId === t.id) laughs++; });
+  t.sprite = getSprite('test-figure');
+  const q = middle(t);
+  moveTo(q); step(0.3);
+  for (let i = 0; i < 6; i++) { s.move(q.sx + (i % 2 ? 4 : -4), q.sy); step(1 / 30); step(1 / 30); }
+  ok(laughs === 1 && t.react?.steps[0][0] === 'cheer', `quick little moves over someone tickle (${laughs})`);
 });
 
 section('update and input handlers never touch the DOM or Math.random', () => {
@@ -1009,7 +1259,9 @@ section('jobs by hand: drop sets, throw keeps, shake clears', () => {
   camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
   const fig = getSprite('test-figure');
   const v = world.query({ kind: 'villager' }).find((u) => u.owner === 'player' && u.job !== 'farmer');
-  const hold = () => { v.sprite = fig; v.path = null; v.wait = 60; moveTo(middle(v)); s.down(0); step(0.3); ok(hs.state.held.includes(v.id), `the hand holds villager ${v.id} (${hs.state.held})`); };
+  const hold = () => { // nobody else within reach of the press
+    for (const o of world.query({ kind: 'villager', x: v.x, y: v.y, r: 2 })) if (o !== v) world.move(o, o.x - 4, o.y - 4, world.heightAt(o.x - 4, o.y - 4));
+    v.sprite = fig; v.path = null; v.wait = 60; moveTo(middle(v)); s.down(0); step(0.3); ok(hs.state.held.includes(v.id), `the hand holds villager ${v.id} (${hs.state.held})`); };
   const lastRelease = () => f.log.filter((e) => e.type === 'release' && e.entityId === v.id).at(-1);
   const overField = () => { const p = camera.worldToView(field.x, field.y, world.heightAt(field.x, field.y)); moveTo({ sx: p.sx, sy: p.sy }); step(0.4); };
   // a slow drop over the field

@@ -21,12 +21,13 @@
 // spawned with `ore: true`, picked by a hash of their position so every run marks the same ones.
 // The hand draws their ore (oreIn in src/village/config.js) or drops them on a store.
 // update(dt) runs on sim ticks and never touches the DOM, canvas or window.
-import { buildIsland } from '../world/island.js';
+import { islandMap } from '../world/islands.js';
 import { getSprite } from '../art/registry.js';
-import { makeLut } from '../art/lut.js';
+import { makeLut, setMood } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
+import { SCALES } from '../engine/display.js';
 import { createTerrainChunks } from '../terrain/cache.js';
-import { drawTerrain, glintStep, prefetchTerrain } from '../terrain/pass.js';
+import { createKept, drawKept, drawTerrain, prefetchTerrain } from '../terrain/pass.js';
 
 /** True when the world holds a map: a fresh world is all zero with no sites, trees or rocks. */
 export function hasMap(world) {
@@ -72,11 +73,14 @@ export function liveRocks(world) {
   return handled.has(world.rocks) || ents.length ? ents : world.rocks;
 }
 
+/** The rocks of this map are already in the world (a saved game brought them, or none were left). */
+export function rocksKnown(world) { handled.add(world.rocks); }
+
 const SAMPLES = 30;
 
 export function create(game) {
   const { world, renderer } = game;
-  if (!hasMap(world)) world.loadMap(buildIsland());
+  if (!hasMap(world)) world.loadMap(islandMap(game.island ?? 0));
   spawnRocks(world);
   let rocksFor = world.rocks; // the map rock list rock entities were last spawned for
   const syncRocks = () => {
@@ -104,31 +108,32 @@ export function create(game) {
   // The ground as last drawn, kept while the view, the colours, the map and the glint step stay the same
   // (most frames: the loop draws several a tick and the camera is usually still). It is only used when
   // this pass is the first thing drawn, over the clear colour it was kept with.
-  const kept = { px: new Uint32Array(0), key: '', lut: null, cache: null };
+  // A still camera with a new glint step repaints only the pixels that move, and a moved camera shifts
+  // the picture and paints the strips that came into view (drawKept in src/terrain/pass.js).
+  const kept = createKept();
   const drawGround = (ctx, c) => {
-    const key = `${ctx.w},${ctx.h},${ctx.camX},${ctx.camY},${glintStep(game.clock.time)},${renderer.clearColor}`;
-    const alone = renderer.firstPass === pass;
-    if (alone && kept.key === key && kept.lut === ctx.lut && kept.cache === c) { ctx.buf.set(kept.px); return 0; }
-    const painted = drawTerrain(ctx, c, game.clock.time);
-    if (alone) {
-      if (kept.px.length !== ctx.buf.length) kept.px = new Uint32Array(ctx.buf.length);
-      kept.px.set(ctx.buf);
-      Object.assign(kept, { key, lut: ctx.lut, cache: c });
-    }
-    return painted;
+    const time = game.motion?.reduced ? 0 : game.clock.time; // water and grass hold still for those who ask for it
+    return renderer.firstPass === pass ? drawKept(ctx, c, time, kept, renderer.clearColor) : drawTerrain(ctx, c, time);
+  };
+  /** How far past the view's edges the next zoom step out could show, whatever the pointer is on. */
+  const zoomReach = ({ w, h }) => {
+    const { devW, devH, scale } = game.display, next = SCALES[SCALES.indexOf(scale) - 1];
+    return next ? [Math.floor(devW / next) - w, Math.floor(devH / next) - h] : [0, 0];
   };
   // Timed per frame: the window copy and any chunks painted for it (and the one prefetched).
   const pass = (ctx) => {
+    setMood(world.mood);
     syncRocks(); // before the renderer collects entity sprites, so a new map's rocks show at once
     const c = current();
     const t0 = performance.now();
-    if (!drawGround(ctx, c)) prefetchTerrain(ctx, c, 1);
+    if (!drawGround(ctx, c)) prefetchTerrain(ctx, c, 1, game.warm ? zoomReach(ctx) : undefined);
     stats.chunks = c.built;
     stats.paintMs = c.paintMs;
     stats.lastMs = performance.now() - t0;
     stats.passMs.push(stats.lastMs);
     if (stats.passMs.length > SAMPLES) stats.passMs.shift();
   };
+  pass.clears = true; // drawKept puts the clear colour under the ground itself
   renderer?.addTerrainPass(pass);
 
   return {

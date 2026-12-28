@@ -24,7 +24,8 @@ const QUIET = 20; // seconds an advisor keeps to news after being dismissed
 const DEED = 8;
 const FIZZLE = 12; // seconds a failed miracle is worth talking about
 const NEARLY_FULL = 0.95 * VILLAGE.storeCap;
-const SLIP = 0.02; // belief lost since it last rose before anyone mentions it
+const LEARNED = 300; // seconds after which nobody is shown the first steps any more
+const NO_WOOD = 30; // wood in store under which the advisors call it none
 const TOUCHED = 0.03; // belief that counts as having done something at the rival village
 
 const WHO = ['lamb', 'crow'];
@@ -35,16 +36,17 @@ export function createGuide(game) {
   const records = new Map(ADVICE.map((e) => [e.id, null]));
   let t = 0, sinceLook = Infinity;
   let mapRef = world?.height;
-  let facts, slots;
+  let facts, slots, now = null;
 
   function reset() {
+    t = 0;
     facts = {
-      lifted: false, prayed: false, cast: false, visited: false, touched: false,
+      lifted: false, prayed: false, cast: false, planned: false, praised: false, visited: false, touched: false,
       deed: null, fizzle: null, wonAt: null,
-      belief: 0, peak: 0, fellAt: -Infinity,
       villager: null, rivalVillager: null, // kept from look to look so the arrow does not hop about
     };
     slots = {};
+    now = null;
     for (const who of WHO) slots[who] = { line: null, quietUntil: -Infinity, dismissedAt: -Infinity };
     for (const id of records.keys()) records.set(id, { since: null, stamp: undefined, muted: false, restUntil: -Infinity });
     sinceLook = Infinity;
@@ -82,6 +84,7 @@ export function createGuide(game) {
       // Pulling up a tree there moves belief by next to nothing, so it does not end the step.
       const ring = game.systems?.alignment?.ring?.();
       const there = p.owner === 'rival' || (ring && Math.hypot(p.x - ring.x, p.y - ring.y) <= ring.r);
+      if (there && p.weight < 0) facts.scaredAt = t;
       if (there && Math.abs(p.weight) >= 0.2) { facts.touched = true; lookSoon(); }
       return;
     }
@@ -89,12 +92,13 @@ export function createGuide(game) {
     facts.deed = { at: t, answered: false };
     lookSoon();
   });
-  const answer = () => { if (facts.deed) { facts.deed.answered = true; lookSoon(); } };
+  const answer = () => {
+    facts.praised = true; if (facts.deed) { facts.deed.answered = true; lookSoon(); } };
   listen('slap', answer);
   listen('stroke', answer);
   // The village is set up and runs behind the title: what happened there is not the player's doing.
-  events?.on?.('game-start', () => { mapRef = world?.height; reset(); });
-  listen('building-placed', lookSoon);
+  events?.on?.('game-start', (p) => { mapRef = world?.height; if (!p?.continued) reset(); });
+  listen('building-placed', (p) => { if (p.owner !== 'rival') facts.planned = true; lookSoon(); });
   listen('village-converted', lookSoon);
 
   // ---------------------------------------------------------------- the snapshot
@@ -120,7 +124,7 @@ export function createGuide(game) {
     const stores = done('store');
     // One store at its cap is no trouble while another has room: nothing is left lying about.
     const fullOf = stores.length ? ['grain', 'wood', 'ore'].find((k) => stores.every((b) => b[k] >= NEARLY_FULL)) ?? null : null;
-    const waiting = mine.filter((b) => b.stage === 'blueprint' && b.woodHave < b.woodCost);
+    const waiting = mine.filter((b) => b.stage === 'blueprint' && b.type !== 'wonder' && b.woodHave < b.woodCost);
     const lacking = waiting.reduce((n, b) => n + b.woodCost - b.woodHave, 0);
     return {
       pop: p.population, cap: p.cap, grain: p.grain,
@@ -128,7 +132,7 @@ export function createGuide(game) {
       store: stores.length > 0, storeSite: site('store'), fullOf, fullStore: fullOf ? stores[0].id : null,
       grainStore: stores.find((b) => b.grain >= 1)?.id ?? null,
       field: done('field')[0]?.id ?? null, fieldSite: site('field'), houseSite: site('house'),
-      woodSite: lacking > p.wood ? waiting[0].id : null,
+      woodSite: lacking > p.wood && p.wood < NO_WOOD ? waiting[0].id : null,
     };
   }
 
@@ -149,9 +153,6 @@ export function createGuide(game) {
     const belief = Number.isFinite(st.belief) ? st.belief : 0;
     const won = st.won === true;
 
-    if (belief > facts.belief) facts.peak = belief;
-    else if (belief < facts.belief) facts.fellAt = t;
-    facts.belief = belief;
     if (won) facts.wonAt ??= t; else facts.wonAt = null;
     if (villagers.some((v) => v.owner === 'player' && v.job === 'worshipper' && v.byHand)) facts.prayed = true;
     if (rival && rivalInView(rival)) facts.visited = true;
@@ -170,9 +171,12 @@ export function createGuide(game) {
     // The first step not taken yet, in order, leaving out any this map cannot offer.
     let step = null;
     if (won || !village) step = null;
+    else if (t > LEARNED || belief >= 0.1 || game.world?.island > 0) step = !facts.touched && rival ? (facts.visited ? 'act' : 'visit') : null; // whoever got this far found their own way
     else if (!facts.lifted && facts.villager !== null) step = 'lift';
     else if (!facts.prayed && temple && villagers.some((v) => v.owner === 'player')) step = 'pray';
     else if (!facts.cast && costs && temple) step = 'orb';
+    else if (!facts.planned && village.placeBlueprint) step = 'build';
+    else if (!facts.praised && sys.creature?.entity) step = 'giant';
     else if (!facts.visited && rival) step = 'visit';
     else if (!facts.touched && rival) step = 'act';
 
@@ -182,10 +186,13 @@ export function createGuide(game) {
       power: Number.isFinite(st.power) ? st.power : 0, costs, orbs,
       praying: villagers.filter((v) => v.owner === 'player' && v.job === 'worshipper' && !(v.dying > 0)).length,
       villager: facts.villager, rivalVillager: facts.rivalVillager, temple: temple?.id ?? null, rival,
-      belief, slipping: facts.peak - belief >= SLIP && t - facts.fellAt <= 3 * REFRESH,
+      belief,
       home: village ? readHome(village, villagers, buildings) : null,
       giant: c && c.id != null ? { id: c.id, hunger: c.needs.hunger, fatigue: c.needs.fatigue, boredom: c.needs.boredom, sent: !!c.tether } : null,
-      deed: facts.deed, fizzle: facts.fizzle,
+      nearly: !!sys.alignment?.nearly,
+      feared: !won && sys.alignment?.state?.().mix?.scare > 0 ? sys.alignment.fear ?? 0 : 0,
+      deed: facts.deed, fizzle: facts.fizzle, want: st.town?.want?.need ?? null,
+      outshines: st.town?.splendour > st.town?.rivalSplendour && !(t - facts.scaredAt < 90), // nobody admires while the smoke still rises
     };
   }
 
@@ -193,6 +200,7 @@ export function createGuide(game) {
   const urgent = (e) => e.priority >= URGENT;
 
   function speak(slot, e, s) {
+    records.get(e.id).said = true;
     slot.line = { entry: e, at: t, stamp: records.get(e.id).stamp, text: typeof e.text === 'function' ? e.text(s) : e.text, point: e.point(s) };
   }
 
@@ -213,7 +221,7 @@ export function createGuide(game) {
     for (const e of ADVICE) {
       if (e.who !== who || !applies.has(e.id) || (best && e.priority <= best.priority)) continue;
       const r = records.get(e.id);
-      if (r.muted || t < r.restUntil || e.done(s)) continue;
+      if (r.muted || (e.once && r.said) || t < r.restUntil || e.done(s)) continue;
       if (t < slot.quietUntil && !urgent(e) && !(r.since > slot.dismissedAt)) continue;
       best = e;
     }
@@ -225,6 +233,7 @@ export function createGuide(game) {
 
   function refresh() {
     const s = look();
+    now = s.step;
     const applies = new Set();
     for (const e of ADVICE) {
       const r = records.get(e.id);
@@ -254,6 +263,11 @@ export function createGuide(game) {
   }
 
   return {
+    /** What the player has already done, so a saved game does not teach it again. */
+    save: () => ({ lifted: facts.lifted, prayed: facts.prayed, cast: facts.cast, planned: facts.planned, praised: facts.praised, visited: facts.visited, touched: facts.touched }),
+    load(s) { mapRef = world?.height; reset(); Object.assign(facts, s); },
+    /** The first step not taken yet: 'lift', 'pray', 'orb', 'build', 'giant', 'visit', 'act' or null. */
+    get step() { return hintsOn() ? now : null; },
     update(dt) {
       if (!(dt > 0) || !Number.isFinite(dt)) return;
       syncMap();

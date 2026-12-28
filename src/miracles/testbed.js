@@ -7,7 +7,7 @@
 // t: { step(seconds), assert(cond, msg), log(...), shot?(name) async, focus?(x, y) }
 import { buildIsland, SCALE } from '../world/island.js';
 import { getSprite } from '../art/registry.js';
-import { TUNING } from './tuning.js';
+import { TUNING, MIRACLES } from './tuning.js';
 
 // Written round the player village's 64 x 64 centre (20, 40); the island is drawn SCALE times larger
 // now (src/world/island.js), which moves the village to (20, 40) x SCALE.
@@ -114,12 +114,12 @@ export async function runMiracleSuite(t, game) {
   // ---- orbs on their pedestals
   const temple = game.world.sites.temple;
   const peds = M.orbs.pedestals;
-  t.assert(peds.length === 4, `four pedestals (got ${peds.length})`);
+  t.assert(peds.length === MIRACLES.length, `a pedestal for each of the ${MIRACLES.length} miracles (got ${peds.length})`);
   for (const p of peds) {
     const o = game.world.get(p.orbId);
     const d = o && Math.hypot(o.x - (temple.x + 0.5), o.y - (temple.y + 0.5));
-    t.assert(o && o.kind === 'orb' && o.miracle === p.miracle && o.grabbable === true && o.sprite && near(d, 1.5, 0.01),
-      `${p.miracle} orb waits on its pedestal 1.5 tiles from the temple (${o ? fmt(d) : 'missing'})`);
+    t.assert(o && o.kind === 'orb' && o.miracle === p.miracle && o.grabbable === true && o.sprite && near(d, Math.hypot(...TUNING.orbs.pedestals[p.miracle]), 0.01),
+      `${p.miracle} orb waits on its own pedestal by the temple (${o ? fmt(d) : 'missing'})`);
   }
   const z0 = game.world.get(peds[0].orbId).z;
   t.step(0.6);
@@ -134,9 +134,8 @@ export async function runMiracleSuite(t, game) {
   expect -= C.fire;
   t.assert(!game.world.get(fireOrb), 'fire orb removed after casting');
   t.assert(near(game.state.power, expect), `fire cost ${C.fire}: power ${fmt(game.state.power)} == ${expect}`);
-  const fc = events['miracle-cast'].at(-1), fa = events.act.at(-1);
+  const fc = events['miracle-cast'].at(-1);
   t.assert(fc && fc.miracle === 'fire' && near(fc.x, SPOTS.fire.x, 0.01) && near(fc.y, SPOTS.fire.y, 0.01), `miracle-cast fire at the drop point ${JSON.stringify(fc)}`);
-  t.assert(fa && fa.actor === 'player' && fa.verb === 'cast' && fa.target === 'fire' && near(fa.weight, -0.4), `act cast fire weight -0.4 ${JSON.stringify(fa)}`);
   t.step(0.5);
   const [h0, h1, h2] = ents.fireHouses;
   t.assert(h0.burning > 0 && h1.burning > 0 && ents.fireTree.burning > 0, `fire sets the houses and tree in its radius burning (${fmt(h0.burning)}, ${fmt(h1.burning)}, tree ${fmt(ents.fireTree.burning)})`);
@@ -166,7 +165,6 @@ export async function runMiracleSuite(t, game) {
   expect -= C.rain;
   const rc = events['miracle-cast'].at(-1);
   t.assert(rc && rc.miracle === 'rain' && near(rc.x, SPOTS.rain.x, 0.01) && near(rc.y, SPOTS.rain.y, 0.01), `thrown rain orb casts where it lands ${JSON.stringify(rc)}`);
-  t.assert(near(events.act.at(-1).weight, 0.3), 'act cast rain weight +0.3');
   t.assert(near(game.state.power, expect), `rain cost ${C.rain}: power ${fmt(game.state.power)} == ${expect}`);
   t.step(1.2);
   await shot('rain', SPOTS.rain, 6);
@@ -184,7 +182,6 @@ export async function runMiracleSuite(t, game) {
   drop(game, e);
   expect -= C.heal;
   t.assert(near(game.state.power, expect), `heal cost ${C.heal}: power ${fmt(game.state.power)} == ${expect}`);
-  t.assert(near(events.act.at(-1).weight, 0.4), 'act cast heal weight +0.4');
   t.step(0.7);
   await shot('heal', SPOTS.heal, 1);
   t.assert(ents.healHurt.hp > hp0 && ents.healHurt.hp <= 1 && ents.healScratched.hp === 1,
@@ -198,9 +195,8 @@ export async function runMiracleSuite(t, game) {
   drop(game, e);
   expect -= C.lightning;
   t.assert(near(game.state.power, expect), `lightning cost ${C.lightning}: power ${fmt(game.state.power)} == ${expect}`);
-  t.assert(near(events.act.at(-1).weight, -0.6), 'act cast lightning weight -0.6');
   t.step(0.5);
-  t.assert(ents.boltVictim.hp === 1 && events.strike.length === 0, 'no damage before the bolt lands');
+  t.assert(ents.boltVictim.hp === 1 && events.strike.length === 0 && events.act.at(-1).target !== 'lightning', 'no damage and no act before the bolt lands');
   t.step(0.6); // 1.1 s: second stroke
   await shot('lightning', SPOTS.lightning, 3);
   t.assert(ents.boltVictim.hp === 0, `villager under the bolt killed (hp ${ents.boltVictim.hp})`);
@@ -225,6 +221,12 @@ export async function runMiracleSuite(t, game) {
   t.assert(!game.world.get(fizzOrb) && events['miracle-fizzle'].at(-1)?.miracle === 'lightning', 'the orb fizzles and is removed');
   t.step(0.25);
   await shot('fizzle', { x: SPOTS.heal.x - 2, y: SPOTS.heal.y - 2 }, 2);
+
+  // ---- each cast reported one act when it landed, with its weight
+  const acts = events.act.filter((a) => a.verb === 'cast');
+  const want = [['fire', -0.4], ['fire', -0.4], ['rain', 0.15], ['heal', 0.4], ['lightning', -0.6]]; // the second fire is the free one, and the rain only makes amends (amends.js)
+  t.assert(acts.length === want.length && want.every(([m, w], i) => acts[i].target === m && near(acts[i].weight, w) && acts[i].actor === 'player' && acts[i].awe >= 1),
+    `one act a cast, once it lands (${acts.map((a) => `${a.target} ${a.weight} x${a.awe.toFixed(2)}`).join(', ')})`);
 
   // ---- every cast spent exactly its cost
   t.assert(near(game.state.power, 100 - C.fire - C.rain - C.heal - C.lightning), `power 100 - costs = ${fmt(game.state.power)}`);

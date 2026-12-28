@@ -65,5 +65,51 @@ for (const scale of [2, 3, 4, 6]) {
 ok(differing === 0, `culled frames match frames with every sprite drawn (${frames} frames at zoom 2/3/4/6, ${differing} differing pixels${worst ? `, first at ${JSON.stringify(worst)}` : ''})`);
 ok(drawnCulled < drawnAll / 2, `culling leaves most entities out of the draw list (${drawnCulled} drawn of ${drawnAll} over the frames)`);
 
+// ---- the quick ways of drawing give the pictures of the plain ones. PLANT=1 spoils one byte of each
+// quick picture, to see these two fail.
+{
+  const { drawKept, drawTerrain, createKept } = await import('../src/terrain/pass.js');
+  const plant = process.env.PLANT ? 1 : 0, view = () => renderer.view;
+  game.motion.enable();
+  let seen = 0, off = 0, dark = 0;
+  for (const share of [0, 0.1, 0.25, 0.47, 0.6]) for (const scale of [2, 3]) {
+    display.setDevice(1903, 1077, 1); // sizes that are no multiple of four pixels
+    display.setScale(scale);
+    camera.centerOn(v.x + rnd() * 12 - 6, v.y + rnd() * 12 - 6, 2);
+    game.motion.setDayTime(share * 480);
+    game.motion.frame(1, 0);
+    renderer.render();
+    const quick = Uint32Array.from(view().data), { fast } = view();
+    quick[1000] ^= plant;
+    if (fast) seen++;
+    view().fast = null;
+    renderer.render();
+    for (let i = 0; i < quick.length; i++) if (quick[i] !== view().data[i]) off++;
+    renderer.light.edges = false;
+    renderer.render();
+    for (let i = 0; i < quick.length; i++) if (quick[i] !== view().data[i]) dark++;
+    renderer.light.edges = true;
+    view().fast = fast;
+  }
+  ok(seen === 10 && dark > 0 && off === 0, `shadows, clouds and edges darkened in WebAssembly match the plain sums (${seen} of 10 frames used it, ${off} differing pixels)`);
+
+  const cache = systems.terrain.cache, kept = createKept(), W = 330, H = 210, lut = makeLut(0), clear = renderer.clearColor;
+  const a = new Uint32Array(W * H), b = new Uint32Array(W * H);
+  let camX = Math.round(camera.x), camY = Math.round(camera.y), time = 5, wrong = 0, steps = 0;
+  for (let i = 0; i < 160; i++) {
+    const far = i % 40 === 39; // a jump, once off the map's edge
+    camX += far ? (i > 100 ? -3000 : 500) : Math.round(rnd() * 24 - 12);
+    camY += Math.round(rnd() * 16 - 8);
+    if (i % 3 === 0) time += 0.2;
+    const ctx = { w: W, h: H, camX, camY, lut };
+    drawKept({ ...ctx, buf: a }, cache, time, kept, clear);
+    a[7] ^= plant;
+    drawTerrain({ ...ctx, buf: b.fill(clear) }, cache, time);
+    for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) wrong++;
+    steps++;
+  }
+  ok(wrong === 0, `the ground kept from frame to frame matches the ground drawn afresh (${steps} steps of pans, jumps and moving water, ${wrong} differing pixels)`);
+}
+
 console.log(fails.length ? `check-render: ${pass} passed, ${fails.length} failed` : `check-render: ${pass} passed, 0 failed`);
 process.exitCode = fails.length ? 1 : 0;

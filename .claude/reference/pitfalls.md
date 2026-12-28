@@ -23,3 +23,23 @@ Any change to the start layout (`START_LAYOUT`), building kinds or what draws fr
 ## A hand-emitted `release` without `thrown` is a slow drop: permanent job (2026-11-03)
 
 Since step 4 a villager `release` sets its job for good unless the payload says `thrown: true` or `shaken: true` (or `by: 'creature'`); landing re-runs `dropAssign` the same way. A check or scenario that emits `release` itself and moves the villager far (the check-village chaos flights, 7 tiles in 0.3-2 s) must pass `thrown`, else every flight locks a job where it lands (forester by any tree, farmer by a field) and the economy weakens: on the first version of step 4 the recovery sweep failed on seed 1008 (1 re-placed building standing, `origin/main`: 8); on the merged version it passes but chaos ends with fewer villagers (pop 20 against 34). Chaos now sets `thrown` from flight speed against `HAND.throwMin`, as the hand does. Cost one full check-village rerun and a baseline run on `origin/main`.
+
+## New ground code → give it a colour in the debug terrain (2026-12-28)
+
+Added ground 6 (bridge) + 7 (landmark). `debugTerrainPass` (`src/dev/test-art.js`) looks colours up by code; missing code → `undefined` → writes 0 → transparent pixels. Real game fine, but 6 scenarios failed `pixel check: N device pixels differ (max 48)`. New code: extend `TOP`, `LEFT`, `RIGHT` there, `isWalkGround` (`src/village/path.js`), and `WALK` in `scripts/check-village.mjs`. Cost: one round of tracing draw steps.
+
+## A gentle drop lands at speed ~10: test `thrown`, not `speed` (2026-12-28)
+
+`landed.speed` of a slow drop from the hand is about 10.4 (`sqrt(2 * HAND.gravity * HAND.carryZ)`), above any threshold that sounds "hard" (9). A listener that tells a throw from a drop by landing speed takes every gentle drop for a crash. `landed` has no `thrown`: keep it from the `release` event of the same entity (`flung` in `src/tales/director.js`). Cost: one wrong tale ending and a rerun.
+
+## Parallel play sessions: one browser context per page (2026-12-28)
+
+Several pages in one Playwright context are tabs of one window: only the front tab gets rAF, the others stand still and pointer checks fail at random. `browser.newContext()` per page gives each its own window, and they run side by side.
+
+## Test throws near the view's edge pan the camera away (2026-12-28)
+
+A scripted mouse left within 2 view px of the edge (`EDGE` in `src/engine/camera.js`) keeps panning, so the next `take` aims at something far off screen and the run never recovers. End every scripted throw or drop well inside the view. Cost: four reruns of one tale ending.
+
+## Node runs draw placeholder sprites unless painters are registered (2026-12-28)
+
+`import.meta.glob` in `src/art/registry.js` only works under Vite. Plain node without `registerPainters(...)` for every file in `src/art/painters/` -> each sprite = same 8 x 8 checker, only a warning says so (benches mute it). Timings came out 2x too low and "pictures match" proved nothing about real art. Register as `scripts/check-render.mjs` and `scripts/perf-stages.mjs` do. `scripts/sim-bench.mjs` still draws placeholders: use it for ticks, not render time.

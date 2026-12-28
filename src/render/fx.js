@@ -30,7 +30,7 @@
 // also ran the tick.
 //
 // Glow: installGlow() puts a faster Painter.glow on pixelfx, with the same output (src/render/glow.js).
-import { createFrame, clearFrame, createFx } from 'pixelfx';
+import { createFrame, createFx } from 'pixelfx';
 import { worldToScreen } from '../world/iso.js';
 import { installGlow } from './glow.js';
 
@@ -40,20 +40,62 @@ installGlow();
  * In-place composite of frame f over the view: out is the view's byte view, bg its Uint32Array over
  * the same memory. Byte-identical to pixelfx composite(f, out, bg) with lightK 1; untouched pixels
  * (color alpha 0 and no light) keep their background color, with alpha forced to 255 as pixelfx does.
- * `note` (an empty array) receives the runs [from, to) of touched pixels.
+ * `note` (an empty array) receives the runs [from, to) of pixels that hold anything.
  */
 export function compositeOver(f, out, bg, note = null) {
   const n = f.w * f.h, C = f.color, L = f.light;
   if (note) {
     let open = -1;
     for (let i = 0; i < n; i++) {
-      if (C[i] >>> 24 || L[i] & 0xffffff) { if (open < 0) open = i; }
+      // most of a frame is empty: eight pixels at a time while nothing is there
+      if (open < 0) while (i + 8 <= n && !(C[i] | C[i + 1] | C[i + 2] | C[i + 3] | C[i + 4] | C[i + 5] | C[i + 6] | C[i + 7]
+        | L[i] | L[i + 1] | L[i + 2] | L[i + 3] | L[i + 4] | L[i + 5] | L[i + 6] | L[i + 7])) i += 8;
+      if (i >= n) break;
+      if (C[i] | L[i]) { if (open < 0) open = i; } // any byte at all, so that wiping these runs empties the frame
       else if (open >= 0) { note.push(open, i); open = -1; }
     }
     if (open >= 0) note.push(open, n);
     return compositeRuns(f, out, bg, note);
   }
   return compositeRuns(f, out, bg, [0, n]);
+}
+
+/** Composites the small frame f with its top-left at view pixel (left, top), clipped to the view: the
+ * same arithmetic as compositeRuns. `runs` as noted by touchedRuns(f). */
+export function compositeAt(f, runs, view, left, top) {
+  const C = f.color, L = f.light, fw = f.w, { data: bg, bytes: out, w, h } = view;
+  for (let q = 0; q < runs.length; q += 2) for (let i = runs[q], end = runs[q + 1]; i < end; i++) {
+    const x = left + i % fw, y = top + (i / fw | 0);
+    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    const c = C[i], l = L[i] & 0xffffff, ca = c >>> 24, d = y * w + x;
+    if (l === 0) {
+      if (ca === 0) continue;
+      if (ca === 255) { bg[d] = c; continue; }
+    } else if (ca === 0 || ca === 255) {
+      const k = ca ? c : bg[d], R = (k & 255) + (l & 255), G = ((k >>> 8) & 255) + ((l >>> 8) & 255), B = ((k >>> 16) & 255) + (l >>> 16);
+      bg[d] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+      continue;
+    }
+    let r = c & 255, g = (c >>> 8) & 255, b = (c >>> 16) & 255;
+    if (ca !== 255) {
+      const k = bg[d], a = ca / 255;
+      r = r * a + (k & 255) * (1 - a); g = g * a + ((k >>> 8) & 255) * (1 - a); b = b * a + ((k >>> 16) & 255) * (1 - a);
+    }
+    if (l) { r = Math.min(255, r + (l & 255)); g = Math.min(255, g + ((l >>> 8) & 255)); b = Math.min(255, b + ((l >>> 16) & 255)); }
+    const j = d * 4;
+    out[j] = r; out[j + 1] = g; out[j + 2] = b; out[j + 3] = 255;
+  }
+}
+
+/** Runs [from, to) of the pixels of f that hold anything, into `runs`. */
+export function touchedRuns(f, runs) {
+  runs.length = 0;
+  let open = -1;
+  for (let i = 0; i < f.color.length; i++) {
+    if (f.color[i] | f.light[i]) { if (open < 0) open = i; }
+    else if (open >= 0) { runs.push(open, i); open = -1; }
+  }
+  if (open >= 0) runs.push(open, f.color.length);
 }
 
 /** compositeOver for the pixels in `runs` only. */
@@ -67,6 +109,10 @@ function compositeRuns(f, out, bg, runs) {
         continue;
       }
       if (ca === 255) { bg[i] = c; continue; }
+    } else if (ca === 0 || ca === 255) { // light on its own, or on solid colour: whole numbers throughout
+      const k = ca ? c : bg[i], R = (k & 255) + (l & 255), G = ((k >>> 8) & 255) + ((l >>> 8) & 255), B = ((k >>> 16) & 255) + (l >>> 16);
+      bg[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+      continue;
     }
     let r, g, b;
     if (ca === 255) {
@@ -150,7 +196,7 @@ export function createFxLayer() {
       let frame = L.frame;
       if (!frame || frame.w !== view.w || frame.h !== view.h) {
         frame = L.frame = createFrame(view.w, view.h);
-        L.sig.length = 0;
+        L.sig.length = L.runs.length = 0;
       }
       const change = signature(L.sig, view, camX, camY);
       const wait = Math.max(0, layer === 'back' ? fx.stagger : fx.stagger - 1);
@@ -159,9 +205,9 @@ export function createFxLayer() {
       else if (change !== SAME || L.late) { // also when the next tick came before a late redraw did
         L.late = 0;
         frame.ox = camX; frame.oy = camY;
-        clearFrame(frame);
-        for (const h of live) h.fx.draw(frame, layer);
+        for (let r = 0; r < L.runs.length; r += 2) { frame.color.fill(0, L.runs[r], L.runs[r + 1]); frame.light.fill(0, L.runs[r], L.runs[r + 1]); }
         L.runs.length = 0;
+        for (const h of live) h.fx.draw(frame, layer);
         compositeOver(frame, view.bytes, view.data, L.runs);
         return;
       }

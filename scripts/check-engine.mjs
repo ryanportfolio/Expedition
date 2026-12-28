@@ -317,7 +317,7 @@ section('game', () => {
   const game = createGame({ seed: 5 });
   for (const k of ['world', 'events', 'rng', 'clock', 'input', 'camera', 'display', 'renderer', 'fx', 'systems', 'debug', 'scenario'])
     ok(k in game, `game.${k} exists`);
-  ok(JSON.stringify(SYSTEM_ORDER) === JSON.stringify(['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'ui', 'audio']), 'system order per spec');
+  ok(JSON.stringify(SYSTEM_ORDER) === JSON.stringify(['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'tales', 'rival', 'voyage', 'ui', 'audio']), 'system order per spec');
   ok(JSON.stringify(Object.keys(game.systems)) === JSON.stringify(SYSTEM_ORDER), 'systems created in spec order');
   // wrap every system's update to record the call order
   const calls = [];
@@ -329,7 +329,7 @@ section('game', () => {
   }
   game.display.setDevice(1920, 1080, 1);
   game.clock.run(3, game.tick);
-  ok(calls.length === 24 && calls.slice(0, 8).join(',') === SYSTEM_ORDER.join(','), `every stub update ran in order each tick (${calls.length} calls)`);
+  ok(calls.length === 3 * SYSTEM_ORDER.length && calls.slice(0, SYSTEM_ORDER.length).join(',') === SYSTEM_ORDER.join(','), `every stub update ran in order each tick (${calls.length} calls)`);
 
   // camera: keys pan, wheel zooms about the pointer, clamp holds
   const { camera, input, display } = game;
@@ -527,9 +527,13 @@ section('paused', () => {
 section('edge pan rules', () => {
   const { game, camera, s } = playing();
   const { input, display } = game;
-  /** Px the camera moves right in 5 ticks' worth of updates with the pointer on the right edge. */
-  const pans = () => { const x = camera.x; for (let i = 0; i < 5; i++) camera.update(STEP); return camera.x - x; };
+  /** Px the camera moves right in 10 ticks with the pointer on the right edge, once half a second has
+   * let the eased pan get going or come to rest. */
+  const pans = () => { for (let i = 0; i < 15; i++) camera.update(STEP); const x = camera.x; for (let i = 0; i < 10; i++) camera.update(STEP); return camera.x - x; };
   s.move(display.w - 1, 100);
+  const x0 = camera.x;
+  for (let i = 0; i < 3; i++) camera.update(STEP);
+  ok(camera.x === x0, 'a pointer that only brushes the edge (0.1 s) moves nothing');
   ok(pans() > 30, 'the edge pans');
   game.settings.set('edgePan', false);
   ok(pans() === 0, 'not with the edgePan setting off');
@@ -557,11 +561,11 @@ section('camera glide', () => {
   ok(Math.hypot(want[0] - from[0], want[1] - from[1]) > 100, 'the two spots are apart');
   camera.glideTo(spot.x, spot.y, 2);
   ok(camera.x === from[0] && camera.y === from[1], 'a glide does not jump');
-  frames(21);
+  frames(15);
   const half = (camera.x - from[0]) / (want[0] - from[0]);
-  ok(half > 0.3 && half < 0.7, `about halfway after 0.35 s (${half.toFixed(2)})`);
-  frames(23);
-  ok(there(), 'it ends with the point centred after about 0.7 s');
+  ok(half > 0.3 && half < 0.7, `about halfway after 0.25 s (${half.toFixed(2)})`);
+  frames(17);
+  ok(there(), 'it ends with the point centred after about 0.5 s');
   const cancels = {
     'a pan key': () => { s.keyDown('KeyW'); frames(1); s.keyUp('KeyW'); },
     'the wheel': () => s.wheel(-10),
@@ -573,6 +577,7 @@ section('camera glide', () => {
     camera.glideTo(spot.x, spot.y, 2);
     frames(10);
     stop();
+    frames(30); // a pan eases to a stop
     const x = camera.x, y = camera.y;
     frames(60);
     ok(camera.x === x && camera.y === y && !there(), `${name} ends the glide where it is`);

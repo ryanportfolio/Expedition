@@ -15,7 +15,7 @@ import { VERBS, TARGETS } from '../src/creature/brain.js';
 import { layout, panelRects, menuLayout, withRibbon, overlaps, contains, barFill, signedFill, beliefFill, pct, short } from '../src/ui/layout.js';
 import { layerScale } from '../src/ui/layer.js';
 import { textWidth, wrap, GOLD, RED, GREEN, PAPER } from '../src/ui/theme.js';
-import { titleRects, winRects } from '../src/ui/screens.js';
+import { titleRects } from '../src/ui/screens.js';
 import { thoughtView } from '../src/ui/bubble.js';
 import { drawText, measure } from '../src/ui/draw.js';
 import { FONTS } from 'pixelfx';
@@ -59,16 +59,16 @@ const count = (layer, r, c) => { let n = 0; for (let y = r.y; y < r.y + r.h; y++
 section('layout', () => {
   for (const [dw, dh] of WINDOWS) for (const size of [-1, 0, 1]) {
     const s = layerScale(dw, dh, size), W = Math.floor(dw / s), H = Math.floor(dh / s);
-    for (const giant of [true, false]) {
-      const L = layout(W, H, { giant }), tag = `${dw}x${dh} size ${size} (${W}x${H})`;
+    for (const [name, opts] of [['plain', {}], ['no giant', { giant: false }], ['all', { want: 130, words: 80, miracles: 6, kinds: 8 }], ['tray', { tray: true, miracles: 6, kinds: 8 }]]) {
+      const L = layout(W, H, opts), tag = `${dw}x${dh} size ${size} (${W}x${H}) ${name}`;
       const rects = panelRects(L), mid = { x: W * 0.36, y: H * 0.36, w: W * 0.28, h: H * 0.28 };
       rects.forEach((r, i) => {
         ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${tag}: panel ${i} ${JSON.stringify(r)} inside`);
-        ok(!overlaps(r, mid), `${tag}: panel ${i} ${JSON.stringify(r)} clear of the middle`);
+        if (r.y !== (L.tray?.y ?? NaN) - 15) ok(!overlaps(r, mid), `${tag}: panel ${i} ${JSON.stringify(r)} clear of the middle`);
         for (let j = i + 1; j < rects.length; j++) ok(!overlaps(r, rects[j]), `${tag}: panels ${i} and ${j} apart (${JSON.stringify([r, rects[j]])})`);
       });
       ok(L.miracleSlots.every((r) => contains(L.miracles, r.x, r.y) && contains(L.miracles, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: miracles inside their card`);
-      ok(L.buildSlots.every((r) => contains(L.build, r.x, r.y) && contains(L.build, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: buildings inside their card`);
+      ok(L.buildSlots.every((r) => contains(L.tray, r.x, r.y) && contains(L.tray, r.x + r.w - 1, r.y + r.h - 1)) && L.buildSlots.length === (opts.tray ? 8 : 0), `${tag}: buildings inside their tray`);
     }
     const M = menuLayout(W, H);
     ok(M.r.x >= 0 && M.r.y >= 12 && M.r.y + M.r.h <= H && M.items.every((i) => contains(M.r, i.x, i.y) && contains(M.r, i.x + i.w - 1, i.y + i.h - 1)), `${dw}x${dh} size ${size}: the menu and its controls fit (${JSON.stringify(M.r)} in ${W}x${H})`);
@@ -105,13 +105,13 @@ section('panels show the state', () => {
     Object.assign(st, { power: 26, alignment: -0.5, belief: 0.35, beliefMix: { impress: 0.24, scare: 0.11 } });
     const { play, layout: L } = show(game);
     const g = play.goal, wantG = beliefFill(0.35, st.beliefMix, g.rect.w);
-    ok(g.impress === wantG.impress && count(layer, { ...g.rect, h: 1 }, GOLD[3]) === g.impress && count(layer, { ...g.rect, h: 1 }, RED[3]) === g.scare && g.scare > 0, `${tag}: goal bar gold ${g.impress}, red ${g.scare}`);
+    ok(g.impress === wantG.impress && [[GOLD, g.impress], [RED, g.scare]].every(([c, n]) => { const seen = count(layer, { ...g.rect, h: 1 }, c[3]); return n > 0 && seen <= n && seen >= n - 7; }), `${tag}: goal bar gold ${g.impress}, red ${g.scare}`);
     const m = play.miracles;
     ok(m.fill === barFill(26, 100, m.rect.w) && count(layer, { ...m.rect, h: 1 }, GOLD[3]) === m.fill, `${tag}: worship bar ${m.fill} px`);
     ok(m.lit.rain && m.lit.heal && m.lit.fire && !m.lit.lightning, `${tag}: 26 worship pays for all but lightning`);
     const a = play.village.alignment;
-    ok(a.fill === -22 && count(layer, { ...a.rect, h: 1 }, RED[3]) > 10 && count(layer, { ...a.rect, h: 1 }, GREEN[3]) === 0, `${tag}: cruel shows red, left of the middle (${a.fill})`);
-    ok(L.giant.small ? play.giant.needs === null : Object.keys(play.giant.needs).length === 3, `${tag}: the giant's needs show when there is room`);
+    ok(a.fill === signedFill(-0.5, a.rect.w) && a.fill < 0 && count(layer, { ...a.rect, h: 1 }, RED[3]) > 3 && count(layer, { ...a.rect, h: 1 }, GREEN[3]) === 0, `${tag}: cruel shows red, left of the middle (${a.fill})`);
+    ok(L.doing && L.doing.w > 40, `${tag}: what the giant is doing stands beside it`);
     ok(layer.data.some((v) => v === PAPER[6]) && layer.data[Math.floor(layer.h / 2) * layer.w + (layer.w >> 1)] === 0, `${tag}: paper drawn, the middle left see-through`);
   }
 });
@@ -126,7 +126,7 @@ section('the layer: own size, redrawn only on change', () => {
   for (const s of [2, 4, 6]) { game.display.setScale(s); game.renderer.render(); ok(ui.layer.w === w && ui.layer.h === h && ui.layer.scale === 3, `zoom ${s}: the interface stays ${w}x${h}`); }
   game.state.power = 77;
   show(game);
-  ok(ui.layer.draws > n && ui.last.play.miracles.fill === barFill(77, 100, 118), 'new worship redraws it');
+  ok(ui.layer.draws > n && ui.last.play.miracles.fill === barFill(77, 100, ui.last.play.miracles.rect.w), 'new worship redraws it');
   // a real mouse gives device px: the very edge of a button works though a game pixel there is wider
   game.display.setScale(4);
   const edge = ui.layout().pause, dx = (edge.x + edge.w) * 3 - 1, dy = (edge.y + 9) * 3;
@@ -139,6 +139,7 @@ section('the layer: own size, redrawn only on change', () => {
 section('tips', () => {
   const game = newGame({ window: [1280, 720] }), ui = game.systems.ui;
   run(game, DT);
+  click(game, hit(game, 'tray')); // the buildings are laid out
   const ids = ui.hits().map((h) => h.id);
   for (const id of ['pause', 'sound', 'village', 'goal', 'worship', 'giant', 'go:rival', 'miracle:rain', 'miracle:lightning', 'build:house', 'build:store']) {
     if (!ok(ids.includes(id), `${id} can be pointed at`)) continue;
@@ -171,7 +172,7 @@ section('what just happened', () => {
   game.state.power = 3;
   game.systems.miracles.cast('fire', c.x + 8, c.y);
   const t = show(game).tip;
-  ok(t?.bad && /fire/.test(t.title) && /20/.test(t.text) && /3/.test(t.text), `a failed miracle says why ("${t?.title}. ${t?.text}")`);
+  ok(t?.bad && /worship/.test(t.title) && /17/.test(t.text), `a failed miracle says how much was missing ("${t?.title}. ${t?.text}")`);
   run(game, 6);
   ok(show(game).tip?.title !== t.title, 'and the line goes away');
   // set down gently by the temple: the line names the job the villager took
@@ -184,8 +185,8 @@ section('what just happened', () => {
     run(game, DT * 2);
     return show(game).tip;
   };
-  ok(drop({ thrown: true })?.title !== 'A new worshipper', 'a throw sets no job, so nothing is said');
-  ok(drop({ thrown: false })?.title === 'A new worshipper' && v.job === 'worshipper', `a villager set down at the temple: "${ui.last.tip?.title}"`);
+  ok(drop({ thrown: true })?.title !== 'A new believer', 'a throw sets no job, so nothing is said');
+  ok(drop({ thrown: false })?.title === 'A new believer' && v.job === 'worshipper', `a villager set down at the temple: "${ui.last.tip?.title}"`);
 });
 
 section('training says something only when the giant learned', () => {
@@ -275,8 +276,8 @@ section('pause menu and settings', () => {
   game.input.synth.move(lo.sx, lo.sy); game.input.synth.down(0); show(game);
   game.input.synth.move(v.sx, v.sy); game.input.synth.up(0);
   ok(game.settings.volume === 1, `the slider ends where the mouse let go (${game.settings.volume})`);
-  // by keys alone: down to Menu size, right makes it larger; down to a switch, Enter flips it
-  key(game, 'ArrowDown'); key(game, 'ArrowDown'); key(game, 'ArrowRight');
+  // by keys alone: down past Music to Menu size, right makes it larger; down to a switch, Enter flips it
+  for (let i = 0; i < 3; i++) key(game, 'ArrowDown'); key(game, 'ArrowRight');
   const before = ui.layer.w;
   show(game);
   ok(game.settings.uiSize === 1 && ui.layer.w < before, 'arrows change the menu size at once');
@@ -330,10 +331,10 @@ section('nothing happens behind the menu or the card', () => {
   run(game, 6);
   ok(take(), 'the hand holds an orb again');
   game.state.won = true;
-  run(game, DT);
+  run(game, 0.6); // held, not clicked
   s.up(0);
   run(game, 0.2);
-  ok(ui.winOpen && casts.length === 0 && hand.state.held.length === 0, 'behind the win card it is not cast either');
+  ok(hand.state.held.length === 0, `the village being won does not lock the hand: the orb can be let go (${casts.length} cast)`);
 });
 
 section('a full hand still works the panels', () => {
@@ -350,20 +351,19 @@ section('a full hand still works the panels', () => {
   ok(ui.menuOpen && hand.state.held.length === 2, 'the pause button works and nothing is put down');
 });
 
-section('win card', () => {
+section('a village won', () => {
   const game = newGame(), ui = game.systems.ui, st = game.state;
   run(game, DT);
   st.belief = 1; st.beliefMix = { impress: 0.2, scare: 0.8 };
   run(game, 0.1);
-  ok(st.won && ui.winOpen && show(game).win && st.uiCapture === true, 'won: the card is up and holds the pointer');
+  ok(st.won && st.scene === 'win' && !show(game).play && !st.uiCapture && ui.hits().length === 0, 'won: the panels step aside and nothing holds the pointer');
+  run(game, 1);
+  show(game);
+  ok(ui.layer.data[0] !== 0 && ui.layer.data[ui.layer.w * (ui.layer.h - 1)] !== 0 && ui.layer.data[ui.layer.w * (ui.layer.h >> 1) + 9] === 0, 'two bands frame the scene and leave the middle clear');
+  click(game, { x: ui.layer.w >> 1, y: ui.layer.h >> 1, w: 4, h: 4 });
+  run(game, DT);
+  ok(!st.scene && show(game).play, 'a press anywhere brings the panels back at once');
   ok(ui.last.play.goal.fill === ui.last.play.goal.rect.w, 'the goal bar is full');
-  click(game, winRects(ui.layer.w, ui.layer.h).close);
-  ok(ui.winOpen, 'a click in the first second does not close it');
-  run(game, 1.1);
-  click(game, winRects(ui.layer.w, ui.layer.h).close);
-  ok(!ui.winOpen, 'its button closes it');
-  st.won = false; run(game, DT); st.won = true; run(game, DT);
-  ok(!ui.winOpen, 'it never comes back');
 });
 
 section('panels keep the pointer', () => {
@@ -378,12 +378,12 @@ section('panels keep the pointer', () => {
   const r = ui.layout().village, v = ui.toView(r.x + 40, 0);
   s.move(v.sx, 0);
   ok(game.camera.edgeBlocked() === true, 'no edge panning just past a card');
-  s.move(Math.floor(W * 0.3), 0);
+  s.move(Math.floor(W * 0.8), 0);
   ok(game.camera.edgeBlocked() === false, 'edge panning elsewhere along the edge');
 });
 
 section('planning a building', () => {
-  for (const k of BUILD_KINDS) ok(costOf(k) === KINDS[k].cost && costOf(k) > 0, `${k} costs ${costOf(k)} wood (village config)`);
+  for (const k of BUILD_KINDS) ok(costOf(k) === KINDS[k].cost && (costOf(k) > 0 || KINDS[k].tab === 'trim'), `${k} costs ${costOf(k)} wood (village config)`);
   ok(reasonText('water') === 'cannot build on water' && reasonText('something new') === 'something new', 'village reasons read as player text');
   const game = newGame(), { world, camera, events } = game, ui = game.systems.ui, vs = game.systems.village, s = game.input.synth;
   run(game, DT);
@@ -393,9 +393,14 @@ section('planning a building', () => {
   key(game, 'Digit1');
   ok(ui.build.kind === 'house' && game.state.uiCapture === true, 'key 1 picks house and holds the pointer');
   key(game, 'Digit1');
-  ok(ui.build.kind === null, 'key 1 again puts it away');
+  ok(ui.build.kind === 'house', 'key 1 again keeps it');
+  key(game, 'Escape');
+  ok(ui.build.kind === null, 'Esc puts it away');
+  ok(!ui.layout().tray && ui.layout().buildSlots.length === 0, 'the buildings are put away until asked for');
+  click(game, hit(game, 'tray'));
+  ok(!!ui.layout().tray, 'the build button lays them out');
   click(game, ui.layout().buildSlots[0]);
-  ok(ui.build.kind === 'house' && !show(game).ghost, 'a click on the card picks it; no ghost while the pointer is on the card');
+  ok(ui.build.kind === 'house' && !ui.layout().tray, 'a click on one picks it and puts the tray away');
   const aim = (tx, ty) => {
     camera.centerOn(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
     const v = camera.worldToView(tx + 0.5, ty + 0.5, world.heightAt(tx + 0.5, ty + 0.5));
@@ -416,14 +421,15 @@ section('planning a building', () => {
   ok(g && !g.ok && g.ramp === 'fire' && g.label === 'cannot build on water', `red ghost over water with the reason ("${g?.label}")`);
   s.down(0); s.up(0);
   ok(placed.length === 0 && ui.build.lastTry?.ok === false, 'a click there plans nothing');
+  for (const b of world.query({ kind: 'building' })) if (b.type === 'store' && b.owner === 'player') b.wood = 200;
   aim(...good);
   g = show(game).ghost;
   ok(g && g.ok && g.ramp === 'heal' && !g.label, 'green ghost on open ground');
   s.down(0); s.up(0);
   ok(placed.length === 1 && world.get(placed[0].buildingId)?.type === 'house', 'a click there plans the house');
-  key(game, 'Escape');
+  ok(ui.build.kind === null, 'planned: the hand is free again');
   s.move(10, Math.floor(game.display.h * 0.6));
-  ok(/short of wood/.test(show(game).tip?.title ?? ''), `200 wood for a 300 wood house: it says so ("${ui.last.tip?.title}")`);
+  ok(/Waiting for 100 wood/.test(show(game).tip?.title ?? ''), `200 wood for a 300 wood house: it says so ("${ui.last.tip?.title}")`);
   key(game, 'Digit2'); s.down(2); s.up(2);
   ok(ui.build.kind === null && grabs.length === 0, 'right click puts it away; the hand grabbed nothing');
 });

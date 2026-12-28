@@ -8,6 +8,13 @@
 // - useful: more wood in the plans and more grain than the same village without a giant; puts out a
 //   fire, carries ore; strokes and slaps shift what it prefers; a slap stops the act; few broken acts;
 //   the cost of a tick.
+// - manners: a useful deed in the first 20 s, never standing in a house, dropping an errand for a new
+//   building site, prompt orders, the window for praise after a deed and what it changes, growing, a
+//   night in the same bed by the temple, stamping out a burning tree by the town.
+// - what it remembers: the look changes a step at a time over minutes and never for one deed, three praises
+//   make a master (quicker, better), praise makes up habits, scolding takes them back.
+// - a life of its own: every whim plays out and ends, hurts nobody and loses nothing; work comes first; a
+//   fire breaks one off; the first meteor sends it into hiding; all of it goes into a save and back.
 // - hauls whose destination goes away, rocks the hand moved or caught, cliffs, water, tethers.
 // Runtime traps: Math.random and the browser globals (TRAPPED) are counted from before the game
 // modules load through the seed 1 trial and must stay 0; a planted access shows the traps count. The
@@ -35,6 +42,7 @@ setTraps(true);
 void globalThis.document; void globalThis.window; Math.random(); // planted: must count 2 and 1
 const trapsCount = touched.length === 2 && randomCalls === 1;
 touched.length = 0; randomCalls = 0;
+const { capture, restore } = await import('../src/save/save.js');
 const { createGame } = await import('../src/game.js');
 const { buildIsland } = await import('../src/world/island.js');
 const { creatureTrial, moveSampler } = await import('../src/creature/trial.js');
@@ -153,6 +161,7 @@ const send = (game, at) => game.events.emit('tether', { creatureId: game.systems
 function harmRun(seed, { minutes = 10, broken = false, teachWrong = true, needs = true } = {}) {
   const game = bootGame(seed);
   const { world, events } = game, cs = game.systems.creature;
+  cs.debug.mealFirst = false; // held starving, it would do nothing but eat
   if (teachWrong) { teach(cs, HARM, 'stroke'); teach(cs, HELP, 'slap'); }
   if (broken) { cs.care.allows = () => true; cs.care.landingOk = () => true; }
   const c = world.sites.village;
@@ -253,6 +262,7 @@ for (const key of ['eat:villager', 'throw:villager', 'smash:building', 'eat:grai
   const sum = { with: { wood: 0, grain: 0, watered: 0, sites: 0 }, without: { wood: 0, grain: 0, watered: 0, sites: 0 } };
   for (const seed of [13, 21, 4]) for (const giant of [true, false]) {
     const game = bootGame(seed, { giant });
+    game.systems.village.sim.setDay(0.5); // a whole working day: crops grow while people are there to bring them in
     const { world, events } = game, vs = game.systems.village, c = world.sites.village, o = sum[giant ? 'with' : 'without'];
     for (const b of buildingsOf(game, 'player')) if (b.type === 'store') b.wood = 0;
     const ids = [];
@@ -334,6 +344,184 @@ for (const phase of ['walk', 'do']) {
   run30(game, 300);
   for (const h of cs.history) { if (h.phase === 'choose') chosen++; if (h.phase.startsWith('abort')) broken++; }
   check(chosen > 10 && broken <= chosen * 0.2, `steady: ${broken} of ${chosen} acts broken off in 5 minutes`);
+}
+
+// ---- manners
+/** Clock and all: night comes by the game's own clock, which game.tick alone does not move. */
+const runClock = (game, sec, each) => { for (let i = 0; i < sec * 30; i++) { game.clock.run(1, game.tick); if (each?.(i) === false) return i / 30; } return sec; };
+const inHouse = (game) => { const e = game.systems.creature.entity; return buildingsOf(game, 'player').some((b) => b.type !== 'field' && e.x > b.tx + 0.1 && e.y > b.ty + 0.1 && e.x < b.tx + b.fw - 0.1 && e.y < b.ty + b.fh - 0.1); }; // brushing a wall is no harm
+for (const seed of [1, 2, 3]) {
+  const game = bootGame(seed), cs = game.systems.creature;
+  let first = null, inside = 0, moves = 0, at = { ...cs.entity }, nights = new Set(), slept = 0;
+  game.events.on('giant-deed', (d) => { first ??= { key: d.key, t: cs.time }; });
+  runClock(game, 420, () => {
+    if (inHouse(game)) inside++;
+    if (cs.entity.x !== at.x || cs.entity.y !== at.y) moves++;
+    at = { x: cs.entity.x, y: cs.entity.y };
+    if (cs.card().doing === 'fast asleep' && cs.state().bed) { slept++; nights.add(`${at.x},${at.y}`); }
+  });
+  check(first && first.t <= 20 && HELP.includes(first.key), `seed ${seed}: its first useful deed (${first?.key}) is done ${first?.t.toFixed(1)} s after it arrives`);
+  check(moves > 1000 && inside === 0, `seed ${seed}: in 7 minutes it is never inside a house (${inside} ticks of ${moves} walked)`);
+  check(slept > 30 * 30 && nights.size === 1, `seed ${seed}: at night it sleeps ${(slept / 30).toFixed(0)} s, in one bed (${[...nights].join(' ')})`);
+}
+{
+  const game = bootGame(2), { world, events } = game, cs = game.systems.creature, vs = game.systems.village, c = world.sites.village;
+  runClock(game, 30);
+  let id = null;
+  for (let r = 2; r <= 9 && id === null; r++) for (let dy = -r; dy <= r && id === null; dy++) for (let dx = -r; dx <= r && id === null; dx++)
+    if (Math.max(Math.abs(dx), Math.abs(dy)) === r && vs.validate('house', c.x + dx, c.y + dy).ok) id = vs.placeBlueprint('house', c.x + dx, c.y + dy);
+  let helped = false;
+  events.on('act', (a) => { if (a.actor === 'creature' && keyOf(a) === 'build:building') helped = true; });
+  const took = runClock(game, 60, () => world.get(id)?.stage !== 'done');
+  check(helped && took < 40, `a new house plan: it drops its errand and helps, done in ${took.toFixed(1)} s`);
+  // an order
+  const e = cs.entity, field = buildingsOf(game, 'player').filter((b) => b.type === 'field').sort((p, q) => Math.hypot(q.x - e.x, q.y - e.y) - Math.hypot(p.x - e.x, p.y - e.y))[0];
+  field.growth = 0.1; field.rainBoost = 0;
+  const from = { x: e.x, y: e.y };
+  send(game, { x: field.x + 2, y: field.y });
+  runClock(game, 0.5);
+  check(Math.hypot(e.x - from.x, e.y - from.y) > 0.8 && cs.card().doing === 'going where you said', `an order: it sets off at once (${Math.hypot(e.x - from.x, e.y - from.y).toFixed(1)} tiles in half a second)`);
+}
+for (const kind of ['stroke', 'slap']) {
+  const game = bootGame(1), { events } = game, cs = game.systems.creature;
+  const lessons = [];
+  events.on('giant-lesson', (l) => lessons.push(l));
+  runClock(game, 60, () => !cs.card().canPraise);
+  // the hand comes over it: it holds its head out to it, and waits longer
+  const at = { x: cs.entity.x, y: cs.entity.y };
+  if (kind === 'stroke') {
+    game.display.setDevice(1920, 1080, 1);
+    const v = (game.camera.centerOn(at.x, at.y, cs.entity.z), game.camera.worldToView(at.x, at.y, cs.entity.z));
+    game.input.synth.move(v.sx + 14, v.sy - 45);
+    runClock(game, 4);
+    check(cs.state().pose === 'offer' && cs.card().canPraise, `hand over it after a deed: it offers its head and waits (${cs.state().pose})`);
+  }
+  const deed = cs.card().lastDeed, was = cs.card().lessons.find((l) => l.key === deed?.key);
+  runClock(game, 1);
+  events.emit(kind, { creatureId: cs.entity.id, strength: 1 });
+  const now = cs.card(), is = now.lessons.find((l) => l.key === deed?.key), up = kind === 'stroke' ? 1 : -1;
+  check(deed && was.liking === 0 && is.liking * up > 0.15 && lessons.length === 1 && lessons[0].key === deed.key && now.lastDeed.told === kind && now.mood === (up > 0 ? 'Delighted' : 'Sorry'),
+    `${kind} after ${deed?.words}: liking ${was?.liking} to ${is?.liking.toFixed(2)}, ${now.mood}`);
+  check(!now.canPraise, `${kind}: the deed has had its word`);
+}
+{
+  const game = bootGame(1), cs = game.systems.creature, grew = [];
+  game.events.on('giant-grow', (g) => grew.push(g.size));
+  for (let i = 0; i < 100; i++) game.events.emit('stroke', { creatureId: cs.entity.id, strength: 0.2 });
+  check(grew.join() === '1,2' && cs.card().growth === 1 && cs.state().size === 2, `it grows in steps (${grew.join(', ')}) up to growth ${cs.card().growth}`);
+  const tree = game.world.query({ kind: 'tree' }).filter((t) => (t.growth ?? 1) >= 1 && cs.care.onLand(t.x, t.y, true) && t.x > 0).sort((a, b) => Math.hypot(a.x - cs.entity.x, a.y - cs.entity.y) - Math.hypot(b.x - cs.entity.x, b.y - cs.entity.y))[0];
+  tree.burning = 0.2;
+  const took = runClock(game, 12, () => tree.burning > 0);
+  check(tree.burning === 0 && cs.history.some((h) => h.key === 'water:tree' && h.phase === 'complete'), `a tree alight beside the town is stamped out in ${took.toFixed(1)} s`);
+  for (let i = 0; i < 4; i++) game.events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
+  check(!cs.brain.isForbidden('water:building'), 'no scolding makes it leave a house to burn');
+}
+
+// ---- what it remembers
+const praise = (game, key, n = 1) => { const cs = game.systems.creature; for (let i = 0; i < n; i++) { cs.debug.candidateFilter = (c) => c.key === key; runClock(game, 90, () => !(cs.card().canPraise && cs.card().lastDeed.key === key)); runClock(game, 1); game.events.emit('stroke', { creatureId: cs.entity.id, strength: 1 }); runClock(game, 2); } cs.debug.candidateFilter = null; };
+for (const side of [1, -1]) {
+  const one = bootGame(1);
+  runClock(one, 5);
+  one.events.emit('act', { actor: 'player', verb: 'cast', target: 'x', weight: side, x: 5, y: 5 });
+  runClock(one, 240);
+  check(Math.abs(one.systems.creature.soul.look) <= 1, `one ${side > 0 ? 'kind' : 'cruel'} deed, four minutes on: look ${one.systems.creature.soul.look}`);
+  const game = bootGame(1), cs = game.systems.creature, seen = [];
+  game.events.on('giant-look', (l) => seen.push({ ...l, t: cs.time, pose: cs.state().pose }));
+  for (let i = 0; i < 40; i++) { game.events.emit('act', { actor: 'player', verb: 'cast', target: 'x', weight: side * 0.6, x: 5, y: 5 }); game.systems.village.sim.setDay(0.6); runClock(game, 15); }
+  check(seen.map((l) => l.look * side).join() === '1,2,3,4,5' && seen[0].t > 45 && seen[4].t > 240, `ten minutes of ${side > 0 ? 'kind' : 'cruel'} deeds: steps ${seen.map((l) => `${l.look} at ${l.t.toFixed(0)} s`).join(', ')}`);
+  check(seen.every((l) => l.pose === 'marvel'), 'and it stops to see each of them happen');
+}
+{
+  const time = (n) => { const game = bootGame(1), cs = game.systems.creature; cs.soul.praise['water:field'] = n; cs.debug.candidateFilter = (c) => c.key === 'water:field'; let poses = new Set(), t0 = 0, t1 = 0; runClock(game, 60, () => { const s = cs.state(); poses.add(s.pose); if (s.action?.phase === 'do' && !t0) t0 = cs.time; if (cs.card().canPraise) { t1 = cs.time; return false; } return true; }); const e = cs.history.filter((h) => h.phase === 'complete').at(-1).effect; return { secs: t1 - t0, grew: e.after - e.before, poses }; };
+  const new_ = time(0), master = time(3);
+  check(master.secs < new_.secs * 0.8 && master.grew > new_.grew * 1.2 && master.poses.has('twirl') && !new_.poses.has('twirl') && new_.poses.has('ready'), `praised three times it waters in ${master.secs.toFixed(1)} s for ${master.grew.toFixed(2)} growth with a flourish, before in ${new_.secs.toFixed(1)} s for ${new_.grew.toFixed(2)}`);
+}
+{
+  const game = bootGame(1), cs = game.systems.creature, got = [];
+  for (const e of ['giant-skill', 'giant-habit']) game.events.on(e, (p) => got.push(p.key ?? p.habit));
+  game.systems.village.sim.setDay(0.55);
+  praise(game, 'water:field', 3);
+  check(got.join() === 'water:field,dawn' && cs.card().habits.join() === 'dawn' && cs.card().lessons.find((l) => l.key === 'water:field').skilled, `three strokes for watering: ${got.join(', ')}`);
+  praise(game, 'play:villager', 2);
+  check(cs.card().habits.includes('ride') && cs.card().friend !== null, `praised for dancing it carries children about, and has a friend (${cs.card().habits.join(', ')}; ${cs.card().friend})`);
+  cs.debug.candidateFilter = (c) => c.key === 'water:field';
+  runClock(game, 90, () => !(cs.card().canPraise && cs.card().lastDeed.key === 'water:field'));
+  for (let i = 0; i < 2; i++) game.events.emit('slap', { creatureId: cs.entity.id, strength: 1 });
+  check(!cs.card().habits.includes('dawn') && !cs.card().lessons.find((l) => l.key === 'water:field').skilled, `scolded for watering it gives that habit up (${cs.card().habits.join(', ')})`);
+}
+
+// ---- a life of its own
+{
+  const KINDS_ = ['bloom', 'hide', 'mourn', 'cheer', 'guard', 'flower', 'ride', 'cairn', 'sit', 'visit', 'peekaboo', 'fetch'];
+  const order = (game, kind) => {
+    const { world } = game, cs = game.systems.creature, e = cs.entity, near = (k, f) => world.query({ kind: k }).filter(f).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
+    const v = near('villager', (o) => o.owner === 'player' && !o.inside && o.job !== 'child'), stone = near('rock', (r) => !r.ore && !(r.size > 2) && !cs.care.onLand(r.x, r.y, false));
+    if (kind === 'visit') cs.soul.friend = v.id;
+    cs.whim({ kind, ...(kind === 'bloom' ? { was: 0, to: 1 } : null), ...(kind === 'mourn' || kind === 'cheer' ? { x: v.x + 3, y: v.y, dur: 3 } : null), ...(kind === 'ride' ? { who: near('villager', (o) => o.job === 'child' && o.owner === 'player' && !o.inside)?.id } : null), ...(kind === 'cairn' || kind === 'fetch' ? { what: stone.id, n: 0 } : null) });
+    return cs.state().action.whim === kind;
+  };
+  for (const kind of KINDS_) {
+    const game = bootGame(2), cs = game.systems.creature, { world } = game;
+    game.systems.village.sim.setDay(0.55);
+    runClock(game, 25);
+    let deaths = 0, rode = 0;
+    const rocks = () => world.query({ kind: 'rock' }).filter((r) => !game.systems.village.sim.needs.list.some((n) => n.rock === r.id)).length; // not the boulder at a door over there (needs.js)
+    const poses = new Set(), stones = rocks();
+    game.events.on('villager-died', () => deaths++);
+    order(game, kind);
+    const took = runClock(game, 90, () => { const s = cs.state(); if (s.action?.whim !== kind) return false; poses.add(s.pose); if (s.extras.ride) rode++; return true; });
+    const stuck = [...world.query({ kind: 'villager' }), ...world.query({ kind: 'rock' })].filter((o) => o.carriedBy === cs.entity.id || (o.held && o.carriedBy == null)).length;
+    const lost = stones - rocks();
+    check(took > 2 && took < 80 && poses.size > (kind === 'peekaboo' || kind === 'visit' ? 0 : 1) && deaths === 0 && stuck === 0 && lost === (kind === 'cairn' ? 1 : 0) && cs.soul.cairn === (kind === 'cairn' ? 1 : 0) && (kind !== 'ride' || rode > 150),
+      `whim ${kind}: over in ${took.toFixed(0)} s (${[...poses].join(' ')}), nobody hurt, nothing left in its hands`);
+  }
+  // a fire comes first, whoever sits on its shoulder
+  const game = bootGame(2), cs = game.systems.creature, { world } = game;
+  game.systems.village.sim.setDay(0.55);
+  runClock(game, 25);
+  order(game, 'ride');
+  runClock(game, 40, () => !cs.state().extras.ride);
+  const child = world.query({ kind: 'villager' }).find((v) => v.carriedBy === cs.entity.id), house = buildingsOf(game, 'player').filter((b) => b.type === 'house').sort((a, b) => Math.hypot(a.x - cs.entity.x, a.y - cs.entity.y) - Math.hypot(b.x - cs.entity.x, b.y - cs.entity.y))[0];
+  // saved with the child up there, and loaded: it plays on the same
+  const twin = createGame({ seed: 5 });
+  restore(twin, JSON.parse(JSON.stringify(capture(game))));
+  check(twin.systems.creature.state().extras.ride && twin.world.query({ kind: 'villager' }).some((v) => v.carriedBy === twin.systems.creature.entity.id), 'saved in the middle of a ride: the child is still up there');
+  runClock(game, 20); runClock(twin, 20);
+  const of = (g) => JSON.stringify([g.systems.creature.soul, g.systems.creature.entity.x, g.systems.creature.entity.y, g.systems.creature.state().action]);
+  check(of(game) === of(twin), 'and twenty seconds on both games are the same');
+  order(game, 'ride');
+  runClock(game, 40, () => !cs.state().extras.ride);
+  house.burning = 0.3;
+  runClock(game, 1.2);
+  check(child && child.hp > 0 && !world.query({ kind: 'villager' }).some((v) => v.held) && cs.state().action?.key === 'water:building', `a house on fire: the child is set down and it runs (${cs.state().action?.key})`);
+}
+{
+  const game = bootGame(1), cs = game.systems.creature, v = game.world.sites.village, meteor = () => game.events.emit('meteor-impact', { x: v.x + 12, y: v.y + 8, r: 3 });
+  game.systems.village.sim.setDay(0.55);
+  runClock(game, 20);
+  meteor();
+  runClock(game, 1);
+  const first = cs.state().action?.whim;
+  runClock(game, 40);
+  cs.debug.whims = false;
+  meteor();
+  runClock(game, 0.1);
+  check(first === 'hide' && cs.soul.meteors === 2 && cs.state().action?.whim !== 'hide', `the first meteor sends it into hiding (${first}), the next one does not`);
+}
+{ // worn out in the middle of the day, away from home: to its bed, not where it stands
+  const game = bootGame(1), cs = game.systems.creature;
+  game.systems.village.sim.setDay(0.6);
+  runClock(game, 20);
+  cs.debug.whims = false;
+  runClock(game, 90, () => { cs.brain.needs.fatigue = 1; Object.assign(cs.brain.needs, { hunger: 0, boredom: 0 }); return cs.card().doing !== 'fast asleep'; });
+  const b = cs.state().bed;
+  check(cs.card().asleep && cs.card().face === 'shut' && b && Math.hypot(b.x - cs.entity.x, b.y - cs.entity.y) < 0.8, `tired by day it sleeps in its bed too (${cs.card().doing})`);
+}
+{ // by itself, with nobody praising: work stays the most of what it does by day
+  const game = bootGame(3), cs = game.systems.creature;
+  let whim = 0, all = 0;
+  runClock(game, 300, () => { game.systems.village.sim.setDay(0.6); all++; if (cs.state().action?.whim) whim++; });
+  check(whim > 0 && whim < all * 0.3, `left to itself it spends ${((100 * whim) / all).toFixed(0)}% of five minutes on whims`);
 }
 
 // ---- cost: choosing with 400 more villagers about

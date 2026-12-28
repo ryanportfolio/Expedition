@@ -20,6 +20,16 @@ function parseHex(hex) {
 
 const PARSED = RAMPS.map((r) => ({ good: r.good.map(parseHex), evil: r.evil.map(parseHex) }));
 
+let mood = null, parsed = PARSED;
+/** The island's own colours: { ramp name: eight colours }, in place of that ramp's good look (and of both
+ * looks where the ramp does not shift). null: the palette as it is. LUTs made before keep theirs. */
+export function setMood(m) {
+  if (m === mood) return;
+  mood = m;
+  cache.clear();
+  parsed = !m ? PARSED : PARSED.map((r, i) => { const c = m[RAMPS[i].name]?.map(parseHex); return c ? { good: c, evil: RAMPS[i].shifts ? r.evil : c } : r; });
+}
+
 /** Quantized step for an alignment: integer in -8..8. NaN or non-numbers count as 0. */
 export function alignmentStep(alignment) {
   const a = Number.isFinite(alignment) ? Math.max(-1, Math.min(1, alignment)) : 0;
@@ -35,7 +45,7 @@ export function packRGBA(r, g, b, a = 255) {
 /** A new LUT with share `t` of the good look and the rest evil, blended per sRGB channel and rounded. */
 export function blendLut(t) {
   const lut = new Uint32Array(256);
-  PARSED.forEach((ramp, r) => {
+  parsed.forEach((ramp, r) => {
     for (let s = 0; s < SHADES; s++) {
       const g = ramp.good[s], e = ramp.evil[s];
       lut[1 + r * SHADES + s] = packRGBA(

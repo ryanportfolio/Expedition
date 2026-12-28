@@ -17,4 +17,6 @@ The `hold` panel still shows the villager from the concept; the bake erases it (
 3. Look at the result: `node scripts/bake-hand.mjs --sheet <out.png>` writes a preview with each source panel, the sprite at 6x and at native size over grass, water and sand, the evil colours, and a 3x view over water.
 4. Run `node scripts/bake-hand.mjs --check` (also run by `scripts/check-art.mjs`). It exits 1 when `hand-data.js` differs from a fresh bake, so a rule change without a rebake fails the checks.
 
+Besides the two sizes of every pose, the bake makes three small open hands (`hand-near-2`, `-3`, `-4`), one for each zoom, that the game shows over people and animals.
+
 The bake is deterministic: the same sources and rules give a byte-identical `hand-data.js`.

@@ -50,19 +50,18 @@ export function insideRing(ring, x, y) {
   return dx * dx + dy * dy <= ring.r * ring.r;
 }
 
-/** The last full quarter `belief` has reached: 0, 0.25, 0.5 or 0.75. The small allowance is for sums
- * of acts that land a rounding error under the quarter. */
-export function beliefFloor(belief) {
-  return Math.min(0.75, Math.floor(belief * 4 + 1e-9) / 4);
+/** What a deed is worth when people have had `tiredness` of it: never under `least`. */
+export const freshness = (tiredness, k, least = 0) => Math.max(least, 1 / (1 + Math.max(0, tiredness) * k));
+
+/** The step of belief reached: the last of `steps` equal parts that `belief` has filled, 0 to steps - 1.
+ * The small allowance is for sums of acts that land a rounding error under a step. */
+export function beliefStep(belief, steps) {
+  return Math.min(steps - 1, Math.floor(belief * steps + 1e-9));
 }
 
-/**
- * Belief after `dt` seconds with no act: unchanged during the grace period, then linear down to
- * `floor`. Returns the new value; `idle` is the time since the last act that added belief, before
- * this tick.
- */
-export function decayBelief(belief, dt, idle, { beliefGrace, beliefDecay }, floor = 0) {
-  if (belief <= floor) return belief;
-  const fading = Math.min(dt, Math.max(0, idle + dt - beliefGrace));
-  return fading > 0 ? Math.max(floor, belief - beliefDecay * fading) : belief;
+/** Belief won a second by the more splendid town: none while `ours` is no better than `theirs`, `pull`
+ * once it is better by the share `full` (0.6 = 60% better), in proportion between. */
+export function splendourPull(ours, theirs, { splendourPull: pull, splendourLead: full }) {
+  if (!(ours > 0) || !Number.isFinite(theirs)) return 0;
+  return pull * clamp((ours / Math.max(1, theirs) - 1) / full, 0, 1);
 }

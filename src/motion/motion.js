@@ -11,11 +11,17 @@
 //
 // Order: beginTick() and endTick(dt) wrap one sim tick; frame(alpha, realDt) runs once before each
 // render, with alpha the share of the next tick already elapsed. Then at(e) is where e is drawn.
-import { pickSurface } from '../world/iso.js';
+import { pickSurface, worldToScreen } from '../world/iso.js';
 import { createParticles } from './particles.js';
 import { createFelled } from './felled.js';
-import { HAND } from '../hand/tunables.js';
-import { ROT_STEP, rotateSprite, squashSprite, swaySprite } from './sprite-fx.js';
+import { HAND, heftOf } from '../hand/tunables.js';
+import { bakedHand } from '../hand/draw.js';
+import { between as inBetween, resting, stroking, STEPS, RIPPLE } from '../hand/morph.js';
+import { SHRINK, nearHand, sized, backOff } from '../hand/shy.js';
+import { sortOf } from '../hand/pick.js';
+import { createImpact } from './impact.js';
+import { createIdle } from '../hand/idle.js';
+import { ROT_STEP, rotateSprite, squashSprite, stretchSprite, swaySprite } from './sprite-fx.js';
 
 const FAST_FRAME = 1 / 75; // s: screens this fast draw three or more frames a tick, room to spread the effects over
 const JUMP = 2.5; // tiles: a longer move in one tick is a teleport, shown at once
@@ -26,15 +32,24 @@ const STRIDE = 14; // screen px a villager covers in one four-frame step cycle
 const MOVING = { villager: 5, creature: 5 }; // px/s: slower counts as standing
 const TURN_HOLD = { villager: 0.1, creature: 0.16 }; // s between two changes of facing
 const SWING = { gain: 0.0035, max: 0.75, stiff: 95, damp: 6 }; // load in the hand: rad per px/s, rad, 1/s^2, 1/s
-const HAND_LIFT_RATE = 18; // 1/s: how fast the hand closes on its new height after a grab or drop
-const GRIP = 0.8; // share of the held load's lag behind the hand that is taken out; the swing shows the rest
+const HAND_LIFT_RATE = [24, 9]; // 1/s: how fast the hand closes on its new height after a grab or drop: empty or light, heavy
+const GRIP = [0.92, 0.62]; // share of the held load's lag behind the hand that is taken out, light and heavy; the swing shows the rest
+const POSE_STEP = 0.017; // s each in-between frame of a change of pose shows
+const RIPPLE_STEP = 0.19; // s each frame of the resting fingers shows
+const SHY = new Set(['tale', 'person', 'beast', 'orb']); // what the open hand draws itself in for (sortOf in src/hand/pick.js)
+const SHRINK_TIME = 0.13, GROW_TIME = 0.08, SHY_HOLD = 0.3; // s to draw in, to grow back, and that it stays small after leaving someone
+const REST = [2, 1], REST_RATE = 20; // view px the open hand waits back, to its own side and down, reaching in when there is something to take; 1/s
+const POP_TIME = 0.17; // s: a thing snatched up is squashed, then stretched
 const LET_GO = 0.08; // s: how fast a released thing closes on its real path
-const SQUASH_TIME = 0.18;
+const SQUASH_TIME = 0.26;
 const JOLT_TIME = 0.2; // s a tree shivers after an axe blow
 const SMOKE_EVERY = 0.42; // s between puffs of one chimney
 const NOTICE = 2.6; // tiles: idle villagers this close to the hand turn to it
 const STANDING = new Set(['idle', 'work', 'pray']);
+const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8, folded: 3 }; // reactions (src/village/react.js): frames a second
 
+/** Poses people take when they are not at work (src/village/lives.js): frames a second. */
+const LEISURE = { sit: 0.7, sip: 1.1, dance: 4.5, chat: 1.5, fish: 0, sweep: 3.2, water: 5, plant: 3, douse: 0, mourn: 0.5, stretch: 2.6, reach: 4, doze: 0.6, cough: 3.4, beg: 1.2, shiver: 10, heave: 2.4 };
 const mix = (a, b, k) => a + (b - a) * k;
 /** 0..1 from an entity id, so neighbours never move in step. */
 function unit(id, salt = 0) {
@@ -47,6 +62,8 @@ export function createMotion(game) {
   const { world, camera, display, events } = game;
   const particles = createParticles();
   const felled = createFelled(particles);
+  const impact = createImpact(game, { particles });
+  const idle = createIdle(game, { jolt: (t) => jolts.set(t, JOLT_TIME * 1.6), particles });
   let tracks = new WeakMap(); // villager or creature -> its drawn path
   let squashed = new Map(); // entity -> { t, level }
   let jolts = new Map(); // tree -> seconds left
@@ -60,19 +77,28 @@ export function createMotion(game) {
   let grip = new Map(); // held or just released entity -> [dx, dy, dz, ease]: drawn this far off its sim position
   let fist = new WeakMap(); // thing in the giant's fist -> the same, as last drawn
   const swing = { a: 0, a0: 0, v: 0 };
+  let pops = new Map(); // thing just picked up -> seconds left of its pop
+  const pose = { name: null, from: null, k: STEPS, t: 0, dx: 0, dy: 0, reach: 0, shy: 0, shyT: 0 }; // shy: 0 full size .. 1 small // the pose shown, the one it comes from, steps done
+  let crumbs = 0;
 
+  const clockOfDay = () => { const v = game.systems.village; return v?.ready ? v.sim.dayTime() : motion.time; };
   const motion = {
     enabled: false,
     time: 0,
     particles,
     felled,
+    impact,
+    idle,
     /** True when the player's system asks for less movement; also stops flashes and camera glides. */
     get reduced() { return !!reduced?.matches; },
     get alpha() { return alpha; },
-    /** Seconds into the first day, for the light (src/render/daylight.js). */
-    dayTime: () => motion.time + dayShift,
+    /** Real seconds this frame took. */
+    get frameTime() { return realDt; },
+    /** Seconds into the first day, for the light (src/render/daylight.js): the village keeps the time, so the
+     * light and what people do agree. */
+    dayTime: () => clockOfDay() + dayShift,
     /** Moves the clock of the sky, not the game: dev and scenarios. */
-    setDayTime(s) { dayShift = s - motion.time; },
+    setDayTime(s) { dayShift = s - clockOfDay(); },
 
     enable(on = true) {
       motion.enabled = on;
@@ -95,12 +121,16 @@ export function createMotion(game) {
       for (const c of world.query({ kind: 'creature' })) follow(c, dt);
       for (const [e, s] of squashed) if ((s.t -= dt) <= 0) squashed.delete(e);
       for (const [e, t] of jolts) if (t <= dt) jolts.delete(e); else jolts.set(e, t - dt);
+      for (const [e, t] of pops) if (t <= dt) pops.delete(e); else pops.set(e, t - dt);
       stepSwing(dt);
+      drawn(dt);
       shakeAmp = Math.max(0, shakeAmp - shakeAmp * 9 * dt - 0.6 * dt);
       strikes(dt);
       chimneys(dt);
       particles.update(dt);
       felled.update(dt);
+      impact.update(dt);
+      idle.update(dt);
       game.scenery.update();
     },
 
@@ -126,6 +156,8 @@ export function createMotion(game) {
 
     /** Where e is drawn: { x, y, z }. Things that stand still return themselves. */
     at(e) {
+      const roll = impact.at(e, alpha);
+      if (roll) return roll;
       const p = between(e), g = grip.size ? grip.get(e) : null;
       return g ? { x: p.x + g[0], y: p.y + g[1], z: p.z + g[2] } : p;
     },
@@ -133,12 +165,21 @@ export function createMotion(game) {
     /** The draw-list item for e: itself when it stands still, else a copy at its drawn position. */
     item(e) {
       if (e.kind === 'tree') return tree(e);
+      if (e.kind === 'villager' && !e.held && !e.airborne && !grip.size && !squashed.size && e.carriedBy == null) { // the many, without the steps they do not need
+        const t = tracks.get(e);
+        if (t) {
+          const it = slot(e);
+          it.x = mix(t.px, t.x, alpha); it.y = mix(t.py, t.y, alpha); it.z = mix(t.pz, t.z, alpha) ?? 0;
+          it.sprite = e.sprite;
+          return it;
+        }
+      }
       const p = motion.at(e), sq = squashed.get(e);
       const inHand = e.held && e.carriedBy == null;
       if (p === e && !sq && !inHand) return e;
       const it = slot(e);
       it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-      it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, sq.t > SQUASH_TIME / 2 ? sq.level : 1) : e.sprite;
+      it.sprite = inHand ? motion.heldSprite(e) : e.airborne || impact.tumbling(e) ? impact.sprite(e, alpha) : sq ? landedSprite(e.sprite, sq) : e.sprite;
       return it;
     },
 
@@ -151,7 +192,8 @@ export function createMotion(game) {
     /** Sprite of something in the hand: it hangs from the grip and swings as the hand moves. */
     heldSprite(e) {
       if (!e.sprite || e.kind === 'orb') return e.sprite;
-      return rotateSprite(e.sprite, Math.round(mix(swing.a0, swing.a, alpha) / ROT_STEP), 'top');
+      const pop = pops.get(e), s = !pop ? e.sprite : pop > POP_TIME * 0.65 ? squashSprite(e.sprite, 1) : stretchSprite(e.sprite);
+      return rotateSprite(s, Math.round(mix(swing.a0, swing.a, alpha) / ROT_STEP), 'top');
     },
 
     dust(x, y, z, o) { if (seen(x, y, z)) particles.dust(x, y, z, o); },
@@ -164,6 +206,8 @@ export function createMotion(game) {
     draw(ctx) {
       particles.draw(ctx, alpha);
       felled.draw(ctx, alpha);
+      impact.draw(ctx, alpha);
+      idle.draw(ctx, alpha);
       game.scenery.draw(ctx);
     },
   };
@@ -197,11 +241,13 @@ export function createMotion(game) {
    * hangs from it. */
   function placeHand() {
     const hand = game.systems.hand.state, p = game.input.pointer, want = hand.z - hand.ground;
-    const k = 1 - Math.exp(-HAND_LIFT_RATE * realDt);
+    const first = hand.held.length ? world.get(hand.held[0]) : null, heft = first ? heftOf(first) : 0;
+    const k = 1 - Math.exp(-mix(...HAND_LIFT_RATE, heft) * realDt);
     lift = lift === null ? want : mix(lift, want, k);
     const hit = p.inside ? pickSurface(p.sx + cam.x + 0.5, p.sy + cam.y + 0.5, game.surface.get()) : null;
     const { x, y, z: ground } = hit ?? { x: hand.x, y: hand.y, z: hand.ground };
-    drawnHand = { pose: hand.pose, x, y, z: ground + lift };
+    settlePose(hand);
+    drawnHand = { pose: hand.pose, sprite: handNow(hand), x, y, z: ground + lift, dx: Math.round(pose.dx), dy: Math.round(pose.dy) };
     const close = Math.exp(-realDt / LET_GO);
     for (const [e, g] of grip) {
       if (world.get(e.id) !== e) { grip.delete(e); continue; } // removed while held: a cancelled orb, a poured-out pile
@@ -209,8 +255,8 @@ export function createMotion(game) {
       for (let i = 0; i < 3; i++) g[i] *= close;
       if (Math.abs(g[0]) + Math.abs(g[1]) + Math.abs(g[2]) < 0.02) grip.delete(e);
     }
-    const first = hand.held.length ? world.get(hand.held[0]) : null;
     if (!first) return;
+    const hold = mix(...GRIP, heft);
     const q = between(first), off = [x - q.x, y - q.y, ground + HAND.carryZ - q.z];
     for (const id of hand.held) {
       const e = world.get(id);
@@ -218,12 +264,86 @@ export function createMotion(game) {
       let g = grip.get(e);
       if (!g) grip.set(e, (g = [0, 0, 0, 0]));
       g[3] = mix(g[3], 1, k); // eases in, so a grab does not snap
-      for (let i = 0; i < 3; i++) g[i] = off[i] * GRIP * g[3];
+      for (let i = 0; i < 3; i++) g[i] = off[i] * hold * g[3];
     }
+    // a heavy load holds the hand back with it, so the fingers never leave what they grip
+    const back = (1 - hold) * 0.8;
+    drawnHand.x -= off[0] * back; drawnHand.y -= off[1] * back;
+    drawnHand.z = world.heightAt(drawnHand.x, drawnHand.y) + lift;
+  }
+
+  /** Moves the hand on from one pose to the next, and to its place by the pointer. */
+  function settlePose(hand) {
+    if (hand.pose !== pose.name) {
+      // turned round half way: go back by as many steps as were done
+      const back = pose.from === hand.pose && pose.k < STEPS;
+      pose.k = back ? STEPS - pose.k : pose.name ? 0 : STEPS;
+      pose.from = pose.k < STEPS ? pose.name : null; pose.name = hand.pose; pose.t = 0;
+    }
+    if (pose.k < STEPS) {
+      pose.t += realDt;
+      while (pose.t >= POSE_STEP && pose.k < STEPS) { pose.t -= POSE_STEP; pose.k++; }
+    }
+    pose.reach = hand.pose === 'hand-open' && hand.hoverId != null ? Math.min(1, pose.reach + realDt / 0.07) : Math.max(0, pose.reach - realDt / 0.12);
+    const back = hand.pose === 'hand-open' && hand.hoverId == null ? 1 : 0, k = 1 - Math.exp(-REST_RATE * realDt);
+    const right = hand.right !== false, near = nearHand(display.scale), box = near && hand.pose === 'hand-open' ? shyOf(hand) : null;
+    pose.shyT = box ? SHY_HOLD : hand.pose === 'hand-open' && !hand.held.length ? pose.shyT - realDt : 0;
+    pose.shy = pose.shyT > 0 ? Math.min(1, pose.shy + realDt / SHRINK_TIME) : Math.max(0, pose.shy - realDt / GROW_TIME);
+    let tx = REST[0] * back * (right ? 1 : -1), ty = REST[1] * back;
+    if (near && pose.shyT > 0) { const o = backOff(near, right, display.scale, box?.length ? box : null); tx = o.dx; ty = o.dy; }
+    const c = hand.pose === 'hand-stroke' && hand.petting != null ? world.get(hand.petting) : null, crown = c?.sprite?.crown;
+    if (crown) { // along the top of its head, wherever on the body the pointer rubs: the face stays free
+      const q = motion.at(c), at = camera.worldToView(q.x, q.y, q.z ?? 0), p = game.input.pointer;
+      const over = Math.max(-13, Math.min(13, (p.sx - at.sx - crown[0]) * 0.8));
+      tx = at.sx + crown[0] + over - p.sx; ty = at.sy + crown[1] - 3 + Math.round(over * over * 0.035) - p.sy;
+    }
+    pose.dx = mix(pose.dx, tx, k);
+    pose.dy = mix(pose.dy, ty, k);
+  }
+  /** Who the empty open hand is small for: their box in view px from the pointer, or null. */
+  function shyOf(hand) {
+    const p = game.input.pointer, e = hand.hoverId != null ? world.get(hand.hoverId) : null;
+    const it = e && SHY.has(sortOf(e)) ? motion.item(e) : e ? null : game.scenery.life.at?.(hand.x, hand.y);
+    if (!it?.sprite) return null;
+    const v = worldToScreen(it.x, it.y, it.z ?? 0), s = it.sprite;
+    const x = Math.round(v.sx - cam.x) - p.sx, y = Math.round(v.sy - cam.y) - p.sy, x0 = x - (it.flipX ? s.w - 1 - s.ax : s.ax);
+    return [x0 - 2, y - s.ay - 2, x0 + s.w + 1, y - s.ay + s.h + 1]; // with its outline
+  }
+  /** The hand's sprite this frame: at its size for now. */
+  function handNow(hand) {
+    if (pose.shy <= 0) return handFull(hand);
+    const near = nearHand(display.scale), step = Math.ceil(pose.shy * SHRINK);
+    if (step >= SHRINK && hand.pose === 'hand-open') return near;
+    const full = handFull(hand), small = near ? near.w / full.w : 1;
+    return sized(full, 1 - (1 - Math.max(0.5, small)) * (step / SHRINK));
+  }
+  /** A baked pose, one in between, or the fingers at rest. */
+  function handFull(hand) {
+    const small = display.scale >= 4, get = (p) => bakedHand(p, small), time = motion.time + alpha / 30;
+    if (pose.k < STEPS && pose.from) return inBetween(pose.from, hand.pose, pose.k, small, get);
+    if (hand.pose === 'hand-open') return pose.reach > 0.5 ? resting(0, true, small, get) : reduced?.matches ? get('hand-open') : resting(Math.floor(time / RIPPLE_STEP) % RIPPLE, false, small, get);
+    if (hand.pose === 'hand-stroke') return stroking(Math.floor(time * 8) & 3, small, get);
+    return get(hand.pose);
+  }
+
+  /** Flat where it hits, then a small spring back up. */
+  function landedSprite(s, sq) {
+    if (sq.t > SQUASH_TIME * 0.62) return squashSprite(s, sq.level);
+    if (sq.t > SQUASH_TIME * 0.35) return squashSprite(s, 1);
+    return sq.level > 1 || sq.t > SQUASH_TIME * 0.15 ? stretchSprite(s) : s;
+  }
+
+  /** Bits that fly while the hand draws grain, wood or ore out of something. */
+  function drawn(dt) {
+    const hand = game.systems.hand.state;
+    if (hand.drawing == null) { crumbs = 0; return; }
+    if ((crumbs -= dt) > 0) return;
+    crumbs = 0.08;
+    particles.chips(hand.x, hand.y, hand.ground + 0.4, { n: 2, kind: hand.load?.kind === 'ore' ? 'stone' : 'wood' });
   }
 
   function reset() {
-    grip = new Map(); fist = new WeakMap(); drawnHand = null;
+    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.name = pose.from = null; pose.k = STEPS; pose.dx = pose.dy = pose.shy = pose.shyT = 0; impact.clear(); idle.clear();
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
     moved.clear(); particles.clear(); felled.clear(); game.scenery.clear();
@@ -295,16 +415,25 @@ export function createMotion(game) {
     const t = tracks.get(e), time = motion.time, u = unit(e.id, 1);
     if (!t || e.pose === 'dead') return e;
     const look = { pose: e.pose, frame: 0, facing: t.facing, breath: 0 };
-    if (e.held || e.airborne) { // kicking in the air
+    if (e.held || e.airborne || impact.tumbling(e)) { // kicking in the air, arms out
       look.pose = 'flee';
       look.frame = Math.floor(time * 9 + u * 4) % 4;
       return look;
     }
+    if (FEELING[e.pose]) { look.frame = Math.floor(time * FEELING[e.pose] + u * 4) % 4; look.facing = e.facing; return look; }
     if (t.moving) {
-      if (STANDING.has(e.pose)) look.pose = e.carry ? 'carry' : 'walk'; // still arriving
+      if (STANDING.has(e.pose) || LEISURE[e.pose] !== undefined) look.pose = e.carry ? 'carry' : 'walk'; // still arriving
       look.frame = Math.floor((t.gait / STRIDE) * 4) % 4;
       return look;
     }
+    const rate = LEISURE[e.pose];
+    if (rate !== undefined) {
+      if (e.pose === 'douse') look.frame = Math.max(0, Math.min(3, Math.floor((1 - (e.work?.t ?? 0) / 0.9) * 4))); // one throw
+      else if (e.pose === 'fish') { const c = (time * 0.22 + u) % 1; look.frame = c < 0.45 ? 0 : c < 0.85 ? 1 : c < 0.93 ? 2 : 3; }
+      else look.frame = Math.floor(time * rate + u * 4) % 4;
+      return look;
+    }
+    if (e.pose === 'bucket') { look.frame = 1; return look; }
     if (e.pose === 'flee') { look.frame = Math.floor(time * 9 + u * 4) % 4; return look; } // cornered
     if (e.pose === 'carry') { look.frame = 1; return look; }
     if (e.pose === 'pray' || (e.pose === 'work' && e.job === 'worshipper')) { look.frame = Math.floor(time * 1.6 + u * 4) % 4; return look; }
@@ -331,6 +460,7 @@ export function createMotion(game) {
       particles.chips(v.x + side, v.y - side, v.z + 0.6, { n: 2, kind: v.job === 'miner' ? 'stone' : 'wood' });
       const o = v.target != null ? world.get(v.target) : null;
       if (o?.kind === 'tree') jolts.set(o, JOLT_TIME);
+      game.systems.audio?.hit?.(v.job === 'miner' ? 'pick' : v.job === 'forester' ? 'chop' : 'hammer', v.x, v.y, v.z);
     }
   }
 
@@ -345,18 +475,19 @@ export function createMotion(game) {
       const g = Math.sin(t * 0.8 - e.x * 0.22 - e.y * 0.1) + 0.6 * Math.sin(t * 1.9 + unit(e.id) * 6.28);
       k = g > 0.95 ? 1 : g < -1.25 ? -1 : 0;
     }
-    const inHand = e.held && e.carriedBy == null;
+    const inHand = e.held && e.carriedBy == null, air = e.airborne, lying = impact.lying(e);
+    if (lying && !air) { const it = slot(e); it.x = p.x; it.y = p.y; it.z = p.z ?? 0; it.sprite = lying; return it; }
     if (p === e && !k && !sq && !inHand) return e;
     const it = slot(e);
     it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-    it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, 1) : k ? swaySprite(e.sprite, k) : e.sprite;
+    it.sprite = inHand ? motion.heldSprite(e) : air ? impact.sprite(e, alpha) : sq ? landedSprite(e.sprite, sq) : k ? swaySprite(e.sprite, k) : e.sprite;
     return it;
   }
 
   /** Smoke from the chimney of every finished house in view, each on its own beat. */
   function chimneys(dt) {
     for (const b of world.query({ kind: 'building' })) {
-      if (b.type !== 'house' || b.owner !== 'player' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
+      if (b.type !== 'house' || b.dark || b.owner !== 'player' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
       const beat = motion.time / SMOKE_EVERY + unit(b.id);
       if (Math.floor(beat) === Math.floor(beat - dt / SMOKE_EVERY) || !seen(b.x, b.y, b.z)) continue;
       const c = chimneyTop(b.sprite);
@@ -386,12 +517,22 @@ export function createMotion(game) {
     if (!e) { swing.a = swing.a0 = swing.v = 0; return; }
     const m = moved.get(e), vx = m ? ((e.x - m[0] - e.y + m[1]) * 16) / dt : 0;
     // The load trails: hand going right, the foot of the load hangs back to the left (clockwise).
-    const want = Math.max(-SWING.max, Math.min(SWING.max, vx * SWING.gain));
-    swing.v += ((want - swing.a) * SWING.stiff - swing.v * SWING.damp) * dt;
+    // Heavy loads swing slower and longer.
+    const heft = heftOf(e), want = Math.max(-SWING.max, Math.min(SWING.max, vx * SWING.gain));
+    swing.v += ((want - swing.a) * SWING.stiff * (1.2 - 0.7 * heft) - swing.v * SWING.damp * (1.1 - 0.4 * heft)) * dt;
     swing.a = Math.max(-SWING.max, Math.min(SWING.max, swing.a + swing.v * dt));
   }
 
   // ---- things that happen
+  events.on('grab', ({ entityId }) => {
+    const e = motion.enabled ? world.get(entityId) : null;
+    if (!e || e.kind === 'orb') return;
+    pops.set(e, POP_TIME);
+    const z = world.heightAt(e.x, e.y);
+    if (e.z - z > 1) return; // caught in the air: nothing leaves the ground
+    motion.dust(e.x, e.y, z, { n: 3 + Math.round(6 * heftOf(e)), power: 0.6 + 0.5 * heftOf(e) });
+    if (e.kind === 'tree') particles.leaves(e.x, e.y, z + 3, { n: 7, ground: z });
+  });
   events.on('release', ({ entityId, by }) => {
     const e = by === 'creature' && motion.enabled ? world.get(entityId) : null, f = e && fist.get(e);
     if (f) { grip.set(e, f); fist.delete(e); } // it flies from the fist and closes on its real path
@@ -401,7 +542,6 @@ export function createMotion(game) {
     const e = world.get(entityId);
     if (e && speed > 4) squashed.set(e, { t: SQUASH_TIME, level: speed > 11 ? 2 : 1 });
     if (speed > 3) motion.dust(x, y, z, { n: Math.min(14, 2 + Math.round(speed / 1.6)), power: Math.min(2, speed / 10) });
-    if ((kind === 'rock' || kind === 'tree') && speed > 13) motion.shake(2, x, y, z);
   });
   events.on('tree-felled', ({ tree: o, by }) => {
     if (!motion.enabled || !o.sprite || !seen(o.x, o.y, o.z ?? 0)) return;

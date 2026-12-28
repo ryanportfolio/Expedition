@@ -3,6 +3,9 @@ export function createRng(seed = 1) {
   let s = seed >>> 0;
   const rng = {
     get seed() { return seed; },
+    /** Where the sequence stands: a saved game goes on with the draw that was next. */
+    get state() { return s; },
+    set state(v) { s = v >>> 0; },
     /** Float in [0, 1). */
     next() {
       s = (s + 0x6d2b79f5) >>> 0;

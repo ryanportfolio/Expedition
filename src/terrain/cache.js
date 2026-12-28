@@ -3,32 +3,42 @@
 //
 // Each tile is a 32 x 16 top diamond at its surface height plus the side faces that show where a
 // front neighbor is lower: the left face toward (tx, ty + 1), the right face toward (tx + 1, ty).
-// Water tiles sit flat at sea level, shaded by distance to land; their own stored height (the
-// sea bed) only feeds that depth. Tiles are drawn back to front (ascending tx + ty), so nearer,
-// higher tiles cover what they hide.
+// Water tiles sit flat at sea level (a lake above it at its own height), shaded by distance to land.
+// Tiles are drawn back to front (ascending tx + ty), so nearer, higher tiles cover what they hide.
+//
+// A drop of one step is drawn as a grass bank, a drop of several as a rock cliff. The colour of grass
+// follows world.cover (COVER in src/world/island.js): meadow, woodland floor, flowers and so on, with
+// wandering edges between them. Past the map's edge the open sea goes on.
 //
 // Deterministic: hash noise only (src/terrain/noise.js), no Math.random, no shared state.
 
 import { idx } from '../art/palette.js';
 import { hash32, hash01, valueNoise, fbm } from './noise.js';
+import { COVER } from '../world/island.js';
 
-export const GROUND = Object.freeze({ DEEP: 0, SHALLOW: 1, SAND: 2, GRASS: 3, DIRT: 4, ROCK: 5 });
+export const GROUND = Object.freeze({ DEEP: 0, SHALLOW: 1, SAND: 2, GRASS: 3, DIRT: 4, ROCK: 5, BRIDGE: 6, KEPT: 7 });
 /** Pixel kinds in the optional owner map. */
 export const PART = Object.freeze({ TOP: 1, LEFT: 2, RIGHT: 3 });
 
 const ramp = (name) => Array.from({ length: 8 }, (_, s) => idx(name, s));
 const GRASS = ramp('grass'), DIRT = ramp('dirt'), SAND = ramp('sand'), ROCK = ramp('rock');
-const WATER = ramp('water'), MOSS = ramp('moss'), BARK = ramp('bark');
+const WATER = ramp('water'), MOSS = ramp('moss'), LEAF = ramp('foliage'), GRAIN = ramp('grain'), PLANK = ramp('thatch');
+const PINK = ramp('heart'), WHITE = ramp('plaster'), BLUE = ramp('cloth-player'), RED = ramp('tile');
 /** Palette index range of the water ramp: the pass animates these pixels. */
 export const WATER_LO = WATER[0], WATER_HI = WATER[7];
+/** The grass ramp, which the pass ripples in the wind, and the grain ramp with it. */
+export const GRASS_LO = GRASS[0], GRAIN_LO = GRAIN[0];
+/** Falling water and the churn at its foot: past the palette's last ramp, so no sprite can hold them.
+ * The pass draws them from the water ramp, moving. */
+export const FALLING = 250, CHURN = 251;
 
 const isWater = (g) => g === GROUND.DEEP || g === GROUND.SHALLOW;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 // Noise salts.
 const S_PATCH = 101, S_FINE = 131, S_BLEND = 151, S_TUFT = 171, S_PEBBLE = 181, S_GRAIN = 191;
-const S_CRACK = 211, S_MOSS = 223, S_STRATA = 239, S_JOINT = 251, S_LIP = 263, S_BANK = 271;
-const S_DEPTH = 283, S_FOAM = 293, S_SHADE = 307;
+const S_CRACK = 211, S_MOSS = 223, S_STRATA = 239, S_JOINT = 251, S_LIP = 263;
+const S_DEPTH = 283, S_FOAM = 293, S_SHADE = 307, S_WARP = 311, S_BLOOM = 331, S_BLADE = 347, S_BAR = 359;
 
 /** Surface height per tile: water lies flat at sea level, land at its own height. */
 export function surfaceHeights(world) {
@@ -58,12 +68,28 @@ function distanceToLand(world) {
 
 /** What painting any part of the cache needs from the world's current map, worked out once. */
 function prepare(world) {
-  const MW = world.w, MH = world.h;
+  const MW = world.w, MH = world.h, N = MW * MH;
   const surf = surfaceHeights(world);
   let maxS = 0;
   for (let i = 0; i < surf.length; i++) if (surf[i] > maxS) maxS = surf[i];
+  // Ground as drawn: under a landmark it is what lies round it.
+  const G = world.ground.slice();
+  for (let i = 0; i < N; i++) if (G[i] === GROUND.KEPT) {
+    let r = 1;
+    while (r < 4 && !(world.ground[i - r] >= 2 && world.ground[i - r] <= 4)) r++;
+    G[i] = r < 4 ? world.ground[i - r] : GROUND.GRASS;
+  }
+  // mixed: tiles near a border between two covers, the only ones whose pixels look it up one by one.
+  const cover = world.cover ?? new Uint8Array(N), mixed = new Uint8Array(N);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const i = y * MW + x;
+    for (let oy = -2; oy <= 2 && !mixed[i]; oy++) for (let ox = -2; ox <= 2; ox++) {
+      const nx = x + ox, ny = y + oy;
+      if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && cover[ny * MW + nx] !== cover[i]) { mixed[i] = 1; break; }
+    }
+  }
   return {
-    MW, MH, H: world.height, G: world.ground, surf, maxS, dist: distanceToLand(world),
+    MW, MH, H: world.height, ground: world.ground, G, blooming: world.sky !== 'snow', cover, mixed, surf, maxS, dist: distanceToLand(world),
     ox: -MH * 16, oy: -maxS * 8, cw: (MW + MH) * 16, ch: (MW + MH) * 8 + maxS * 8,
   };
 }
@@ -84,7 +110,7 @@ export function buildTerrainCache(world, { owner: wantOwner = false } = {}) {
   const owner = wantOwner ? new Int32Array(cw * ch) : null;
   const faces = wantOwner ? new Int32Array(P.MW * P.MH * 2) : null;
   paintRegion(P, data, 0, 0, cw, ch, owner, faces);
-  return { data, w: cw, h: ch, ox: P.ox, oy: P.oy, mapW: P.MW, mapH: P.MH, surf: P.surf, height: P.H, ground: P.G, owner, faces };
+  return { data, w: cw, h: ch, ox: P.ox, oy: P.oy, mapW: P.MW, mapH: P.MH, surf: P.surf, height: P.H, ground: P.ground, owner, faces };
 }
 
 /** Cache px per chunk side. A chunk paints in about a millisecond; a 640 x 360 view spans about 24. */
@@ -107,7 +133,7 @@ export function createTerrainChunks(world) {
   const cols = Math.ceil(P.cw / CHUNK), rows = Math.ceil(P.ch / CHUNK);
   const kept = new Map(); // ci + cj * cols -> chunk, least recently used first
   const c = {
-    w: P.cw, h: P.ch, ox: P.ox, oy: P.oy, mapW: P.MW, mapH: P.MH, surf: P.surf, height: P.H, ground: P.G,
+    w: P.cw, h: P.ch, ox: P.ox, oy: P.oy, mapW: P.MW, mapH: P.MH, surf: P.surf, height: P.H, ground: P.ground,
     cols, rows, built: 0, paintMs: 0, keep: CHUNKS_KEPT,
     has(ci, cj) { return kept.has(ci + cj * cols); },
     /** The palette index at cache pixel (x, y) (0 outside the cache), painting its chunk if need be. */
@@ -140,12 +166,23 @@ export function createTerrainChunks(world) {
  * faces (whole-cache builds only) as in buildTerrainCache.
  */
 function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
-  const { MW, MH, G, surf, maxS, dist, ox, oy } = P;
+  const { MW, MH, G, cover, mixed, surf, maxS, dist, ox, oy } = P;
   const rx1 = rx0 + rw, ry1 = ry0 + rh;
+  out.fill(WATER[0]); // open sea past the map
+  blooming = P.blooming;
   const map = { w: MW, h: MH, ground: G, surf };
   const inMap = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH;
   const at = (x, y) => (inMap(x, y) ? y * MW + x : -1);
   const distAt = (x, y) => dist[clamp(y, 0, MH - 1) * MW + clamp(x, 0, MW - 1)];
+  distAt.w = MW - 1;
+  distAt.h = MH - 1;
+  /** Cover at a ground-plane point: the tile found a noisy step away, so borders wander. */
+  const coverAt = (gx, gy) => {
+    const fine = valueNoise(gx, gy, 5, S_WARP + 2) - 0.5;
+    const x = gx / 16 + 2.4 * (valueNoise(gx, gy, 24, S_WARP) - 0.5) + 0.7 * fine;
+    const y = gy / 16 + 2.4 * (valueNoise(gx, gy, 24, S_WARP + 1) - 0.5) - 0.7 * fine;
+    return cover[clamp(Math.floor(y), 0, MH - 1) * MW + clamp(Math.floor(x), 0, MW - 1)];
+  };
   // A tile on diagonal s = tx + ty spans rows s*8 - S*8 - oy .. s*8 - oy + 15 at most (its side
   // faces drop no lower than height 0) and columns d*16 - ox - 16 .. d*16 - ox + 15 for d = tx - ty.
   const s0 = Math.max(0, Math.ceil((ry0 - 15 + oy) / 8)), s1 = Math.min(MW + MH - 2, Math.floor((ry1 - 1 + oy) / 8) + maxS);
@@ -161,7 +198,7 @@ function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
       const sBL = nBL >= 0 ? surf[nBL] : S, sBR = nBR >= 0 ? surf[nBR] : S;
       const dropL = nFL >= 0 ? S - surf[nFL] : 0, dropR = nFR >= 0 ? S - surf[nFR] : 0;
       if (cy > ry1 - 1 || cy + 15 + Math.max(dropL, dropR, 0) * 8 < ry0) continue;
-      const water = isWater(g0);
+      const water = isWater(g0), own = cover[i], mix = mixed[i];
       // Land neighbors (8-way) for foam and wet sand: [index, kind, cu, cv]; kind 0 = edge u, 1 = edge v, 2 = corner.
       const shore = [];
       for (let oy2 = -1; oy2 <= 1; oy2++) for (let ox2 = -1; ox2 <= 1; ox2++) {
@@ -191,16 +228,19 @@ function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
           }
           let col;
           if (water) col = waterTop(gx, gy, tx + u - 0.5, ty + v - 0.5, e, distAt);
+          else if (g0 === GROUND.BRIDGE) col = nBR >= 0 && isWater(G[nBR]) || isWater(G[nFL]) ? bridgeTop(v, u, isWater(G[nFL]), nBR >= 0 && isWater(G[nBR])) : bridgeTop(u, v, isWater(G[nFR]), nBL >= 0 && isWater(G[nBL]));
           else {
             const g = blendGround(map, g0, u, v, gx, gy, S, tx, ty);
-            col = landTop(g, x, y, gx, gy);
+            col = landTop(g, x, y, gx, gy, g === GROUND.GRASS ? (mix ? coverAt(gx, gy) : own) : 0);
             const k = rampShift(col);
             let shift = 0;
             // Shade at the foot of higher ground: wide on the light side (back-left), thin on the back-right.
-            if (sBL > S && u < 0.16 + 0.12 * valueNoise(gx, gy, 5, S_SHADE)) shift--;
-            else if (sBR > S && v < 0.07) shift--;
+            if (sBL > S + 1 && u < 0.2 + 0.16 * valueNoise(gx, gy, 5, S_SHADE)) shift -= u < 0.1 ? 2 : 1;
+            else if (sBL > S && u < 0.05) shift--;
+            else if (sBR > S && v < (sBR > S + 1 ? 0.1 : 0.04)) shift--;
             // Rim light on the lip above a lit (left) face.
             if (y === yBot && c < 16 && dropL > 0) shift++;
+            else if (y === yBot && c >= 16 && dropR === 1) shift--;
             if (shift) col = k.base + clamp(k.shade + shift, 1, 7);
           }
           const o = (y - ry0) * rw + x - rx0;
@@ -214,7 +254,7 @@ function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
         const depth = drop * 8;
         for (let d = Math.max(1, ry0 - yBot), dEnd = Math.min(depth, ry1 - 1 - yBot); d <= dEnd; d++) {
           const y = yBot + d, o = (y - ry0) * rw + x - rx0;
-          out[o] = facePixel(g0, left, x, d, depth, S * 8 - d, i, frontWater);
+          out[o] = facePixel(g0, left, x, d, depth, S * 8 - d, i, frontWater, own);
           if (owner) { owner[o] = (i + 1) * 4 + (left ? PART.LEFT : PART.RIGHT); faces[i * 2 + (left ? 0 : 1)]++; }
         }
       }
@@ -247,15 +287,63 @@ function blendGround(map, g, u, v, gx, gy, S, tx, ty) {
   return best;
 }
 
-function landTop(g, x, y, gx, gy) {
-  const t = 0.6 * valueNoise(gx, gy, 22, S_PATCH + g) + 0.4 * valueNoise(gx, gy, 7, S_FINE + g);
-  if (g === GROUND.GRASS) {
-    // Sparse tufts: a lit blade with its shadow under it.
-    const T = (px, py) => (hash32(px, py, S_TUFT) & 4095) < 5;
-    if (T(x, y) || T(x - 1, y - 1) || T(x + 1, y - 1)) return GRASS[2];
-    const b = 0.8 * valueNoise(gx, gy, 72, S_PATCH) + 0.2 * valueNoise(gx, gy, 16, S_FINE);
-    return GRASS[b < 0.36 ? 3 : b < 0.62 ? 4 : 5];
+const BLOOMS = [[PINK[7], PINK[5]], [WHITE[7], GRAIN[5]], [GRAIN[6], GRAIN[4]], [BLUE[6], BLUE[4]], [RED[5], RED[4]]];
+
+/** A flower at screen pixel (x, y), or 0: one to a 6 x 4 px cell, `share` of the cells (of 256) in
+ * bloom, each drift of a colour or two. `only`: palette pairs to draw from. */
+let blooming = true; // false on an island under snow
+function flowerAt(x, y, gx, gy, share, only = BLOOMS) {
+  if (!blooming) return 0;
+  const cx = Math.floor(x / 6), cy = Math.floor(y / 4), h = hash32(cx, cy, S_BLOOM);
+  if ((h & 255) >= share) return 0;
+  const px = x - cx * 6 - ((h >>> 8) & 3), py = y - cy * 4 - ((h >>> 10) & 1);
+  if (py < 0 || py > 2 || px < 0 || px > 1) return 0;
+  if (py === 2) return px === 0 ? GRASS[2] : 0;
+  const drift = Math.floor(valueNoise(gx, gy, 48, S_BLOOM + 1) * only.length * 1.8) + ((h >>> 12) & 7 ? 0 : 1);
+  return only[drift % only.length][px === 0 && py === 0 ? 0 : 1];
+}
+
+/** Grass by what grows there. b: slow patches of light and dark, the same everywhere. */
+function grassTop(x, y, gx, gy, cover) {
+  const b = 0.75 * valueNoise(gx, gy, 72, S_PATCH) + 0.25 * valueNoise(gx, gy, 16, S_FINE);
+  // Sparse tufts: a lit blade with its shadow under it.
+  const T = (px, py) => (hash32(px, py, S_TUFT) & 4095) < 6;
+  if (cover === COVER.WOOD) {
+    const r = hash32(x, y, S_BLADE) & 1023;
+    if (r < 9) return r < 4 ? DIRT[4] : GRAIN[4]; // fallen leaves
+    const t = 0.5 * b + 0.5 * valueNoise(gx, gy, 9, S_FINE + 9);
+    return t < 0.42 ? LEAF[3] : t < 0.6 ? LEAF[4] : GRASS[3];
   }
+  if (cover === COVER.GOLD) { // tall ripe grass in upright strokes
+    const r = hash32(x, y >> 2, S_BLADE) & 15, t = b + (r < 4 ? -0.16 : r > 12 ? 0.16 : 0);
+    if (r === 9 && (y & 3) === 0) return GRAIN[6];
+    return t < 0.24 ? GRAIN[3] : t < 0.52 ? GRAIN[4] : GRAIN[5];
+  }
+  if (T(x, y) || T(x - 1, y - 1) || T(x + 1, y - 1)) return cover === COVER.DRY ? GRAIN[3] : GRASS[2];
+  if (T(x, y + 1)) return cover === COVER.DRY ? GRAIN[6] : GRASS[6];
+  if (cover === COVER.DRY) {
+    const f = flowerAt(x, y, gx, gy, 5, [BLOOMS[1], BLOOMS[4]]);
+    if (f) return f;
+    const t = 0.55 * b + 0.45 * valueNoise(gx, gy, 20, S_FINE + 3);
+    return t < 0.36 ? GRASS[4] : t < 0.5 ? GRASS[5] : t < 0.76 ? GRAIN[5] : GRAIN[6];
+  }
+  if (cover === COVER.HEATH) {
+    const t = 0.5 * b + 0.5 * valueNoise(gx, gy, 12, S_FINE + 5);
+    if (t > 0.5 && (hash32(x >> 1, y, S_BLADE) & 15) < 3) return PINK[t > 0.6 ? 5 : 4]; // heather
+    return t < 0.4 ? GRASS[3] : t < 0.62 ? MOSS[5] : MOSS[4];
+  }
+  if (cover === COVER.LUSH) {
+    const f = flowerAt(x, y, gx, gy, 12, [BLOOMS[1], BLOOMS[2]]);
+    return f || (b < 0.4 ? LEAF[4] : b < 0.66 ? GRASS[3] : GRASS[4]);
+  }
+  const f = cover === COVER.FLOWERS ? flowerAt(x, y, gx, gy, 14 + 170 * clamp(valueNoise(gx, gy, 26, S_BLOOM + 2) * 5 - 2.2, 0, 1))
+    : flowerAt(x, y, gx, gy, 3);
+  return f || GRASS[b < 0.34 ? 3 : b < 0.6 ? 4 : 5];
+}
+
+function landTop(g, x, y, gx, gy, cover) {
+  if (g === GROUND.GRASS) return grassTop(x, y, gx, gy, cover);
+  const t = 0.6 * valueNoise(gx, gy, 22, S_PATCH + g) + 0.4 * valueNoise(gx, gy, 7, S_FINE + g);
   if (g === GROUND.DIRT) {
     const P = (px, py) => (hash32(px, py, S_PEBBLE) & 4095) < 3;
     if (P(x, y)) return ROCK[6];
@@ -265,8 +353,9 @@ function landTop(g, x, y, gx, gy) {
   }
   if (g === GROUND.SAND) {
     const r = hash32(x, y, S_GRAIN) & 1023;
-    if (r < 2) return SAND[3];
-    return SAND[t < 0.5 ? 4 : 5];
+    if (r < 3) return r ? SAND[3] : WHITE[7]; // grains and a shell
+    if (y % 5 === 0 && valueNoise(x, y * 4, 11, S_GRAIN) > 0.68) return SAND[4]; // wind ripples
+    return SAND[t < 0.38 ? 4 : t < 0.76 ? 5 : 6];
   }
   // Rock top: weathered slate with winding cracks and moss in the hollows.
   const crack = Math.abs(valueNoise(gx, gy, 11, S_CRACK) - 0.5);
@@ -283,12 +372,23 @@ function waterTop(gx, gy, fx, fy, e, distAt) {
   const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
   const top = distAt(x0, y0) * (1 - ax) + distAt(x0 + 1, y0) * ax;
   const bot = distAt(x0, y0 + 1) * (1 - ax) + distAt(x0 + 1, y0 + 1) * ax;
-  const D = top * (1 - ay) + bot * ay + (valueNoise(gx, gy, 12, S_DEPTH) - 0.5) * 0.9;
+  const far = top * (1 - ay) + bot * ay;
+  // Close in the bands hug the shore; further out they swell into shoals.
+  const edge = Math.min(fx, fy, distAt.w - fx, distAt.h - fy); // deep again before the map's edge, where the open sea takes over
+  const D = Math.max(0, 13 - edge * 1.1) + far + (valueNoise(gx, gy, 12, S_DEPTH) - 0.5) * 0.9 + (valueNoise(gx, gy, 110, S_BAR) - 0.5) * clamp(far - 1.5, 0, 6);
   const fn = valueNoise(gx, gy, 5, S_FOAM);
-  if (e < 0.1 + 0.12 * fn) return WATER[7];
-  if (e < 0.2 + 0.08 * fn) return WATER[6];
-  if (e > 0.34 && e < 0.42 && fn > 0.4) return WATER[6];
-  return WATER[D < 1.1 ? 5 : D < 1.7 ? 4 : D < 2.6 ? 3 : D < 4.2 ? 2 : D < 7 ? 1 : 0];
+  if (e < 0.08 + 0.12 * fn) return WATER[7];
+  if (e < 0.2 + 0.1 * fn) return WATER[6];
+  if (e > 0.4 && e < 0.5 && fn > 0.35) return WATER[6];
+  return WATER[D < 1.3 ? 5 : D < 2.3 ? 4 : D < 3.8 ? 3 : D < 6.4 ? 2 : D < 11 ? 1 : 0];
+}
+
+/** Planks across the road's way (u across it, v along it), a beam along each side that is open to the water. */
+function bridgeTop(u, v, openR, openL) {
+  if ((openL && u < 0.12) || (openR && u > 0.88)) return PLANK[openL && u < 0.12 ? 6 : 3];
+  const k = v * 4, board = Math.floor(k), t = k - board;
+  if (t > 0.8) return PLANK[2];
+  return PLANK[(board & 1 ? 5 : 4) + (t < 0.2 ? 1 : 0)];
 }
 
 /**
@@ -321,31 +421,36 @@ function rockFace(x, z, k, L, left) {
   return ROCK[clamp(s, 1, 7)];
 }
 
+/** A single step down: the turf runs over it, so it reads as a slope and not as a wall. */
+function bankPixel(g, left, x, d, cover) {
+  const R = g === GROUND.DIRT ? DIRT : cover === COVER.GOLD || cover === COVER.DRY ? GRAIN : cover === COVER.WOOD ? LEAF : GRASS;
+  const blade = hash32(x, d >> 1, S_BLADE) & 7;
+  let s = left ? (d <= 2 ? 5 : 4) : d <= 2 ? 3 : 2;
+  if (blade === 0) s++;
+  else if (blade === 1 || d >= 7) s--;
+  return R[clamp(s, 1, 6)];
+}
+
 /**
  * One side-face pixel. d = rows below the top edge (1..depth), z = absolute height in px of the
  * point, so strata line up across neighboring tiles. Left faces take the light, right faces less.
  */
-function facePixel(g, left, x, d, depth, z, tile, frontWater) {
-  const foot = d > depth - 2; // contact shade where the face meets lower ground
-  if (isWater(g)) return WATER[left ? 2 : 1];
+function facePixel(g, left, x, d, depth, z, tile, frontWater, cover) {
+  if (isWater(g)) return depth - d < 5 + (hash32(x >> 1, 0, S_FOAM) & 3) ? CHURN : FALLING;
+  if (g === GROUND.BRIDGE) return d <= 3 ? PLANK[left ? 5 - d : 4 - d] : x % 9 < 2 ? PLANK[left ? 2 : 1] : WATER[1];
   if (g === GROUND.ROCK) {
     // Moss hanging over the top edge on about half the columns, one or two rows deep.
     if (d <= 1 + (hash01(x, 0, S_LIP) < 0.3 ? 1 : 0) && hash01(x >> 1, 1, S_LIP) < 0.5) return MOSS[left ? 3 : 2];
     return rockFace(x, z, d - 1, depth, left);
   }
+  if (depth <= 8 && g !== GROUND.SAND) return bankPixel(g, left, x, d, cover);
   if (g === GROUND.GRASS || g === GROUND.DIRT) {
     if (g === GROUND.GRASS) {
-      const lip = 1 + (hash32(x, tile, S_LIP) % 3);
-      if (d <= lip) return GRASS[left ? (d === 1 ? 4 : 3) : 2];
+      // Turf hangs over the edge in ragged tongues.
+      const lip = 2 + (hash32(x >> 1, 5, S_LIP) & 1) + Math.floor(valueNoise(x, 0, 6, S_LIP) * 5);
+      if (d <= lip) return (cover === COVER.DRY ? GRAIN : cover === COVER.WOOD ? LEAF : GRASS)[left ? (d === 1 ? 5 : d === lip ? 2 : 4) : d === lip ? 1 : 2];
     } else if (d === 1) return DIRT[left ? 5 : 3];
-    // Bedrock under deep banks: 8-11 px of earth, then cliff rock.
-    if (depth > 10 && d > 8 + (hash32(x >> 1, 2, S_LIP) & 3)) return rockFace(x, z, d - 1, depth, left);
-    const r = hash32(x, z, S_BANK) & 255;
-    if (r < 1) return ROCK[left ? 4 : 3];
-    let s = left ? 5 : 3;
-    if ((z + Math.floor(valueNoise(x, 0, 11, S_STRATA) * 3)) % 6 === 0) s -= 1;
-    if (foot) s -= 1;
-    return DIRT[clamp(s, 1, 7)];
+    return rockFace(x, z, d - 1, depth, left);
   }
   // Sand bank: darker and wet near the water line.
   let s = left ? 4 : 3;

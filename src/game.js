@@ -14,27 +14,32 @@ import { createFxLayer } from './render/fx.js';
 import { createMotion } from './motion/motion.js';
 import { createScenery } from './scenery/scenery.js';
 import { createSettings } from './settings.js';
+import { createSaves, capture, restore } from './save/save.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
 import * as hand from './systems/hand.js';
 import * as miracles from './systems/miracles.js';
 import * as alignment from './systems/alignment.js';
+import * as tales from './systems/tales.js';
+import * as rival from './systems/rival.js';
+import * as voyage from './systems/voyage.js';
 import * as ui from './systems/ui.js';
 import * as audio from './systems/audio.js';
 
 /** Fixed system update and draw order (spec). */
-export const SYSTEM_ORDER = ['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'ui', 'audio'];
-const MODULES = { terrain, village, creature, hand, miracles, alignment, ui, audio };
+export const SYSTEM_ORDER = ['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'tales', 'rival', 'voyage', 'ui', 'audio'];
+const MODULES = { terrain, village, creature, hand, miracles, alignment, tales, rival, voyage, ui, audio };
 
 /** The browser's localStorage, or null: reading it throws where the page may not store anything. */
 function browserStore() {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
-/** `store` keeps the player's settings: localStorage when there is a canvas; pass null to keep none
+/** `store` keeps the player's settings and saved game: localStorage when there is a canvas; pass null to keep none
  * (scenarios do, so a run never depends on what someone saved in that browser). */
-export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null } = {}) {
+/** `island`: which of the islands the game opens on (src/world/islands.js). */
+export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null, island = 0 } = {}) {
   const events = createEvents();
   const world = createWorld({ w: worldSize, h: worldSize });
   const input = createInput(events);
@@ -47,7 +52,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   });
   const game = {
     world, events, input, display, camera, settings,
-    rng: createRng(seed),
+    rng: createRng(seed), island,
     clock: createClock(),
     renderer: null,
     fx: createFxLayer(),
@@ -56,6 +61,9 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
     systemOrder: SYSTEM_ORDER,
     debug: {},
     scenario: null,
+    saves: null, // the kept game (src/save/save.js)
+    /** Set by main.js: gets the first of everything ready between frames (src/render/warm.js). */
+    warm: null,
     running: false,
     /** While true, frame() renders but no sim time, motion or camera movement passes. tick() still works. */
     paused: false,
@@ -71,18 +79,20 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
     },
     /** Real-time frame: run due sim steps, then render. */
     frame(realDt) {
+      const t0 = game.warm && !game.warm.done ? performance.now() : 0;
       if (game.paused) {
         camera.hold();
         // no time passes, but the drawn hand is the pointer and must keep following the mouse
         if (game.motion.enabled) game.motion.frame(game.clock.alpha, 0);
       } else {
-        game.clock.advance(realDt, game.tick);
+        game.clock.advance(realDt * (game.motion.enabled ? game.motion.impact.pace(realDt) : 1), game.tick); // time stops for a blink after a heavy blow
         if (game.motion.enabled) {
           camera.update(realDt);
           game.motion.frame(game.clock.alpha, realDt);
         }
       }
       game.renderer.render();
+      if (t0) game.warm.step(performance.now() - t0);
     },
     /** Start the rAF loop (browser). */
     start() {
@@ -92,9 +102,10 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
       let last = performance.now();
       const loop = (now) => {
         if (!game.running) return;
-        game.frame(Math.min((now - last) / 1000, 0.25));
+        requestAnimationFrame(loop); // asked for first: an error in this frame is reported and the game goes on
+        const dt = Math.min((now - last) / 1000, 0.25);
         last = now;
-        requestAnimationFrame(loop);
+        game.frame(dt);
       };
       requestAnimationFrame(loop);
     },
@@ -127,5 +138,14 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   game.motion = createMotion(game);
   game.renderer = createRenderer(game);
   for (const name of SYSTEM_ORDER) game.systems[name] = MODULES[name].create(game);
+  game.saves = createSaves(game, store);
+  /** Moves the game to island `n`: a new game is made there, prepare(it) puts in what comes along, and its
+   * state takes the place of this one's. */
+  game.moveTo = (n, prepare = () => {}) => {
+    const next = createGame({ seed: (Math.imul(game.rng.state, 31) + n) >>> 0, store: null, island: n });
+    next.systems.village.setup();
+    prepare(next);
+    restore(game, capture(next));
+  };
   return game;
 }

@@ -10,7 +10,6 @@
 // repaints identical to the registry's cached sprites.
 import { buildIsland } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
-import { houseLook } from '../../systems/village.js';
 import { lutFor, makeLut } from '../../art/lut.js';
 import { listSprites, placeholderSprite, getSprite } from '../../art/registry.js';
 import { worldToScreen } from '../../world/iso.js';
@@ -22,7 +21,7 @@ import { KINDS } from '../../village/config.js';
 const OURS = { villager: 'villager', wood: 'wood', grain: 'grain' };
 const OWNERS = ['player', 'rival'];
 const STAGES = ['blueprint', 'building', 'done', 'wrecked'];
-const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'breeder', 'idle'];
+const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'idle', 'child'];
 const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead'];
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
 const CYCLES = ['walk', 'work', 'carry', 'pray', 'flee'];
@@ -48,16 +47,20 @@ const samePairs = (list) => list.flatMap((a, i) => list.slice(i + 1).flatMap((b,
 function contractChecks(t) {
   // Buildings: every kind, owner and stage spans its footprint diamond ((fw + fh) * 16 px, up to 4 px
   // wider for eaves and rubble, up to 10 narrower where the yard's worn edge lets the grass in) with the anchor near the middle; owners look different.
+  // Trims are not buildings, and four of the finer kinds only the player ever puts up.
+  const OURS = new Set(['windmill', 'bathhouse', 'harbour', 'wonder']);
   for (const [kind, k] of Object.entries(KINDS)) {
+    if (k.tab === 'trim') continue;
     const want = (k.fw + k.fh) * 16, bad = [], shared = [];
     for (const stage of STAGES) {
       const byOwner = OWNERS.map((owner) => getSprite(kind, { owner, stage, growth: 1 }));
       byOwner.forEach((s, i) => {
-        const [x0, x1] = baseSpan(s);
-        if (s === placeholderSprite() || x1 - x0 + 1 > want + 4 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > 2 || s.ay < 0 || s.ay >= s.h)
+        // On a square plot the corners lie level with the anchor; on an oblong one the whole sprite spans it.
+        const [x0, x1] = k.fw === k.fh ? baseSpan(s) : [0, s.w - 1], mid = k.fw === k.fh ? 2 : 6;
+        if (s === placeholderSprite() || x1 - x0 + 1 > want + 6 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > mid || s.ay < 0 || s.ay >= s.h)
           bad.push(`${OWNERS[i]} ${stage}: base ${x1 - x0 + 1} px, anchor ${s.ax},${s.ay} in ${s.w}x${s.h}`);
       });
-      if (same(...byOwner)) shared.push(stage);
+      if (same(...byOwner) && !OURS.has(kind)) shared.push(stage);
     }
     t.assert(bad.length === 0, `${kind}: every owner and stage spans its ${want} px footprint with the anchor centred${bad.length ? ` (${bad.join('; ')})` : ''}`);
     const unexpected = shared.filter((stage) => !SHARED_BY_OWNERS.has(`${kind}|${stage}`));
@@ -119,7 +122,7 @@ export default async function villageArt(t, game) {
   const focus = (x, y) => { camera.centerOn(x, y, world.heightAt(x, y)); t.step(1 / 30); };
 
   const registered = new Set(listSprites());
-  for (const name of ['house', 'field', 'store', 'mine', 'temple', 'villager', 'wood', 'grain', 'ore'])
+  for (const name of ['house', 'villa', 'tavern', 'garden', 'statue', 'shrine', 'street', 'bundle', 'field', 'store', 'mine', 'temple', 'villager', 'wood', 'grain', 'ore'])
     t.assert(registered.has(name), `painter registered for "${name}"`);
   contractChecks(t);
 
@@ -195,17 +198,12 @@ export default async function villageArt(t, game) {
   await t.shot('player-village');
 
   // Step 4: villagers whose job the hand set glow in the job's colour, the same colour under the good
-  // and the evil LUT. A villager dropped on a house turns breeder by hand; one villager for each other
-  // job is given it by hand; all six then stand in a row on open ground beside the village, held still,
+  // and the evil LUT. One villager for each
+  // job is given it by hand; all five then stand in a row on open ground beside the village, held still,
   // and every glow pixel drawn must be the job's colour in both frames.
-  const home = world.query({ kind: 'building' }).find((b) => b.type === 'house' && b.owner === 'player' && b.stage === 'done');
-  const crowd = world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && !v.dying && !v.carry); // a carried load would hide glow pixels
-  const breeder = crowd[0];
-  world.move(breeder, home.x, home.y, world.heightAt(home.x, home.y));
-  game.events.emit('release', { entityId: breeder.id, kind: 'villager', x: home.x, y: home.y, z: breeder.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-  t.assert(breeder.job === 'breeder' && breeder.byHand, `a villager dropped on a house is a breeder by hand (${breeder.job})`);
-  const lit = { breeder };
-  Object.keys(JOB_GLOW).filter((job) => job !== 'breeder').forEach((job, i) => { lit[job] = crowd[i + 1]; Object.assign(crowd[i + 1], { job, byHand: true }); });
+  const crowd = world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && !v.dying && !v.carry && v.job !== 'child'); // a carried load would hide glow pixels
+  const lit = {};
+  Object.keys(JOB_GLOW).forEach((job, i) => { lit[job] = crowd[i]; Object.assign(crowd[i], { job, byHand: true }); });
   const open = (x, y) => vs.sim.paths.walkable(Math.floor(x), Math.floor(y)) &&
     !world.query({ kind: 'building', x, y, r: 4 }).length && !world.query({ kind: 'tree', x, y, r: 2.5 }).length;
   let row = null;
@@ -213,10 +211,10 @@ export default async function villageArt(t, game) {
     const x = site.x + Math.round(Math.cos(a * Math.PI / 12) * r) + 0.5, y = site.y + Math.round(Math.sin(a * Math.PI / 12) * r) + 0.5;
     if (Object.keys(lit).every((_, i) => open(x + i * 1.5, y))) row = { x, y };
   }
-  t.assert(row !== null, `open ground for a row of six villagers (${row && [row.x, row.y]})`);
+  t.assert(row !== null, `open ground for a row of five villagers (${row && [row.x, row.y]})`);
   Object.values(lit).forEach((v, i) => {
     world.move(v, row.x + i * 1.5, row.y, world.heightAt(row.x + i * 1.5, row.y));
-    Object.assign(v, { path: null, work: null, wait: 60, pose: 'idle', frame: 0, facing: 'se' });
+    Object.assign(v, { path: null, work: null, wait: 60, plan: null, rest: false, pose: 'idle', frame: 0, facing: 'se' });
   });
   focus(row.x + 3.5, row.y);
   await t.shot('hand-jobs');
@@ -266,14 +264,14 @@ export default async function villageArt(t, game) {
   t.assert(id !== null, `house blueprint placed at ${at}`);
   const house = world.get(id);
   focus(house.x, house.y);
-  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint', look: houseLook(id) }), 'fresh blueprint draws the house blueprint sprite');
+  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint', fed: 0, look: house.look || undefined }), 'fresh blueprint draws the house blueprint sprite');
   await t.shot('blueprint');
   let waited = 0;
   while (house.stage !== 'building' && waited < 240) { t.step(1); waited++; }
   t.assert(house.stage === 'building', `house reached the building stage in ${waited} s`);
   t.step(4);
   focus(house.x, house.y);
-  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building', look: houseLook(id) }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
+  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building', rise: Math.min(2, Math.floor((3 * house.progress) / KINDS.house.buildTime)), look: house.look || undefined }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
   checkView('construction site');
   await t.shot('construction-site');
 

@@ -41,7 +41,7 @@ export default async function ui(t, game) {
   t.assert(P.miracles.fill === barFill(26, 100, P.miracles.rect.w) && P.goal.impress === g.impress && P.goal.scare === g.scare, `bars match the state (worship ${P.miracles.fill} px, goal ${P.goal.impress} + ${P.goal.scare} px)`);
   t.assert(U.last.layout.advice.lamb && U.last.layout.edges.some((e) => e.who === 'rival'), 'the lamb speaks and a marker points to the other village');
   await t.shot('play');
-  over(U.layout().miracleSlots[2]);
+  over(U.hits().find((h) => h.id === 'miracle:fire').rect);
   pin();
   t.assert(/^Fire/.test(U.last.tip?.title), `the fire miracle explains itself ("${U.last.tip?.title}")`);
   await t.shot('tip');
@@ -95,8 +95,10 @@ export default async function ui(t, game) {
   t.input.down(0); t.step(1 / 30);
   t.assert(systems.hand.state.heldId === null, 'a press there grabs nothing');
   t.input.up(0);
-  t.step(1.5); // the card took the click: let the view settle at home, then put the rock back under the card
+  t.step(1.5); // the card took the click: let the view settle at home, then look at the rock
   st.uiCapture = false;
+  camera.centerOn(rock.x, rock.y, rock.z);
+  t.step(1 / 30);
   const again = camera.worldToView(rock.x, rock.y, rock.z);
   t.input.move(again.sx, again.sy - (rock.sprite.ay >> 1));
   t.step(1 / 30);
@@ -109,20 +111,13 @@ export default async function ui(t, game) {
   t.input.leave();
   home();
 
-  // ---- pause menu, win card, title
+  // ---- pause menu, title
   t.input.key('KeyP', 1 / 30);
   pin();
   t.assert(U.menuOpen && game.paused && U.last.menu, 'P pauses and opens the menu');
   await t.shot('menu');
   t.input.key('KeyP', 1 / 30);
   t.assert(!U.menuOpen && !game.paused, 'P again goes on');
-  st.won = true;
-  st.wonHow = 'impress';
-  t.step(1 / 30);
-  t.assert(U.winOpen && U.last.win && st.uiCapture === true, 'won: the card is up');
-  await t.shot('win');
-  t.input.key('Enter', 1 / 30);
-  t.assert(!U.winOpen, 'Enter closes it');
   st.screen = 'title';
   t.step(1 / 30);
   t.assert(U.last.title && !U.last.play, 'the title alone over the island');

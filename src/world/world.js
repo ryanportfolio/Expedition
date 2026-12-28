@@ -22,24 +22,34 @@ export function createWorld({ w = 64, h = 64 } = {}) {
     trees: [],
     rocks: [],
     sites: {},
+    /** What grows on each tile (COVER in island.js), or null; and landmarks { kind, x, y }. Looks only. */
+    cover: null,
+    landmarks: [],
     entities,
     /** Set by the motion layer (src/motion/motion.js) while it runs, else null. moved: entity ->
      * position before its first move this tick; drawnAt(e): where e is drawn, which picking follows. */
     moved: null,
     drawnAt: null,
 
-    /** Island map format: { w, h, seaLevel, height, ground, trees, rocks, sites }. Clears entities. */
+    /** Island map format: { w, h, seaLevel, height, ground, trees, rocks, sites, cover?, landmarks? }. Clears entities. */
     loadMap(map) {
       const n = map.w * map.h;
       if (map.height.length !== n || map.ground.length !== n) throw new Error('loadMap: height/ground length must be w*h');
       world.w = map.w;
       world.h = map.h;
       world.seaLevel = map.seaLevel ?? 0;
+      world.island = map.island ?? 0;
+      world.name = map.name ?? null;
+      world.sky = map.sky ?? null; world.nature = map.nature ?? null; // src/voyage/weather.js, nature.js
+      world.mood = map.mood ?? null; world.flora = map.flora ?? null; // its own colours (art/lut.js) and plants
+      world.start = map.start ?? null; // how its villages begin (village setup)
       world.height = Uint8Array.from(map.height);
       world.ground = Uint8Array.from(map.ground);
-      world.trees = (map.trees ?? []).map((t) => ({ ...t }));
+      world.trees = (map.trees ?? []).map((t, n) => ({ ...t, n })); // n: which of the map's trees it is, for a saved game
       world.rocks = (map.rocks ?? []).map((r) => ({ ...r }));
       world.sites = structuredClone(map.sites ?? {});
+      world.cover = map.cover ? Uint8Array.from(map.cover) : null;
+      world.landmarks = (map.landmarks ?? []).map((m) => ({ ...m }));
       entities.clear();
       byKind.clear();
       resetGrid();
@@ -86,6 +96,9 @@ export function createWorld({ w = 64, h = 64 } = {}) {
       byKind.get(e.kind)?.delete(e);
       return true;
     },
+    /** The id the next entity gets. */
+    get nextId() { return nextId; },
+    set nextId(v) { nextId = v; },
     get(id) { return entities.get(id); },
     /** Set an entity's position and keep the spatial grid in step. */
     move(e, x, y, z = e.z) {

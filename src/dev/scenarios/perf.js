@@ -12,7 +12,7 @@
 //   casts only where everything the ring lights is farther than that from every building. Each cast
 //   aims at a ring that lights 3 to 5 trees, so the forest in view lasts the whole window and the
 //   number of fires stays steady (about ten burning at once). Burning trees carry the same flame
-//   effect as burning buildings (FX.burnLarge), so the drawing load per fire is the same.
+//   effect as burning buildings (src/miracles/blaze.js), so the drawing load per fire is the same.
 // - rain on the player building farthest from the first fire (rain puts fires out).
 // - heal over the village centre.
 // - lightning beside the village: the spot nearest the village centre that keeps the bolt off buildings (it takes
@@ -45,7 +45,7 @@ import { TOWN, OPEN_PER, buildTown, keepSites as keepTownSites } from '../town.j
 export const CAST = {
   rain: 8, // s between rain casts (a cloud lives 10 s, so two overlap for 2 s of every 8)
   fire: 3.5, // fire ring effect lasts 3.9 s; a burning tree falls after about 8 s
-  heal: 2.5, // heal ring lasts 2.9 s
+  heal: 2.5, // heal light lasts 3.6 s
   lightning: 2.5, // strike effect lasts 3 s
 };
 const SETTLE = 30; // sim seconds between building the towns and opening the scene
@@ -265,9 +265,9 @@ export default async function perf(t, game) {
   };
 
   // ---- which miracle effects are alive: rain falling, something burning, a heal ring, a strike
-  const HEAL = FX.heal(1, 1)[0].meta, BOLT = FX.lightning(1)[0].meta;
+  const BOLT = FX.lightning(1)[0].meta;
   const alive = (meta) => game.fx.live.some((h) => h.fx.meta === meta && !h.done());
-  const active = () => ({ rain: M.effects.rains.length > 0, fire: M.fire.states.size > 0, heal: alive(HEAL), lightning: alive(BOLT) });
+  const active = () => ({ rain: M.effects.rains.length > 0, fire: M.fire.states.size > 0, heal: M.show.active().heal, lightning: alive(BOLT) });
   // since reset(): ticks with an effect not alive, fewest houses and villagers, entities burning per
   // tick, and how many entities each fire cast set alight
   const watch = { inactive: { rain: [], fire: [], heal: [], lightning: [] }, minHouses: Infinity, minVillagers: Infinity, burning: { min: Infinity, max: 0, sum: 0, ticks: 0 }, fireCasts: [] };

@@ -56,6 +56,7 @@ export default async function alignment(t, game) {
   renderer.addTerrainPass(lutGroundPass);
   systems.village.setup();
   const al = systems.alignment, st = game.state, tun = al.tuning;
+  tun.tired = 0; // every deed in full here; how people tire of one is in scripts/check-rival.mjs
   const conversions = [];
   events.on('village-converted', (p) => conversions.push({ ...p, t: game.clock.time }));
 
@@ -198,13 +199,15 @@ export default async function alignment(t, game) {
     const b0 = st.belief, m0 = { ...st.beliefMix };
     if (good) cast('heal', rSite.x + 0.5 + ((i % 3) - 1), rSite.y + 0.5 + ((i % 2) * 2 - 1));
     else cast('lightning', ringBare.x, ringBare.y);
+    step(good ? 0.5 : 0.85); // a miracle counts when it lands (src/systems/miracles.js), more with a crowd watching
     if (!st.won) {
       const w = good ? WEIGHTS.heal : WEIGHTS.lightning;
       const grew = st.belief > b0 && (good ? st.beliefMix.impress > m0.impress : st.beliefMix.scare > m0.scare);
-      if (!grew || Math.abs(st.belief - Math.min(1, b0 + Math.abs(w) * tun.beliefGain)) > 1e-9) t.assert(false, `act ${i} (${good ? 'heal' : 'lightning'}) added |weight| x gain to belief and to ${good ? 'impress' : 'scare'}`);
+      const least = Math.min(1, b0 + Math.abs(w) * tun.beliefGain), most = Math.min(1, b0 + 5 * Math.abs(w) * tun.beliefGain) + 0.002;
+      if (!grew || st.belief < least - 1e-9 || st.belief > most) t.assert(false, `act ${i} (${good ? 'heal' : 'lightning'}) added |weight| x gain, up to five times that, to belief and to ${good ? 'impress' : 'scare'}`);
     }
     i++;
-    step(good ? 0.5 : 2);
+    step(good ? 0.1 : 1.2);
     if (!lowShot && st.belief >= 0.25) {
       lowShot = true;
       step(1);

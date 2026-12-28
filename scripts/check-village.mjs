@@ -15,82 +15,12 @@
 //   node scripts/check-village.mjs
 import { createGame } from '../src/game.js';
 import { createWorld } from '../src/world/world.js';
-import { buildIsland, SCALE } from '../src/world/island.js';
-import { createRng } from '../src/engine/rng.js';
-import { VILLAGE, KINDS } from '../src/village/config.js';
 import { createPaths } from '../src/village/path.js';
 import { HAND } from '../src/hand/tunables.js';
 import { CREATURE } from '../src/creature/tunables.js';
-import { liveRocks } from '../src/systems/terrain.js';
-import { removeTree } from '../src/village/sim.js';
-import { registerPainters, getSprite } from '../src/art/registry.js';
-import { readdirSync } from 'node:fs';
-
-// Node has no Vite glob to register the painters: the village draw check needs them.
-const PAINTERS = new URL('../src/art/painters/', import.meta.url);
-for (const f of readdirSync(PAINTERS).filter((n) => n.endsWith('.js'))) registerPainters(await import(new URL(f, PAINTERS).href));
-
-const fails = [];
-let passes = 0;
-function check(cond, msg) {
-  if (cond) passes++;
-  else { fails.push(msg); console.log(`FAIL ${msg}`); }
-  return !!cond;
-}
-const MIN = 60 * 30; // ticks per sim minute
-const W = 64 * SCALE;
-
-function newGame(seed = 1) {
-  const game = createGame({ seed });
-  game.world.loadMap(buildIsland());
-  game.systems.village.setup();
-  return game;
-}
-const villagers = (game, owner) => game.world.query({ kind: 'villager' }).filter((v) => !owner || v.owner === owner);
-const buildings = (game, owner, type) => game.world.query({ kind: 'building' }).filter((b) => b.owner === owner && (!type || b.type === type));
-
-/** Call tick() after every sim tick: counts villager tile changes and flags any step from walkable
- * ground onto water or rock, over more than 1 height, or skipping a tile. Villagers that are held,
- * dying or for which skip(v) is true (a test moving them itself) are not sampled. */
-function stepSampler(game, skip = () => false) {
-  const { world } = game;
-  const last = new Map();
-  const s = { steps: 0, bad: 0, first: '' };
-  s.tick = () => {
-    for (const v of villagers(game)) {
-      if (v.held || v.dying > 0 || skip(v)) { last.delete(v.id); continue; }
-      const t = Math.floor(v.y) * world.w + Math.floor(v.x);
-      const p = last.get(v.id);
-      last.set(v.id, t);
-      if (p === undefined || p === t) continue;
-      s.steps++;
-      const px = p % world.w, py = (p / world.w) | 0, tx = t % world.w, ty = (t / world.w) | 0;
-      const g = world.ground[t], gp = world.ground[p];
-      const dh = Math.abs(world.height[t] - world.height[p]);
-      const adj = Math.max(Math.abs(px - tx), Math.abs(py - ty)) === 1;
-      if (gp >= 2 && gp <= 4 && (g < 2 || g > 4 || dh > 1 || !adj)) {
-        s.bad++;
-        s.first ||= `villager #${v.id} ${px},${py} -> ${tx},${ty} ground ${g} dh ${dh}`;
-      }
-    }
-  };
-  return s;
-}
-/** Centre tile of the first spot in rings 2..8 around (cx, cy) where `kind` validates, or null. */
-function spotNear(vs, kind, cx, cy) {
-  for (let r = 2; r <= 8; r++)
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-      if (vs.validate(kind, cx + dx, cy + dy).ok) return [cx + dx, cy + dy];
-    }
-  return null;
-}
-/** Records every village event into lists by type. */
-function record(game) {
-  const log = { 'villager-died': [], 'building-destroyed': [], 'building-complete': [], 'building-placed': [] };
-  for (const t of Object.keys(log)) game.events.on(t, (p) => log[t].push(p));
-  return log;
-}
+import { buildIsland } from '../src/world/island.js';
+import { VILLAGE, KINDS } from '../src/village/config.js';
+import { check, WALK, MIN, W, newGame, villagers, buildings, stepSampler, spotNear, record, finish } from './lib/village-check.mjs';
 
 // ---------------------------------------------------------------------------------------------
 // 1. Setup
@@ -112,7 +42,7 @@ function record(game) {
     const st0 = buildings(game, owner, 'store')[0];
     check(st0 && st0.wood === VILLAGE.startWood[owner] && st0.grain === VILLAGE.startGrain[owner] && st0.ore === VILLAGE.startOre[owner],
       `${owner} store starts with the village's wood, grain and ore (${st0?.wood}, ${st0?.grain}, ${st0?.ore})`);
-    check(s[owner].population >= 8 && s[owner].population <= 10, `${owner} starts with 8-10 villagers (${s[owner].population})`);
+    check(s[owner].population === VILLAGE.startPop[owner] && s[owner].population >= 12 && s[owner].population <= 20, `${owner} starts with ${VILLAGE.startPop[owner]} villagers, a small place (${s[owner].population})`);
     for (const b of buildings(game, owner)) {
       let lo = 99, hi = -1, okGround = true;
       for (let y = b.ty; y < b.ty + b.fh; y++) for (let x = b.tx; x < b.tx + b.fw; x++) {
@@ -124,7 +54,7 @@ function record(game) {
       const treeIn = world.query({ kind: 'tree' }).some((t) => t.x >= b.tx && t.x < b.tx + b.fw && t.y >= b.ty && t.y < b.ty + b.fh);
       const rockIn = world.rocks.some((r) => r.x >= b.tx && r.x < b.tx + b.fw && r.y >= b.ty && r.y < b.ty + b.fh);
       check(!treeIn && !rockIn, `${owner} ${b.type} #${b.id} has no tree or rock in its footprint`);
-      check(b.owner === owner && b.hp === 1 && b.flammable === (b.type !== 'mine') && b.grabbable === false, `${owner} ${b.type} carries owner/hp/flammable/grabbable (the stone mine never burns)`);
+      check(b.owner === owner && b.hp === 1 && b.flammable === !['mine', 'garden', 'statue'].includes(b.type) && b.grabbable === false, `${owner} ${b.type} carries owner/hp/flammable/grabbable (stone and gardens never burn)`);
     }
     for (const v of villagers(game, owner))
       check(v.owner === owner && v.hp === 1 && v.grabbable === true && typeof v.job === 'string', `villager #${v.id} carries owner/hp/grabbable/job`);
@@ -303,7 +233,7 @@ function longRun(seed) {
   game.tick(1 / 30);
   check(died.length === 1 && died[0].id === v.id && typeof died[0].cause === 'string', `villager-died fired once (${JSON.stringify(died)})`);
   check(v.pose === 'dead' && game.world.get(v.id), 'dead villager lies in pose "dead" briefly');
-  game.clock.run(3 * 30, game.tick);
+  game.clock.run((VILLAGE.dyingTime + 1) * 30, game.tick);
   check(!game.world.get(v.id) && died.length === 1, 'dead villager removed, event not repeated');
   check(!game.systems.village.stats().player.population || villagers(game, 'player').every((u) => u.id !== v.id), 'dead villager not counted');
 
@@ -313,7 +243,7 @@ function longRun(seed) {
   game.clock.run(30, game.tick);
   check(house.stage === 'wrecked', `building with hp 0 becomes wrecked (${house.stage})`);
   check(destroyed.length === 1 && destroyed[0].buildingId === house.id && destroyed[0].kind === 'house', `building-destroyed fired once (${JSON.stringify(destroyed)})`);
-  check(game.systems.village.stats().player.cap === cap0 - 3, 'wrecked house no longer raises the population cap');
+  check(game.systems.village.stats().player.cap === cap0 - KINDS.house.cap, 'wrecked house no longer raises the population cap');
 
   // Burning store stops working; nearby villagers flee from it and from a strike.
   const st = buildings(game, 'player', 'store')[0];
@@ -401,7 +331,7 @@ function longRun(seed) {
     game.world.loadMap(map);
     return { world: game.world, paths: createPaths(game.world) };
   };
-  const walk = (g) => g >= 2 && g <= 4;
+  const walk = (g) => WALK.includes(g);
   const stepProblems = (world, path) => {
     const bad = [];
     for (let k = 1; k < path.length; k++) {
@@ -455,7 +385,7 @@ function longRun(seed) {
     return dist;
   };
   const N = world.w * world.h, walk = [];
-  for (let i = 0; i < N; i++) if (world.ground[i] >= 2 && world.ground[i] <= 4) walk.push(i);
+  for (let i = 0; i < N; i++) if (WALK.includes(world.ground[i])) walk.push(i);
   let seed = 11;
   const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
   const goals = Array.from({ length: 12 }, () => walk[(rnd() * walk.length) | 0]);
@@ -521,390 +451,12 @@ function nearestPile(game, p) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 10. Seeds 2-12: the same core behaviour as seed 1 (jobs, wood, grain, power, a house built, rival
-// growth, safe steps, nobody dies without a cause).
-for (let seed = 2; seed <= 12; seed++) {
-  const game = newGame(seed);
-  const vs = game.systems.village;
-  const log = record(game);
-  const sampler = stepSampler(game);
-  const rival0 = buildings(game, 'rival').filter((b) => b.stage === 'done').length;
-  const jobs = new Set();
-  let s5 = null, id = null, placedAt = 0, builtIn = null;
-  for (let i = 1; i <= 10 * MIN; i++) {
-    game.tick(1 / 30);
-    sampler.tick();
-    if (i <= 5 * MIN) for (const v of villagers(game, 'player')) if (v.job !== 'idle') jobs.add(v.job);
-    if (i === 5 * MIN) s5 = vs.stats();
-    if (i === MIN) {
-      const at = spotNear(vs, 'house', game.world.sites.village.x, game.world.sites.village.y);
-      id = at ? vs.placeBlueprint('house', at[0], at[1]) : null;
-      placedAt = i;
-    }
-    if (id !== null && builtIn === null && game.world.get(id)?.stage === 'done') builtIn = (i - placedAt) / 30;
-  }
-  const rival1 = buildings(game, 'rival').filter((b) => b.stage === 'done').length;
-  const good = jobs.size >= 3 && s5.player.woodDelivered > 0 && s5.player.grainHarvested > 0 && s5.power > 0 &&
-    builtIn !== null && builtIn <= 240 && rival1 > rival0 && sampler.bad === 0 && sampler.steps > 200 && log['villager-died'].length === 0;
-  check(good, `seed ${seed}: jobs ${[...jobs].join('/')}, wood +${s5.player.woodDelivered}, grain +${s5.player.grainHarvested}, power ${s5.power.toFixed(2)}, ` +
-    `house ${id === null ? 'not placed' : builtIn === null ? 'never built' : `built in ${builtIn.toFixed(0)} s`}, rival ${rival0} -> ${rival1}, ` +
-    `steps ${sampler.steps} (${sampler.bad} bad${sampler.first ? `: ${sampler.first}` : ''}), deaths ${log['villager-died'].length}`);
-}
-
-// ---------------------------------------------------------------------------------------------
-// The chaos procedure (sections 11 and 17): `minutes` sim minutes of what the hand and miracles may
-// do, from a stand-in for the player seeded with `chaosSeed`, on the island with game seed
-// `gameSeed`. `init(game)` runs once before the first tick, `each(game, i)` after every tick (tick
-// index i). Returns what the checks need.
-//
-// Fire and lightning are real casts paid from worship power: game.systems.miracles.cast(miracle,
-// x, y) without `free`, so the stand-in can only cast what the village's worship pays for. A cast it
-// cannot afford fizzles (no effect). The power arithmetic:
-//   - income: VILLAGE.worshipPower 0.08 power per second per praying worshipper; auto-assignment
-//     sends VILLAGE.worshipShare 0.25 of adults to pray, round(n * 0.25) of n villagers. The
-//     starting 9 give 2 worshippers, 0.16 power/s = 9.6 power per sim minute. The village grows
-//     while the chaos runs (13-21 villagers at the end of the section 17 seeds), so it earns up to
-//     4-5 worshippers' worth, about 20-24 power a minute, late in the run; less while it is smaller
-//     (1 worshipper at 2-5 villagers, 0 at 1), starving (no worship at 0 grain), or walking to the
-//     temple. The run sets power to 0 at the start, not VILLAGE.startPower: every number below was
-//     measured on worship alone, and a free first fire shifts the dice of every seed.
-//   - costs (src/miracles/tuning.js TUNING.costs): fire 20, lightning 30. One fire every 2.1 minutes
-//     at the start, about one a minute once the village has grown. Measured over game seeds 1-50
-//     with chaos seeds 5001-5050: 1-8 paid fire casts per 10-minute run, 5.0 on average, and 13
-//     buildings lit (spread included) on average.
-//   - the stand-in rolls a fire every ~13 s and a lightning every ~25 s (15% and 8% of one act per
-//     ~2 s), so it spends power as soon as worship has paid for a cast. Before round 28 these acts
-//     were free: 32-58 fire casts (45 on average) and ~24 strikes in 10 minutes, about 1600 power
-//     and 9 times the fires worship paid for, which burnt down ~2 player buildings a minute.
-// The other acts (hand throws, some lethal; buildings knocked to hp 0; rain; blueprints; trees
-// removed) keep their frequencies and stay free: the hand costs no power, and rain here is a
-// fertility stand-in that never harms.
-function runChaos(gameSeed, chaosSeed, { minutes = 10, init = null, each = null } = {}) {
-  const game = newGame(gameSeed);
-  game.state.power = 0;
-  const { world } = game;
-  const vs = game.systems.village;
-  const M = game.systems.miracles;
-  const log = record(game);
-  init?.(game);
-  const rnd = createRng(chaosSeed);
-  const flights = new Map(); // villager id -> flight
-  const sampler = stepSampler(game, (v) => flights.has(v.id));
-  const site = world.sites.village;
-  let threw = null, nan = 0, ticks = 0, ignitions = 0, emptyRun = 0, longestEmpty = 0;
-  const casts = { fire: 0, lightning: 0 }, fizzles = { fire: 0, lightning: 0 };
-  const alight = new Set(); // buildings burning at the last tick: a building newly in it is one ignition
-  const finite = (e) => Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z);
-  try {
-    for (let i = 0; i < minutes * MIN; i++) {
-      ticks++;
-      game.tick(1 / 30);
-      sampler.tick();
-      emptyRun = vs.stats().player.population === 0 ? emptyRun + 1 : 0;
-      longestEmpty = Math.max(longestEmpty, emptyRun);
-      for (const kind of ['villager', 'wood', 'grain']) for (const e of world.query({ kind })) if (!finite(e)) nan++;
-      for (const b of world.query({ kind: 'building' })) {
-        if (b.burning > 0) { if (!alight.has(b.id)) { alight.add(b.id); ignitions++; } } else alight.delete(b.id);
-      }
-      for (const [vid, f] of flights) {
-        const e = world.get(vid);
-        if (!e) { flights.delete(vid); continue; }
-        f.t += 1 / 30;
-        const k = Math.min(1, f.t / f.dur);
-        const x = f.x0 + (f.x1 - f.x0) * k, y = f.y0 + (f.y1 - f.y0) * k;
-        world.move(e, x, y, world.heightAt(x, y) + 3 * Math.sin(Math.PI * k));
-        if (k < 1) continue;
-        flights.delete(vid);
-        if (world.ground[Math.floor(y) * world.w + Math.floor(x)] <= 1) { world.remove(vid); continue; }
-        world.move(e, x, y, world.heightAt(x, y));
-        if (f.lethal) e.hp = 0;
-        game.events.emit('landed', { entityId: vid, speed: f.lethal ? 12 : 2 });
-      }
-      each?.(game, i);
-      if (rnd.next() >= 1 / 60) continue; // about one act every 2 s
-      const roll = rnd.next();
-      const free = villagers(game).filter((v) => v.hp > 0 && !(v.dying > 0) && !v.held && !flights.has(v.id));
-      if (roll < 0.45) {
-        if (!free.length) continue;
-        const v = free[rnd.int(free.length)];
-        v.held = true;
-        game.events.emit('grab', { entityId: v.id, x: v.x, y: v.y, z: v.z });
-        v.held = false;
-        const x1 = Math.min(world.w - 1.5, Math.max(1.5, v.x + rnd.range(-7, 7))), y1 = Math.min(world.h - 1.5, Math.max(1.5, v.y + rnd.range(-7, 7)));
-        const f = { x0: v.x, y0: v.y, x1, y1, t: 0, dur: rnd.range(0.3, 2), lethal: rnd.next() < 0.1 };
-        // A flight at throwMin or faster is a throw, as the hand reports it, and sets no job (step 4:
-        // a slow drop sets a job for good).
-        const thrown = Math.hypot(x1 - v.x, y1 - v.y) / f.dur >= HAND.throwMin;
-        game.events.emit('release', { entityId: v.id, kind: 'villager', x: v.x, y: v.y, z: v.z + 2, vx: 0, vy: 0, vz: 0, thrown, shaken: false });
-        flights.set(v.id, f);
-      } else if (roll < 0.49) {
-        const bs = world.query({ kind: 'building' }).filter((b) => b.type !== 'temple' && b.stage !== 'wrecked');
-        if (bs.length) bs[rnd.int(bs.length)].hp = 0;
-      } else if (roll < 0.64) {
-        // a fire miracle on a building, paid from worship power (fizzles without it): the real fire
-        // system burns, spreads, wrecks and dies out on its own
-        const bs = world.query({ kind: 'building' });
-        const b = bs[rnd.int(bs.length)];
-        if (M.cast('fire', b.x, b.y)) casts.fire++; else fizzles.fire++;
-      } else if (roll < 0.72) {
-        // a lightning miracle on a villager, paid from worship power (fizzles without it)
-        if (!free.length) continue;
-        const v = free[rnd.int(free.length)];
-        if (M.cast('lightning', v.x, v.y)) casts.lightning++; else fizzles.lightning++;
-      } else if (roll < 0.82) {
-        const f = buildings(game, 'player', 'field')[0];
-        if (f) game.events.emit('rain', { x: f.x, y: f.y, r: 4, dt: 1 / 30 });
-      } else if (roll < 0.94) {
-        const kind = ['house', 'field', 'store', 'house'][rnd.int(4)];
-        const at = spotNear(vs, kind, site.x + rnd.int(9) - 4, site.y + rnd.int(9) - 4);
-        if (at) vs.placeBlueprint(kind, at[0], at[1]);
-      } else {
-        const trees = world.query({ kind: 'tree', x: site.x, y: site.y, r: 15 }).filter((t) => !t.held);
-        if (trees.length) world.remove(trees[rnd.int(trees.length)].id);
-      }
-    }
-  } catch (err) {
-    threw = err;
-  }
-  return { game, world, vs, log, sampler, threw, nan, ticks, ignitions, longestEmpty, casts, fizzles };
-}
-
-// ---------------------------------------------------------------------------------------------
-// 11. Chaos: 10 sim minutes of what the hand and miracles may do, from a seeded stand-in for the
-// player (the procedure above). Throws villagers anywhere (water sinks them, as the hand does), some
-// throws lethal, wrecks buildings, casts fire on buildings and lightning on villagers through the
-// real miracles system whenever worship has paid for them (fire spreads, wrecks and burns out on its
-// own), rain, blueprints, trees burnt away. The village must not throw, must keep positions finite
-// and steps legal, fire each death and destruction once, survive, and rebuild 2+ lost buildings.
-{
-  const { game, world, vs, log, sampler, threw, nan, ticks, ignitions, longestEmpty, casts, fizzles } = runChaos(3, 99);
-  check(!threw, `chaos: no exception in ${ticks} ticks${threw ? `: ${threw.stack || threw}` : ''}`);
-  check(nan === 0, `chaos: no NaN positions (${nan})`);
-  check(sampler.bad === 0 && sampler.steps > 1000, `chaos: ${sampler.steps} walking steps, all on walkable ground within 1 height${sampler.first ? ` (first bad: ${sampler.first})` : ''}`);
-  const died = log['villager-died'], des = log['building-destroyed'];
-  check(died.length > 0 && new Set(died.map((p) => p.id)).size === died.length, `chaos: villager-died fired once per villager (${died.length} deaths)`);
-  check(died.every((p) => !world.get(p.id)), 'chaos: every dead villager was removed');
-  check(des.length > 0 && new Set(des.map((p) => p.buildingId)).size === des.length, `chaos: building-destroyed fired once per building (${des.length})`);
-  check(log['building-complete'].length > 0, `chaos: blueprints still get built (${log['building-complete'].length})`);
-  check(ignitions > 0, `chaos: the real fire system lit buildings (${ignitions} ignitions)`);
-  const st = vs.stats();
-  check(st.player.population > 0, `chaos: the player village survives (${st.player.population} villagers, ${st.player.buildings} buildings, ${st.player.wrecked} wrecks)`);
-  check(longestEmpty <= (VILLAGE.settlerInterval + 1) * 30,
-    `chaos: the player village is never empty for longer than one settler interval (longest ${(longestEmpty / 30).toFixed(1)} s, limit ${VILLAGE.settlerInterval + 1} s)`);
-  const rebuilt = buildings(game, 'player').filter((b) => b.auto && b.stage === 'done').length;
-  check(rebuilt > 0, `chaos: the village rebuilt lost buildings itself (${rebuilt} re-placed and finished)`);
-  check(rebuilt >= 2, `chaos: with margin, 2+ lost buildings re-placed and finished at the end (${rebuilt})`);
-  const stuck = villagers(game).filter((v) => v.hp > 0 && !v.held && !vs.sim.paths.walkable(Math.floor(v.x), Math.floor(v.y)));
-  console.log(`  chaos end: player ${JSON.stringify(st.player)}; ${stuck.length} live villagers off walkable ground; longest empty ${(longestEmpty / 30).toFixed(1)} s; ${rebuilt} rebuilt; ` +
-    `paid casts fire ${casts.fire}, lightning ${casts.lightning} (fizzled ${fizzles.fire}, ${fizzles.lightning}); ${ignitions} building ignitions`);
-}
-
-// ---------------------------------------------------------------------------------------------
-// 12. Recovery after a fire, through the real fire system. Seeds 1-6: fire miracles on the player
-// village (the centre first, then standing buildings) until 3+ buildings are wrecked. Within 6 sim
-// minutes of the first cast the village clears the wrecks, re-places at least 2 of the lost
-// buildings near their old spots and finishes them, population is at least its pre-fire level minus
-// 2, no type ends with more buildings than before the fire, and no footprints overlap. The rival
-// village recovers from a fire the same way, in its own buildings.
-function fireUntilLost(game, owner, centre, minLost) {
-  const M = game.systems.miracles;
-  const lost = [];
-  game.events.on('building-destroyed', (p) => {
-    const b = game.world.get(p.buildingId);
-    if (b?.owner === owner) lost.push({ id: b.id, type: b.type, x: b.x, y: b.y });
-  });
-  let casts = 0, at = centre;
-  while (at && casts < 4) {
-    M.cast('fire', at.x, at.y, { free: true });
-    casts++;
-    game.clock.run(40 * 30, game.tick);
-    if (lost.length >= minLost) break;
-    at = buildings(game, owner).find((b) => b.stage === 'done' && b.type !== 'temple' && b.hp > 0.5 && !(b.burning > 0));
-  }
-  return { lost, casts };
-}
-/** Re-placed buildings of `owner`, finished, each matched to a different lost building of its type
- * whose old centre is within rebuildRadius + 1 tiles. */
-function rebuiltFor(game, owner, lost) {
-  const free = [...lost];
-  let n = 0;
-  for (const b of buildings(game, owner).filter((u) => u.auto && u.stage === 'done')) {
-    const i = free.findIndex((l) => l.type === b.type && Math.hypot(l.x - b.x, l.y - b.y) <= VILLAGE.rebuildRadius + 1);
-    if (i >= 0) { free.splice(i, 1); n++; }
-  }
-  return n;
-}
-const standingByType = (game, owner) => {
-  const m = {};
-  for (const b of buildings(game, owner)) if (b.stage !== 'wrecked') m[b.type] = (m[b.type] ?? 0) + 1;
-  return m;
-};
-const overlaps = (game) => {
-  const all = game.world.query({ kind: 'building' });
-  const clash = [];
-  for (const p of all) for (const q of all)
-    if (p.id < q.id && p.tx < q.tx + q.fw && q.tx < p.tx + p.fw && p.ty < q.ty + q.fh && q.ty < p.ty + p.fh) clash.push(`${p.type}#${p.id}/${q.type}#${q.id}`);
-  return clash;
-};
-{
-  const rows = [];
-  for (let seed = 1; seed <= 6; seed++) {
-    const game = newGame(seed);
-    const vs = game.systems.village;
-    game.clock.run(MIN, game.tick);
-    const pop0 = vs.stats().player.population;
-    const before = standingByType(game, 'player');
-    const t0 = vs.sim.time;
-    const site = game.world.sites.village;
-    vs.placeBlueprint('house', 3, 3); // in the sea: sets the player's lastReason to 'water'
-    const reason0 = vs.lastReason;
-    // Watch every write to lastReason. A re-placement that went through placeBlueprint would write null
-    // just before its 'building-placed' event. The value itself need not stay 'water': the rival's
-    // growth plan places through placeBlueprint too.
-    let reason = vs.sim.lastReason, nullWrite = false, autoPlaced = 0, autoTouched = 0, onRock = 0;
-    const rocks = liveRocks(game.world).length;
-    Object.defineProperty(vs.sim, 'lastReason', { configurable: true, enumerable: true, get: () => reason, set: (v) => { reason = v; if (v === null) nullWrite = true; } });
-    game.events.on('building-placed', (p) => {
-      const nb = game.world.get(p.buildingId);
-      if (nb?.auto) {
-        autoPlaced++; if (nullWrite) autoTouched++;
-        const inside = (q) => q.x >= nb.tx && q.x < nb.tx + nb.fw && q.y >= nb.ty && q.y < nb.ty + nb.fh;
-        if (liveRocks(game.world).some(inside)) onRock++; // the rocks validate() tests
-      }
-      nullWrite = false;
-    });
-    // A rock lands on the first lost building's spot as it falls: its re-placed blueprint must avoid it.
-    let rocked = false;
-    game.events.on('building-destroyed', (p) => {
-      const b = game.world.get(p.buildingId);
-      if (rocked || b?.owner !== 'player') return;
-      rocked = true;
-      game.world.spawn('rock', { x: b.x, y: b.y, z: game.world.heightAt(b.x, b.y), vx: 0, vy: 0, vz: 0, size: 1, grabbable: true, hp: 1 });
-    });
-    const { lost, casts } = fireUntilLost(game, 'player', { x: site.x + 0.5, y: site.y + 0.5 }, 3);
-    let firstTwo = null;
-    while (vs.sim.time - t0 < 6 * 60) {
-      game.tick(1 / 30);
-      if (firstTwo === null && rebuiltFor(game, 'player', lost) >= 2) firstTwo = vs.sim.time - t0;
-    }
-    const after = standingByType(game, 'player');
-    const extra = Object.keys(after).filter((k) => after[k] > (before[k] ?? 0)).map((k) => `${k} ${before[k] ?? 0} -> ${after[k]}`);
-    rows.push({
-      seed, casts, lost: lost.length, types: lost.map((l) => l.type).join('/'), rebuilt: rebuiltFor(game, 'player', lost), firstTwo,
-      pop0, pop: vs.stats().player.population, wrecks: vs.stats().player.wrecked, extra, clash: overlaps(game),
-      reason0, autoPlaced, autoTouched, rocks, onRock,
-    });
-  }
-  for (const r of rows) console.log(`  info: recovery seed ${r.seed}: ${r.casts} casts, lost ${r.lost} (${r.types}), rebuilt ${r.rebuilt}, 2 finished after ${r.firstTwo?.toFixed(0)} s, population ${r.pop0} -> ${r.pop}, ${r.wrecks} wrecks left`);
-  check(rows.every((r) => r.lost >= 3), `recovery: fire wiped 3+ player buildings on every seed (${rows.map((r) => `${r.seed}: ${r.lost}`).join(', ')})`);
-  check(rows.every((r) => r.firstTwo !== null && r.firstTwo <= 6 * 60), `recovery: 2+ lost buildings re-placed near their old spots and finished within 6 sim minutes (${rows.map((r) => `${r.seed}: ${r.rebuilt}`).join(', ')})`);
-  check(rows.every((r) => r.pop >= r.pop0 - 2), `recovery: population back to at least its pre-fire level minus 2 (${rows.map((r) => `${r.seed}: ${r.pop0} -> ${r.pop}`).join(', ')})`);
-  check(rows.every((r) => r.extra.length === 0), `recovery: no building type ends above its pre-fire count${rows.some((r) => r.extra.length) ? ` (${rows.filter((r) => r.extra.length).map((r) => `${r.seed}: ${r.extra.join(', ')}`).join('; ')})` : ''}`);
-  check(rows.every((r) => r.clash.length === 0), `recovery: no footprints overlap${rows.some((r) => r.clash.length) ? ` (${rows.map((r) => r.clash.join(', ')).join('; ')})` : ''}`);
-  check(rows.every((r) => r.wrecks === 0), `recovery: every wreck was cleared away (${rows.map((r) => `${r.seed}: ${r.wrecks}`).join(', ')})`);
-  check(rows.every((r) => r.rocks > 0 && r.onRock === 0),
-    `recovery: rocks stand on the island and no re-placed blueprint covers one (${rows.map((r) => `${r.seed}: ${r.rocks} rocks, ${r.onRock} of ${r.autoPlaced} on a rock`).join(', ')})`);
-  check(rows.every((r) => r.reason0 === 'water' && r.autoPlaced > 0 && r.autoTouched === 0),
-    `recovery: the village's own re-placements never write lastReason (${rows.map((r) => `${r.seed}: ${r.autoTouched} of ${r.autoPlaced}`).join(', ')})`);
-
-  // The rival village, in its own buildings.
-  const game = newGame(1);
-  const vs = game.systems.village;
-  game.clock.run(MIN, game.tick);
-  const before = standingByType(game, 'rival');
-  const t0 = vs.sim.time;
-  const rs = game.world.sites.rival;
-  const { lost } = fireUntilLost(game, 'rival', { x: rs.x + 0.5, y: rs.y + 0.5 }, 3);
-  game.clock.run(Math.max(0, Math.round((6 * 60 - (vs.sim.time - t0)) * 30)), game.tick);
-  const n = rebuiltFor(game, 'rival', lost);
-  const re = buildings(game, 'rival').filter((b) => b.auto);
-  const after = standingByType(game, 'rival');
-  // The rival also grows by its own plan, so its count may rise by the buildings that plan added.
-  check(lost.length >= 3 && n >= 2 && re.length >= n && re.every((b) => b.owner === 'rival'),
-    `recovery: the rival village re-places and finishes its own lost buildings (lost ${lost.length}: ${lost.map((l) => l.type).join('/')}; rebuilt ${n})`);
-  console.log(`  info: rival recovery: before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`);
-}
-
-// ---------------------------------------------------------------------------------------------
-// 13. Recovery never blocks or duplicates the player's own blueprints: a house placed on a fresh
-// wreck takes the lost house's place (no second house comes back), and a house placed over a
-// re-placed blueprint that has no wood yet succeeds and replaces it (again one house, not two).
-// With three houses lost and recovery under way, six player blueprints placed in a row are all
-// accepted (no cap on the player's own sites), keep every lost house on its rebuild path, and both
-// a re-placed house and a player blueprint get finished.
-{
-  const game = newGame(1);
-  const vs = game.systems.village;
-  game.clock.run(MIN, game.tick);
-  const houses0 = buildings(game, 'player', 'house').filter((b) => b.stage !== 'wrecked').length;
-  const [a, b] = buildings(game, 'player', 'house').filter((h) => h.stage === 'done');
-  const centre = (h) => [h.tx + ((h.fw - 1) >> 1), h.ty + ((h.fh - 1) >> 1)];
-  a.hp = 0;
-  game.tick(1 / 30);
-  const idA = vs.placeBlueprint('house', ...centre(a));
-  check(idA !== null && vs.lastReason === null, `a house placed on a fresh wreck is accepted (${vs.lastReason})`);
-  check(vs.sim.village('player').lost.every((r) => r.type !== 'house'), 'the placed house takes the lost house\'s place on the rebuild list');
-
-  b.hp = 0;
-  let auto = null;
-  const off = game.events.on('building-placed', (p) => { const e = game.world.get(p.buildingId); if (e?.auto && e.type === 'house') auto ??= e; });
-  for (let i = 0; i < 3 * MIN && !auto; i++) game.tick(1 / 30);
-  off();
-  check(auto && auto.stage === 'blueprint' && !(auto.woodHave > 0) && auto.tx === b.tx && auto.ty === b.ty,
-    `the lost house comes back as a blueprint on its old footprint once its wreck is cleared (${auto ? `${auto.stage}, wood ${auto.woodHave}, at ${auto.tx},${auto.ty} vs ${b.tx},${b.ty}` : 'none'})`);
-  const idB = auto ? vs.placeBlueprint('house', ...centre(auto)) : null;
-  check(idB !== null && auto && !game.world.get(auto.id), `the player may place a house over a re-placed blueprint with no wood yet (${vs.lastReason})`);
-  game.clock.run(4 * MIN, game.tick);
-  const houses = buildings(game, 'player', 'house').filter((h) => h.stage !== 'wrecked');
-  check(houses.length === houses0 && houses.every((h) => !h.auto), `no house is rebuilt twice (${houses0} houses before, ${houses.length} after, ${houses.filter((h) => h.auto).length} re-placed)`);
-  check(game.world.get(idA)?.stage === 'done' && game.world.get(idB)?.stage === 'done', 'both player-placed houses got built');
-  check(overlaps(game).length === 0, `no footprints overlap (${overlaps(game).join(', ')})`);
-
-  // The player's own blueprints and recovery do not block each other. Three houses are lost; once
-  // recovery has re-placed one (a re-placed blueprint open, the others waiting), six player
-  // blueprints of other kinds placed in a row, none of them built yet, are all accepted (no cap on
-  // the player's own sites); they leave the rebuild of all three houses in place (each lost house is
-  // still waiting or re-placed: one placed over a re-placed blueprint with no wood yet sends that
-  // house back to waiting, as above); and within 4 sim minutes the village finishes both a
-  // re-placed house and one of the player's six.
-  const site = game.world.sites.village;
-  const isSite = (u) => (u.stage === 'blueprint' || u.stage === 'building') && u.hp > 0;
-  const autoHouses = () => buildings(game, 'player', 'house').filter((u) => u.auto && u.stage !== 'wrecked');
-  const lostHouses = () => vs.sim.village('player').lost.filter((r) => r.type === 'house').length;
-  const doomed = buildings(game, 'player', 'house').filter((u) => u.stage === 'done').slice(0, 3);
-  for (const h of doomed) h.hp = 0;
-  for (let i = 0; i < 2 * MIN && !autoHouses().some(isSite); i++) game.tick(1 / 30);
-  const autoBefore = autoHouses().filter(isSite).length, lostBefore = lostHouses();
-  check(doomed.length === 3 && autoBefore >= 1 && lostBefore >= 1 && autoBefore + lostBefore === 3,
-    `recovery is under way when the player starts placing (${doomed.length} houses lost: ${autoBefore} re-placed and open, ${lostBefore} waiting)`);
-  const ownOpen = () => buildings(game, 'player').filter((u) => !u.auto && isSite(u)).length;
-  const own0 = ownOpen();
-  const kinds = ['store', 'field', 'store', 'store', 'field', 'store'];
-  const ids = [];
-  const got = kinds.map((kind, i) => {
-    const at = spotNear(vs, kind, site.x + [-3, 3, 0, 0, -3, 3][i], site.y + [0, 0, -3, 3, 3, -3][i]);
-    const id = at ? vs.placeBlueprint(kind, at[0], at[1]) : null;
-    if (id !== null) ids.push(id);
-    return id !== null ? 'ok' : `${kind} refused: ${at ? vs.lastReason : 'no valid spot'}`;
-  });
-  check(got.every((g) => g === 'ok') && ownOpen() === own0 + kinds.length,
-    `six player blueprints in a row are all accepted beside recovery (${got.join(', ')}; player sites open ${own0} -> ${ownOpen()})`);
-  const autoAfter = autoHouses().length, lostAfter = lostHouses();
-  check(autoAfter + lostAfter === 3, `the player's six blueprints leave the rebuild of all 3 lost houses in place (${autoAfter} re-placed, ${lostAfter} waiting)`);
-  game.clock.run(4 * MIN, game.tick);
-  const autoDone = autoHouses().filter((u) => u.stage === 'done').length;
-  const ownDone = ids.filter((id) => game.world.get(id)?.stage === 'done').length;
-  check(autoDone >= 1 && ownDone >= 1,
-    `4 sim minutes later both paths moved: ${autoDone} re-placed houses finished, ${ownDone} of the player's six finished (re-placed open ${autoHouses().filter(isSite).length}, still lost ${lostHouses()})`);
-  check(overlaps(game).length === 0, `no footprints overlap after recovery and the player's six (${overlaps(game).join(', ')})`);
-}
-
-// ---------------------------------------------------------------------------------------------
 // 14. Settlers: with fewer than settlerMinPop villagers and a temple, settlers arrive at the temple
 // one per settlerInterval until the village is back to settlerMinPop; none while it is that big.
 {
   const game = newGame(1);
   const vs = game.systems.village;
+  buildings(game, 'player', 'store')[0].grain = 0; // no births: everyone new is a settler
   const temple = buildings(game, 'player', 'temple')[0];
   const ring = (v) => Math.hypot(Math.max(temple.tx - v.x, 0, v.x - (temple.tx + temple.fw)), Math.max(temple.ty - v.y, 0, v.y - (temple.ty + temple.fh)));
   const known = new Set(villagers(game).map((v) => v.id));
@@ -913,6 +465,7 @@ const overlaps = (game) => {
   const arrivals = [];
   let reachedAt = null;
   for (let i = 0; i < 2 * MIN; i++) {
+    for (const st of buildings(game, 'player', 'store')) st.grain = 0;
     game.tick(1 / 30);
     for (const v of villagers(game, 'player')) if (!known.has(v.id)) { known.add(v.id); arrivals.push({ t: vs.sim.time, d: ring(v), pop: vs.stats().player.population }); }
     if (reachedAt === null && vs.stats().player.population >= VILLAGE.settlerMinPop) reachedAt = vs.sim.time;
@@ -937,35 +490,10 @@ const overlaps = (game) => {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 15. Fire on the player village every 60 s for 10 sim minutes (seed 4), each cast on the most
-// central standing building that is not the temple: the village ends with at least settlerMinPop
-// villagers and still finishes 2+ buildings in the last 5 minutes.
-{
-  const game = newGame(4);
-  const vs = game.systems.village;
-  const site = game.world.sites.village;
-  const done = [];
-  game.events.on('building-complete', (p) => { if (p.owner === 'player') done.push(vs.sim.time); });
-  const t0 = vs.sim.time;
-  let casts = 0, destroyed = 0;
-  game.events.on('building-destroyed', () => destroyed++);
-  for (let m = 0; m < 10; m++) {
-    const b = buildings(game, 'player').filter((u) => u.type !== 'temple' && u.stage === 'done' && u.hp > 0)
-      .sort((a, c) => Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(c.x - site.x, c.y - site.y) || a.id - c.id)[0];
-    if (b && game.systems.miracles.cast('fire', b.x, b.y, { free: true })) casts++;
-    game.clock.run(MIN, game.tick);
-  }
-  const pop = vs.stats().player.population;
-  const late = done.filter((t) => t - t0 > 5 * 60).length;
-  console.log(`  info: fire every 60 s: ${casts} casts, ${destroyed} destroyed, population ${pop}, ${late} of ${done.length} completions in the last 5 minutes`);
-  check(casts === 10 && pop >= VILLAGE.settlerMinPop && late >= 2,
-    `fire every 60 s for 10 minutes: ${casts} casts, ${destroyed} destroyed, ${pop} villagers left (floor ${VILLAGE.settlerMinPop}), ${late} of ${done.length} completions in the last 5 minutes (want 2+)`);
-}
-
-// ---------------------------------------------------------------------------------------------
-// 16. Temples are stone (VILLAGE.templeMinHp): rocks thrown through the hand and the creature's
-// smash chip the player and rival temples but never take them to hp 0 or wreck them. Control: the
-// same throws wreck a house. (Since round 43 no hp write takes a temple below the floor: hp 0 set
+// 16. The player's temple is safe (VILLAGE.templeMinHp): rocks thrown through the hand chip it but never
+// wreck it. The rival's falls to them, lies in ruins and is raised again by its own people
+// (src/village/ruin.js). The creature's smash never brings a temple down. Control: the
+// same throws wreck a house. (No hp write takes the player's below the floor: hp 0 set
 // directly in section 7, lightning and fire in "temples survive lightning and fire" below.)
 {
   const game = newGame(2);
@@ -990,15 +518,24 @@ const overlaps = (game) => {
   for (const owner of ['player', 'rival']) {
     const t = buildings(game, owner, 'temple')[0];
     const low = pelt(t);
-    check(t.hp < 1 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked' && world.get(t.id) === t,
+    if (owner === 'player') check(t.hp < 1 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked' && world.get(t.id) === t,
       `${owner} temple under six thrown rocks: chipped to ${t.hp.toFixed(2)}, lowest ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
+    else {
+      check(low === 0 && world.get(t.id) === t && log['building-destroyed'].filter((p) => p.buildingId === t.id).length === 1, `the rival temple falls under six thrown rocks and its ruin stays (${t.stage})`);
+      const poor = game.state.town.rivalSplendour;
+      let work = 0, up = 0;
+      for (let i = 0; i < 480 && !up; i++) { game.clock.run(30, game.tick); if (t.stage === 'building') work++; if (t.stage === 'done') up = i + 1; }
+      game.clock.run(60, game.tick);
+      check(up >= 60 && work >= 30 && t.hp > 0.9, `its people raise it again over minutes (${up} s, ${work} s of them under scaffold, hp ${t.hp.toFixed(2)})`);
+      check(game.state.town.rivalSplendour >= poor + 20, `and its splendour comes back (${poor} -> ${game.state.town.rivalSplendour})`);
+    }
   }
 
   // the creature, sent to the rival village (without that order it smashes nothing, and never anything
   // of the player's: check-creature), set on the temple there and offered only smash:building on it
   const cs = game.systems.creature;
   cs.setup();
-  const t = buildings(game, 'rival', 'temple')[0];
+  const t = buildings(game, 'rival', 'temple')[0], fell = log['building-destroyed'].length;
   t.hp = 1;
   const send = () => game.events.emit('tether', { creatureId: cs.entity.id, x: t.x, y: t.y });
   world.move(cs.entity, t.x, t.y, world.heightAt(t.x, t.y));
@@ -1017,52 +554,7 @@ const overlaps = (game) => {
   cs.debug.candidateFilter = null;
   check(smashes >= 2 && low >= VILLAGE.templeMinHp - 1e-9 && t.stage !== 'wrecked',
     `creature sent to smash the rival temple: ${smashes} smashes, lowest hp ${low.toFixed(2)} (floor ${VILLAGE.templeMinHp}), ${t.stage}`);
-  check(!log['building-destroyed'].some((p) => world.get(p.buildingId)?.type === 'temple'), 'no temple was destroyed by throws or smashes');
-}
-
-// ---------------------------------------------------------------------------------------------
-// 17. Recovery sweep: the section 11 chaos procedure on 10 more seeds (SWEEP: game seed g with chaos
-// seed 1000 + g, g = 1..10), everything measured at the end of the 10 chaos minutes (no calm period
-// after). In every seed: the player village never has more than VILLAGE.rebuildSites re-placed
-// (lost-building) sites open at once; it finishes 2+ re-placed lost buildings while the chaos runs
-// and has 2+ of them standing finished at the end; at the end its stores hold wood
-// or grain (only standing, finished stores count; the temple holds no stock); it has 3+ villagers;
-// the chaos god cast at least one paid fire or lightning (so a run where every cast fizzled, an
-// easy run, fails); and every walking step was legal throughout.
-{
-  const SWEEP = [[1, 1001], [2, 1002], [3, 1003], [4, 1004], [5, 1005], [6, 1006], [7, 1007], [8, 1008], [9, 1009], [10, 1010]];
-  const isOpen = (b) => (b.stage === 'blueprint' || b.stage === 'building') && b.hp > 0;
-  const rows = [];
-  for (const [g, c] of SWEEP) {
-    let maxAuto = 0, autoDone = 0;
-    const r = runChaos(g, c, {
-      init: (game) => game.events.on('building-complete', (p) => {
-        const b = game.world.get(p.buildingId);
-        if (b?.auto && b.owner === 'player') autoDone++;
-      }),
-      each: (game) => { maxAuto = Math.max(maxAuto, buildings(game, 'player').filter((b) => b.auto && isOpen(b)).length); },
-    });
-    const pb = buildings(r.game, 'player');
-    const stores = pb.filter((b) => b.type === 'store' && b.stage === 'done' && b.hp > 0);
-    const wood = stores.reduce((s, b) => s + (b.wood ?? 0), 0), grain = stores.reduce((s, b) => s + (b.grain ?? 0), 0);
-    const standing = pb.filter((b) => b.auto && b.stage === 'done').length;
-    const own = pb.filter((b) => !b.auto && isOpen(b)).length;
-    rows.push({ g, c, threw: r.threw, bad: r.sampler.bad, first: r.sampler.first, maxAuto, autoDone, standing, own, wood, grain,
-      pop: r.vs.stats().player.population, casts: r.casts });
-  }
-  for (const r of rows) {
-    console.log(`  info: sweep ${r.g}/${r.c}: ${r.pop} villagers, wood ${r.wood}, grain ${r.grain}, ${r.standing} re-placed standing, ${r.autoDone} re-placed finished, ` +
-      `most re-placed sites open ${r.maxAuto}, ${r.own} other sites open; paid casts fire ${r.casts.fire}, lightning ${r.casts.lightning}`);
-  }
-  const per = (f) => rows.map((r) => `${r.g}/${r.c}: ${f(r)}`).join(', ');
-  check(rows.every((r) => !r.threw), `sweep: no exception${rows.some((r) => r.threw) ? ` (${rows.filter((r) => r.threw).map((r) => `${r.g}/${r.c}: ${r.threw.stack || r.threw}`).join('; ')})` : ''}`);
-  check(rows.every((r) => r.maxAuto <= VILLAGE.rebuildSites), `sweep: never more than ${VILLAGE.rebuildSites} re-placed sites open (most: ${per((r) => r.maxAuto)})`);
-  check(rows.every((r) => r.autoDone >= 2), `sweep: 2+ re-placed lost buildings finished during the chaos (${per((r) => r.autoDone)})`);
-  check(rows.every((r) => r.standing >= 2), `sweep: 2+ re-placed lost buildings standing finished at the end of the chaos (${per((r) => r.standing)})`);
-  check(rows.every((r) => r.wood > 0 || r.grain > 0), `sweep: wood or grain in the stores at the end of the chaos (${per((r) => `wood ${r.wood} grain ${r.grain}`)})`);
-  check(rows.every((r) => r.pop >= 3), `sweep: 3+ villagers at the end of the chaos (${per((r) => r.pop)})`);
-  check(rows.every((r) => r.casts.fire + r.casts.lightning > 0), `sweep: the chaos god cast paid miracles in every seed (${per((r) => `fire ${r.casts.fire} lightning ${r.casts.lightning}`)})`);
-  check(rows.every((r) => r.bad === 0), `sweep: every walking step legal${rows.some((r) => r.bad) ? ` (${rows.filter((r) => r.bad).map((r) => `${r.g}/${r.c}: ${r.first}`).join('; ')})` : ''}`);
+  check(!log['building-destroyed'].slice(fell).some((p) => world.get(p.buildingId)?.type === 'temple'), 'the giant brought no temple down');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1155,6 +647,7 @@ const overlaps = (game) => {
 {
   const game = newGame(1);
   const { world } = game;
+  buildings(game, 'player', 'store')[0].wood = 0; // or nobody goes cutting
   game.clock.run(30 * 30, game.tick);
   const cutter = villagers(game, 'player').find((v) => v.job === 'forester' && !v.carry) ?? villagers(game, 'player').find((v) => v.job === 'forester');
   const at = (v) => ({ x: Math.floor(v.x) + 0.5, y: Math.floor(v.y) + 0.5 });
@@ -1169,6 +662,8 @@ const overlaps = (game) => {
   for (let i = 0; i < 40 * 30 && !picked; i++) { game.tick(1 / 30); picked = !!flying.carriedBy || !world.get(flying.id); }
   check(picked, 'in flight: the same wood is picked up once it has landed (the check above can fail)');
 
+  buildings(game, 'player', 'store')[0].wood = 0;
+  game.systems.village.sim.setDay(0.5); // a morning, with the working day ahead
   const trees = () => world.query({ kind: 'tree' });
   const felled = (flag) => {
     const before = new Set(trees().map((t) => t.id));
@@ -1277,399 +772,4 @@ for (const kind of ['wood', 'grain']) for (const seed of [1, 2]) {
     `blueprint influence: tile ${spot} beside a store blueprint ${far.d.toFixed(1)} tiles from the temple is "${whenBlueprint ?? 'ok'}" while it is a blueprint and "${whenDone ?? 'ok'}" once finished`);
 }
 
-// ---------------------------------------------------------------------------------------------
-// 19. Step 3 economy (docs/gameplay-spec.md): one store for grain, wood and ore with a cap on each;
-// a finite mine near each village that miners work while the ore stock is under oreTarget;
-// foresters replant; saplings grow; forests spread back toward their starting size; rain seeds
-// saplings and the rain miracle grows them; a store wreck salvages its ore; the same seed replays
-// the same forests and stocks.
-{
-  const game = newGame(1);
-  const vs = game.systems.village, { world } = game;
-  const mine = buildings(game, 'player', 'mine')[0];
-  const playerOreCarried = () => world.query({ kind: 'ore' }).filter((it) => world.get(it.carriedBy)?.owner === 'player').reduce((s, it) => s + it.amount, 0);
-  game.clock.run(2 * MIN, game.tick);
-  const s2 = vs.stats().player;
-  check(s2.jobs.miner >= 1 && s2.ore > 0 && VILLAGE.mineOre - mine.ore === s2.oreMined && s2.ore + playerOreCarried() === s2.oreMined,
-    `miners carry ore from the mine to the store (${s2.jobs.miner} miners, store ore ${s2.ore} + ${playerOreCarried()} carried, mine ${mine.ore} of ${VILLAGE.mineOre}, mined ${s2.oreMined})`);
-  game.clock.run(6 * MIN, game.tick);
-  const s8 = vs.stats().player;
-  check(s8.ore >= VILLAGE.oreTarget && s8.ore <= VILLAGE.oreTarget + VILLAGE.minersPerMine * VILLAGE.oreLoad && s8.jobs.miner === 0,
-    `with nothing to spend ore on, mining stops at oreTarget (ore ${s8.ore}, target ${VILLAGE.oreTarget}, ${s8.jobs.miner} miners)`);
-  // A villager dropped at the mine becomes a miner.
-  const v = villagers(game, 'player').find((u) => u.hp > 0 && u.job !== 'miner');
-  world.move(v, mine.x, mine.y, world.heightAt(mine.x, mine.y));
-  game.events.emit('landed', { entityId: v.id, speed: 0.5 });
-  check(v.job === 'miner' && v.byHand, `a villager dropped at the mine mines (${v.job}, by hand ${v.byHand})`);
-  // The mine is no finished building of the town: it does not widen where the player may build.
-  // Spots within 3 tiles of it that neither temple nor any other finished building reaches stay out
-  // of range.
-  const others = world.query({ kind: 'building' }).filter((b) => b.stage === 'done' && b.type !== 'mine');
-  const temples = others.filter((b) => b.type === 'temple');
-  const reached = (x, y) => temples.some((t) => Math.hypot(t.x - x, t.y - y) <= VILLAGE.influenceR) ||
-    others.some((b) => Math.hypot(b.x - x, b.y - y) <= VILLAGE.buildingInfluenceR);
-  const spots = [];
-  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (!reached(mine.x + dx, mine.y + dy)) spots.push([mine.x + dx, mine.y + dy]);
-  const widened = spots.filter(([x, y]) => vs.sim.inTown(x, y));
-  check(spots.length >= 5 && widened.length === 0, `the mine does not extend the village influence (${widened.length} of ${spots.length} spots beside it count as town)`);
-}
-{
-  // The mine runs out: its last ore goes to the store, it says so once, and no one mines it after.
-  const game = newGame(2);
-  const vs = game.systems.village, { world } = game;
-  const mine = buildings(game, 'player', 'mine')[0];
-  mine.ore = 250;
-  let empties = 0;
-  game.events.on('mine-empty', (p) => { if (p.buildingId === mine.id) empties++; });
-  game.clock.run(4 * MIN, game.tick);
-  const s = vs.stats().player;
-  check(mine.ore === 0 && empties === 1 && s.ore === 250 && s.jobs.miner === 0,
-    `a mine worked out: ore ${mine.ore} left, ${empties} mine-empty event, all 250 in the store (${s.ore}), ${s.jobs.miner} miners after`);
-  // Loose ore in the village is still brought in once the mine is worked out (Codex review, PR #9:
-  // only miners take loose ore, and none were dealt without ore in a mine).
-  const store = buildings(game, 'player', 'store').find((b) => b.stage === 'done');
-  const at = { x: store.x + 3, y: store.y + 2 };
-  const pile = world.spawn('ore', { x: at.x, y: at.y, z: world.heightAt(at.x, at.y), vx: 0, vy: 0, vz: 0, amount: 250, grabbable: true, carriedBy: null, madeBy: 'village' });
-  const o0 = vs.stats().player.ore;
-  game.clock.run(2 * MIN, game.tick);
-  check(!world.get(pile.id) && vs.stats().player.ore === o0 + 250, `with the mine worked out, a 250-ore pile in the village is carried to the store (${world.get(pile.id) ? 'still lying' : 'taken'}, store ${o0} -> ${vs.stats().player.ore})`);
-  // Ore within workRadius of the village centre but outside the influence (beside the mine, which
-  // stands outside it) is brought in as well.
-  const vill = vs.sim.village('player');
-  let byMine = null;
-  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
-    const x = Math.floor(mine.x) + dx + 0.5, y = Math.floor(mine.y) + dy + 0.5;
-    if (!byMine && Math.hypot(x - vill.cx, y - vill.cy) <= VILLAGE.workRadius && !vs.sim.inTown(x, y) && vs.sim.paths.walkable(Math.floor(x), Math.floor(y))) byMine = { x, y };
-  }
-  const minePile = byMine && world.spawn('ore', { x: byMine.x, y: byMine.y, z: world.heightAt(byMine.x, byMine.y), vx: 0, vy: 0, vz: 0, amount: 100, grabbable: true, carriedBy: null, madeBy: 'village' });
-  const oM = vs.stats().player.ore;
-  if (minePile) game.clock.run(2 * MIN, game.tick);
-  check(minePile && !world.get(minePile.id) && vs.stats().player.ore === oM + 100,
-    `a 100-ore pile by the mine, outside the influence, is carried in (${!minePile ? 'no spot found' : world.get(minePile.id) ? 'still lying' : 'taken'}, store ${oM} -> ${vs.stats().player.ore})`);
-  // Ore by an outlying store, past workRadius of the village centre but inside the influence, is
-  // brought in too (Codex review, PR #9: only ore within workRadius of the centre was). Stores are
-  // placed outward, each counted as finished, until one stands more than 2 tiles past workRadius.
-  const R = VILLAGE.workRadius + 12;
-  let edge = null;
-  for (let n = 0; n < 6 && !edge; n++) {
-    let far = null;
-    for (let ty = Math.floor(vill.cy) - R; ty <= vill.cy + R; ty++) for (let tx = Math.floor(vill.cx) - R; tx <= vill.cx + R; tx++) {
-      const d = Math.hypot(tx + 0.5 - vill.cx, ty + 0.5 - vill.cy);
-      if ((!far || d > far.d) && vs.validate('store', tx, ty).ok) far = { tx, ty, d };
-    }
-    if (!far) break;
-    const b = world.get(vs.placeBlueprint('store', far.tx, far.ty));
-    b.stage = 'done';
-    if (far.d > VILLAGE.workRadius + 2) edge = b;
-  }
-  let spot = null;
-  for (let dy = -3; dy <= 3 && edge; dy++) for (let dx = -3; dx <= 3; dx++) {
-    const x = Math.floor(edge.x) + dx + 0.5, y = Math.floor(edge.y) + dy + 0.5;
-    const d = Math.hypot(x - vill.cx, y - vill.cy);
-    if (d > VILLAGE.workRadius + 1 && vs.sim.inTown(x, y) && vs.sim.paths.walkable(Math.floor(x), Math.floor(y)) && (!spot || d > spot.d)) spot = { x, y, d };
-  }
-  const outer = spot && world.spawn('ore', { x: spot.x, y: spot.y, z: world.heightAt(spot.x, spot.y), vx: 0, vy: 0, vz: 0, amount: 250, grabbable: true, carriedBy: null, madeBy: 'village' });
-  const o1 = vs.stats().player.ore;
-  if (outer) game.clock.run(3 * MIN, game.tick);
-  check(outer && !world.get(outer.id) && vs.stats().player.ore === o1 + 250,
-    `a 250-ore pile by an outlying store ${spot?.d.toFixed(1) ?? '?'} tiles from the village centre is carried in (${!outer ? 'no outlying spot found' : world.get(outer.id) ? 'still lying' : 'taken'}, store ${o1} -> ${vs.stats().player.ore})`);
-  // Ore past workRadius and outside the influence stays where it lies: no miner is dealt for it.
-  let beyond = null;
-  for (let dy = -8; dy <= 8 && edge; dy++) for (let dx = -8; dx <= 8; dx++) {
-    const x = Math.floor(edge.x) + dx + 0.5, y = Math.floor(edge.y) + dy + 0.5;
-    const d = Math.hypot(x - edge.x, y - edge.y);
-    if (Math.hypot(x - vill.cx, y - vill.cy) > VILLAGE.workRadius + 1 && !vs.sim.inTown(x, y) && vs.sim.paths.walkable(Math.floor(x), Math.floor(y)) && (!beyond || d < beyond.d)) beyond = { x, y, d };
-  }
-  const away = beyond && world.spawn('ore', { x: beyond.x, y: beyond.y, z: world.heightAt(beyond.x, beyond.y), vx: 0, vy: 0, vz: 0, amount: 250, grabbable: true, carriedBy: null, madeBy: 'village' });
-  let maxMiners = 0;
-  for (let t = 0; away && t < 3 * MIN; t++) { game.tick(1 / 30); maxMiners = Math.max(maxMiners, vs.stats().player.jobs.miner); }
-  check(away && world.get(away.id) && maxMiners === 0,
-    `a 250-ore pile outside the influence and past workRadius stays (${!away ? 'no spot found' : world.get(away.id) ? 'still lying' : 'taken'}, ${beyond?.d.toFixed(1) ?? '?'} tiles from the edge store, at most ${maxMiners} miners)`);
-}
-{
-  // The store's cap: grain beyond storeCap is not taken in, and with every store full of grain no one
-  // farms (the crop waits in the fields).
-  const game = newGame(3);
-  const vs = game.systems.village, { world } = game;
-  const store = buildings(game, 'player', 'store')[0];
-  store.grain = VILLAGE.storeCap - 30;
-  let most = 0;
-  for (let i = 0; i < 3 * MIN; i++) { game.tick(1 / 30); most = Math.max(most, store.grain); }
-  const s = vs.stats().player;
-  check(most <= VILLAGE.storeCap && store.grain >= VILLAGE.storeCap - 30 - 400 && s.jobs.farmer === 0,
-    `a store never holds more than storeCap grain (most ${most}, cap ${VILLAGE.storeCap}), and a full store sends no one to farm (${s.jobs.farmer} farmers)`);
-}
-{
-  // Foresters replant: every tree felled outside town land has a sapling of its kind where it stood;
-  // trees felled on town land (either village's influence) leave it clear for building, as before
-  // step 3. Saplings grow 1/treeGrowTime a second.
-  const game = newGame(1);
-  const { world } = game;
-  const vs = game.systems.village;
-  const before = new Map(world.query({ kind: 'tree' }).map((t) => [t.id, { x: t.x, y: t.y, species: t.species, town: vs.sim.inTown(t.x, t.y) }]));
-  game.clock.run(3 * MIN, game.tick);
-  const gone = [...before].filter(([id]) => !world.get(id)).map(([, t]) => t);
-  const now = world.query({ kind: 'tree' });
-  const sapling = (t) => now.some((n) => !before.has(n.id) && n.species === t.species && Math.abs(n.x - t.x) < 1e-9 && Math.abs(n.y - t.y) < 1e-9);
-  const wild = gone.filter((t) => !t.town), town = gone.filter((t) => t.town);
-  check(wild.length >= 2 && wild.every(sapling), `foresters replant: ${wild.filter(sapling).length} of ${wild.length} trees felled outside town land have a sapling of their kind on their spot`);
-  check(town.length >= 2 && !town.some(sapling), `trees felled on town land are not replanted (${town.filter(sapling).length} of ${town.length})`);
-  const young = now.filter((t) => !before.has(t.id) && t.growth < 0.4);
-  const g0 = new Map(young.map((t) => [t.id, t.growth]));
-  game.clock.run(60 * 30, game.tick);
-  const grew = young.filter((t) => world.get(t.id) && Math.abs(t.growth - g0.get(t.id) - 60 / VILLAGE.treeGrowTime) < 0.01);
-  check(young.length > 0 && grew.length === young.filter((t) => world.get(t.id)).length,
-    `saplings grow ${(60 / VILLAGE.treeGrowTime).toFixed(2)} a minute (${grew.length} of ${young.length})`);
-  // A sapling the hand moves keeps growing where it is set down; a moved grown tree felled by a
-  // forester is not replanted where it lay.
-  const s0 = young.find((t) => world.get(t.id));
-  s0.held = true; game.tick(1 / 30); s0.held = false; s0.uprooted = true;
-  const g1 = s0.growth;
-  game.clock.run(30 * 30, game.tick);
-  check(s0.growth > g1 + 0.1, `a sapling picked up and set down keeps growing (${g1.toFixed(3)} -> ${s0.growth.toFixed(3)})`);
-}
-/** Clears up to n trees far from both villages (a wild wood), as the hand would, and returns them. */
-function clearWood(game, n) {
-  const { world } = game;
-  const far = (t) => Math.min(Math.hypot(t.x - world.sites.village.x, t.y - world.sites.village.y), Math.hypot(t.x - world.sites.rival.x, t.y - world.sites.rival.y));
-  const list = world.query({ kind: 'tree' }).filter((t) => far(t) > 30).sort((a, b) => a.y - b.y || a.x - b.x).slice(0, n);
-  for (const t of list) removeTree(world, t);
-  return list;
-}
-function forestRun(seed) {
-  const game = newGame(seed);
-  const vs = game.systems.village, { world } = game;
-  const cap = vs.stats().treeCap;
-  const cleared = clearWood(game, 60);
-  const known = new Set(world.query({ kind: 'tree' }).map((t) => t.id));
-  // Spots of the trees standing now: a new tree on one of them is a forester's replanting, not spread.
-  const spot = (t) => `${t.x},${t.y}`;
-  const stood = new Set(world.query({ kind: 'tree' }).map(spot));
-  const fresh = [];
-  let most = 0, bad = [];
-  for (let i = 0; i < 6 * MIN; i++) {
-    game.tick(1 / 30);
-    if (i % 30) continue;
-    const trees = world.query({ kind: 'tree' });
-    most = Math.max(most, trees.length);
-    for (const t of trees) {
-      if (known.has(t.id)) continue;
-      known.add(t.id);
-      if (stood.has(spot(t))) continue; // replanted
-      fresh.push(t);
-      const tx = Math.floor(t.x), ty = Math.floor(t.y);
-      const nearB = buildings(game, 'player').concat(buildings(game, 'rival')).some((b) => Math.max(0, Math.hypot(Math.max(b.tx - t.x, 0, t.x - (b.tx + b.fw)), Math.max(b.ty - t.y, 0, t.y - (b.ty + b.fh)))) <= VILLAGE.spreadClear);
-      if (world.ground[ty * W + tx] !== 3 || nearB || vs.sim.inTown(t.x, t.y)) bad.push(`${t.x.toFixed(1)},${t.y.toFixed(1)}`);
-    }
-  }
-  return { game, cap, cleared, fresh, most, bad, trees: world.query({ kind: 'tree' }).map((t) => `${t.x.toFixed(3)},${t.y.toFixed(3)},${t.species},${t.growth.toFixed(4)}`).join(';'), stats: JSON.stringify(vs.stats()) };
-}
-{
-  const a = forestRun(4), b = forestRun(4);
-  const spread = a.fresh.filter((t) => !a.cleared.some((c) => Math.abs(c.x - t.x) < 1e-9 && Math.abs(c.y - t.y) < 1e-9));
-  check(spread.length >= 10 && a.most <= a.cap, `forests spread back: ${spread.length} saplings seeded in 6 minutes after 60 trees were cleared, never more than the ${a.cap} the island started with (most ${a.most})`);
-  check(a.bad.length === 0, `seeded saplings stand on grass, clear of buildings and off town land${a.bad.length ? ` (${a.bad.slice(0, 5).join(' ')})` : ''}`);
-  check(a.trees === b.trees && a.stats === b.stats, 'the same seed replays the same forests, stocks and jobs');
-}
-{
-  // A rock anywhere on a tile keeps saplings off it, wherever on the tile the seed lands (Codex
-  // review, PR #9: from a corner point the old radius-1 search missed a rock in the opposite corner).
-  const game = newGame(1);
-  const vs = game.systems.village, { world } = game;
-  let tile = null;
-  for (let ty = 20; ty < W - 20 && !tile; ty++) for (let tx = 20; tx < W - 20 && !tile; tx++)
-    if (vs.sim.seedable(tx + 0.5, ty + 0.5) && vs.sim.seedable(tx + 0.01, ty + 0.01)) tile = { tx, ty };
-  const rock = world.spawn('rock', { x: tile.tx + 0.99, y: tile.ty + 0.99, vx: 0, vy: 0, vz: 0, size: 1, grabbable: true, hp: 1 });
-  check(!vs.sim.seedable(tile.tx + 0.01, tile.ty + 0.01) && !vs.sim.seedable(tile.tx + 0.5, tile.ty + 0.5),
-    `no sapling on a tile with a rock in its far corner (tile ${tile.tx},${tile.ty}, rock at +0.99)`);
-  world.remove(rock.id);
-  check(vs.sim.seedable(tile.tx + 0.01, tile.ty + 0.01), 'the same tile takes a sapling once the rock is gone');
-}
-{
-  // Rain seeds saplings on free grass under the cloud, and the rain miracle grows them.
-  const game = newGame(5);
-  const vs = game.systems.village, { world } = game;
-  const cleared = clearWood(game, 80);
-  const c = cleared[40];
-  const ids = new Set(world.query({ kind: 'tree' }).map((t) => t.id));
-  game.state.power = VILLAGE.powerCap;
-  const cast = game.systems.miracles.cast('rain', c.x, c.y);
-  game.clock.run(5 * 30, game.tick);
-  const early = world.query({ kind: 'tree', x: c.x, y: c.y, r: 4 }).filter((t) => !ids.has(t.id));
-  game.clock.run(5 * 30, game.tick);
-  const sprouts = world.query({ kind: 'tree', x: c.x, y: c.y, r: 4 }).filter((t) => !ids.has(t.id));
-  const parentless = sprouts.filter((t) => !world.query({ kind: 'tree', x: t.x, y: t.y, r: 2.9 }).some((o) => o !== t && ids.has(o.id)));
-  check(cast && sprouts.length >= 2, `rain seeds saplings under the cloud (${sprouts.length} in 10 s, ${parentless.length} with no grown tree beside them)`);
-  // Saplings there by mid-rain have 5 s of it left: 5 x growthRate (0.08/s) on top of treeGrowTime.
-  check(early.length && early.every((t) => t.growth > 0.35), `the rain miracle grows its saplings (${early.length} sprouted in the first 5 s, growth ${early.map((t) => t.growth.toFixed(2)).join(' ')} at 10 s)`);
-  check(vs.stats().trees <= vs.stats().treeCap, 'rain never grows the island past its starting tree count');
-}
-{
-  // A blueprint placed over a store wreck sets down the wreck's salvage, as clearing it would.
-  const game = newGame(2);
-  const vs = game.systems.village, { world } = game;
-  const store = buildings(game, 'player', 'store')[0];
-  Object.assign(store, { grain: 1000, ore: 400 });
-  const wood = Math.floor((store.woodHave + store.wood) * VILLAGE.salvageShare);
-  store.hp = 0;
-  game.tick(1 / 30);
-  const at = { x: store.x, y: store.y };
-  const id = vs.placeBlueprint('store', store.tx + 1, store.ty + 1);
-  const piles = (kind) => world.query({ kind, x: at.x, y: at.y, r: 0.5 }).reduce((s, it) => s + it.amount, 0);
-  check(id !== null && !world.get(store.id) && piles('grain') === 750 && piles('ore') === 300 && piles('wood') === wood,
-    `a blueprint over a store wreck leaves its salvage (grain ${piles('grain')}, ore ${piles('ore')}, wood ${piles('wood')})`);
-}
-{
-  // A store wreck: clearing it salvages salvageShare of its ore as a pile on its spot.
-  const game = newGame(1);
-  const { world } = game;
-  const store = buildings(game, 'player', 'store')[0];
-  store.ore = 1000;
-  store.hp = 0;
-  game.tick(1 / 30);
-  const at = { x: store.x, y: store.y };
-  let pile = null;
-  for (let i = 0; i < 5 * MIN && !pile; i++) {
-    game.tick(1 / 30);
-    if (!world.get(store.id)) pile = world.query({ kind: 'ore', x: at.x, y: at.y, r: 0.5 })[0] ?? 'none';
-  }
-  check(pile && pile !== 'none' && pile.amount === Math.floor(1000 * VILLAGE.salvageShare),
-    `clearing a store wreck leaves its ore salvage on the spot (${pile === 'none' ? 'none' : pile?.amount ?? 'wreck not cleared'}, want ${Math.floor(1000 * VILLAGE.salvageShare)})`);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Step 4: jobs by hand on top of automatic. A slow drop sets a job for good; a shake clears it; a
-// throw sets none; a job whose place is gone goes back to automatic; breeders bring births sooner.
-{
-  const game = newGame(1);
-  const vs = game.systems.village, { world } = game;
-  /** Lets villager v go at (x, y) as the hand reports it: `how` is 'drop', 'throw' or 'shake'. */
-  const letGo = (v, x, y, how = 'drop') => {
-    world.move(v, x, y, world.heightAt(x, y));
-    game.events.emit('release', { entityId: v.id, kind: 'villager', x, y, z: v.z, vx: 0, vy: 0, vz: 0, thrown: how === 'throw', shaken: how === 'shake' });
-    game.events.emit('landed', { entityId: v.id, speed: 0.5 });
-  };
-  const fields = buildings(game, 'player', 'field');
-  const autoFarmers = Math.min(fields.length, villagers(game, 'player').length);
-  // Four villagers dropped on the fields: more farmers than automatic assignment deals (one per field).
-  const four = villagers(game, 'player').filter((v) => v.job !== 'farmer').slice(0, 4);
-  four.forEach((v, i) => letGo(v, fields[i % fields.length].x, fields[i % fields.length].y));
-  check(four.every((v) => v.job === 'farmer' && v.byHand), `dropped on a field: a farmer by hand (${four.map((v) => `${v.job}/${v.byHand}`).join(', ')})`);
-  game.clock.run(3 * MIN, game.tick);
-  const farmers = vs.stats().player.jobs.farmer;
-  check(four.every((v) => v.job === 'farmer' && v.byHand) && farmers >= 4 && farmers > autoFarmers,
-    `a job set by hand outlasts the old 90 s lock and automatic assignment (after 3 min: ${farmers} farmers, automatic deals ${autoFarmers}; ${four.map((v) => v.job).join(', ')})`);
-  // The villagers show it: the village draws a hand-set villager with the glow, and only those.
-  game.systems.village.draw({});
-  const looks = (v, glow) => getSprite('villager', { job: v.job, pose: v.pose, frame: v.frame, facing: v.facing, owner: v.owner, glow });
-  const plain = villagers(game, 'player').find((v) => !v.byHand);
-  check(four[0].sprite === looks(four[0], true) && looks(four[0], true) !== looks(four[0], false) && plain.sprite === looks(plain, false),
-    'the village draws a hand-set villager with its glow and the others without');
-
-  // A shake clears the job and hands the villager back: landing by a field does not set it again.
-  const shaken = four[0];
-  letGo(shaken, fields[0].x, fields[0].y, 'shake');
-  check(!shaken.byHand, `a shake clears a hand-set job (by hand ${shaken.byHand})`);
-  game.clock.run(MIN, game.tick);
-  check(!shaken.byHand, `the shaken villager stays under automatic assignment (job ${shaken.job}, by hand ${shaken.byHand})`);
-  // A throw that lands by the mine sets no job.
-  const mine = buildings(game, 'player', 'mine')[0];
-  const thrown = villagers(game, 'player').find((v) => !v.byHand && v.job !== 'miner' && v.hp > 0);
-  const before = thrown.job;
-  letGo(thrown, mine.x, mine.y, 'throw');
-  check(thrown.job === before && !thrown.byHand, `a throw sets no job (${before} -> ${thrown.job}, by hand ${thrown.byHand})`);
-  // A job whose place is gone goes back to automatic assignment: a miner by hand at a worked-out mine.
-  letGo(thrown, mine.x, mine.y);
-  check(thrown.job === 'miner' && thrown.byHand, `a slow drop by the mine makes a miner by hand (${thrown.job}, ${thrown.byHand})`);
-  // A fire on the mine is not the mine gone (Codex review: usable() cleared the job while it burned).
-  mine.burning = 1;
-  game.clock.run(3 * 30, game.tick);
-  check(thrown.job === 'miner' && thrown.byHand, `a hand-set miner keeps the job while the mine burns (${thrown.job}, by hand ${thrown.byHand})`);
-  mine.burning = 0;
-  mine.ore = 0;
-  game.clock.run(3 * 30, game.tick);
-  check(!thrown.byHand, `a hand-set miner goes back to automatic once the mine is worked out (job ${thrown.job}, by hand ${thrown.byHand})`);
-}
-{
-  // Breeders: dropped on a house, or next to another adult away from any building; births come sooner.
-  const births = (breed) => {
-    const game = newGame(1);
-    const { world } = game;
-    const store = buildings(game, 'player', 'store')[0];
-    store.grain = 20000;
-    const houses = buildings(game, 'player', 'house');
-    const list = villagers(game, 'player').slice(0, breed);
-    list.forEach((v, i) => {
-      const h = houses[i % houses.length];
-      world.move(v, h.x, h.y, world.heightAt(h.x, h.y));
-      game.events.emit('release', { entityId: v.id, kind: 'villager', x: h.x, y: h.y, z: v.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    });
-    const ok = list.every((v) => v.job === 'breeder' && v.byHand);
-    const n0 = villagers(game, 'player').length;
-    game.clock.run(MIN, game.tick);
-    return { ok, born: villagers(game, 'player').length - n0, game };
-  };
-  const cap = KINDS.house.cap;
-  KINDS.house.cap = 20; // room in the houses, so births are paced by the timer alone
-  let base, bred;
-  try { base = births(0); bred = births(4); } finally { KINDS.house.cap = cap; }
-  check(bred.ok, 'villagers dropped on houses become breeders by hand');
-  check(bred.born >= 2 * base.born + 2, `breeders bring births sooner (1 minute: ${bred.born} born with 4 breeders, ${base.born} with none)`);
-  // Next to another adult, clear of every building and tree: a breeder too.
-  const game = bred.game, { world } = game;
-  const vs = game.systems.village;
-  const all = villagers(game, 'player');
-  const R = VILLAGE.dropRadius + 1;
-  const clear = (x, y) => world.query({ kind: 'building' }).every((b) => Math.hypot(b.x - x, b.y - y) > R + 3) &&
-    !world.query({ kind: 'tree', x, y, r: R + 1 }).length && vs.sim.paths.walkable(Math.floor(x), Math.floor(y));
-  const st = buildings(game, 'player', 'temple')[0];
-  let spot = null;
-  for (let r = 4; r < 30 && !spot; r++) for (let a = 0; a < 16 && !spot; a++) {
-    const x = st.x + Math.cos(a * Math.PI / 8) * r, y = st.y + Math.sin(a * Math.PI / 8) * r;
-    if (clear(x, y) && clear(x + 0.6, y)) spot = { x, y };
-  }
-  const host = all.find((v) => !v.byHand), guest = all.find((v) => v !== host && !v.byHand);
-  if (check(spot && host && guest, 'found open ground clear of buildings and trees, and two villagers')) {
-    world.move(host, spot.x, spot.y, world.heightAt(spot.x, spot.y));
-    world.move(guest, spot.x + 0.6, spot.y, world.heightAt(spot.x + 0.6, spot.y));
-    game.events.emit('release', { entityId: guest.id, kind: 'villager', x: guest.x, y: guest.y, z: guest.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(guest.job === 'breeder' && guest.byHand, `dropped next to another adult: a breeder (${guest.job})`);
-    // An adult still in the air (a group put out of the hand lands side by side) does not count.
-    const third = all.find((v) => v !== host && v !== guest && !v.byHand);
-    host.airborne = true;
-    const before = third.job;
-    world.move(third, spot.x - 0.6, spot.y, world.heightAt(spot.x - 0.6, spot.y));
-    game.events.emit('release', { entityId: third.id, kind: 'villager', x: third.x, y: third.y, z: third.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    host.airborne = false;
-    check(third.job === before && !third.byHand, `dropped next to an adult still in the air: no breeder (${before} -> ${third.job})`);
-  }
-  // A workplace in reach beats an adult standing closer: dropped 1.3 tiles off a field beside
-  // another villager, a farmer.
-  {
-    const field = buildings(game, 'player', 'field').find((b) => b.hp > 0);
-    const [x, y] = [field.tx + field.fw + 1.3, field.ty + 1.5];
-    const [stand, drop] = all.filter((v) => !v.byHand && !v.dying).slice(-2);
-    world.move(stand, x, y + 0.05, world.heightAt(x, y + 0.05));
-    world.move(drop, x, y, world.heightAt(x, y));
-    game.events.emit('release', { entityId: drop.id, kind: 'villager', x, y, z: drop.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(drop.job === 'farmer', `dropped by a field next to another adult: a farmer (${drop.job})`);
-  }
-  // A rival villager dropped by its temple takes the job, but under the rival's own automatic
-  // assignment: the player's hand never freezes the rival's jobs.
-  {
-    const rt = buildings(game, 'rival', 'temple')[0];
-    const rv = villagers(game, 'rival').find((v) => !v.dying && v.job !== 'worshipper');
-    const [x, y] = [rt.tx + rt.fw + 0.5, rt.ty + 1.5];
-    world.move(rv, x, y, world.heightAt(x, y));
-    game.events.emit('release', { entityId: rv.id, kind: 'villager', x, y, z: rv.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(rv.job === 'worshipper' && !rv.byHand, `a rival villager dropped by its temple prays, not set by hand (${rv.job}, by hand ${rv.byHand})`);
-  }
-  // With no house left standing, breeders go back to automatic assignment.
-  for (const h of buildings(game, 'player', 'house')) h.hp = 0;
-  game.clock.run(3 * 30, game.tick);
-  const left = villagers(game, 'player').filter((v) => v.job === 'breeder');
-  check(left.length === 0, `breeders go back to automatic once no house stands (${left.length} breeders left)`);
-}
-
-console.log(`check-village: ${passes} passed, ${fails.length} failed`);
-process.exitCode = fails.length ? 1 : 0;
+finish('check-village');

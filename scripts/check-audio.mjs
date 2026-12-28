@@ -1,6 +1,8 @@
 // Audio checks in node, no Web Audio: the event-to-sound map, rate limiting, voice caps, distance
 // attenuation, mute, the volume setting, first-gesture unlock with fake windows, and that update(dt) touches no DOM.
-// Synthesis itself is rendered and measured in the browser scenario (src/dev/scenarios/audio.js).
+// Also the music as written notes (scale, range, rests, no piece twice alike) and what the camera hears.
+// Synthesis itself is rendered and measured in the browser scenario (src/dev/scenarios/audio.js) and by
+// scripts/render-audio.mjs.
 //
 //   node scripts/check-audio.mjs
 //
@@ -15,6 +17,10 @@ import { LIMITS, AUDIO } from '../src/audio/config.js';
 import { AUDIO_EVENTS, mapEvent } from '../src/audio/map.js';
 import { attenuate, createSoundQueue } from '../src/audio/queue.js';
 import { muteFlag } from '../src/audio/player.js';
+import { MODES, THEMES } from '../src/audio/themes.js';
+import { compose, createScore, friendly, moodOf, pitch, REST } from '../src/audio/score.js';
+import { survey } from '../src/audio/ambience.js';
+import { bankOf } from '../src/audio/bank.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
@@ -74,37 +80,120 @@ section('event map', () => {
   const giant = world.spawn('creature', { x: 5.5, y: 5.5 });
   const house = world.spawn('building', { x: 2.5, y: 9.5 });
   const cases = [
-    ['grab', { entityId: rockOnLand.id, x: 4.5, y: 6.5, z: 6, vx: 0, vy: 0, vz: 0 }, ['grab']],
+    ['grab', { entityId: rockOnLand.id, x: 4.5, y: 6.5, z: 6, vx: 0, vy: 0, vz: 0 }, ['grab-rock']],
     ['release', { entityId: rockOnLand.id, x: 4.5, y: 6.5, z: 6, vx: 8, vy: 2, vz: 1 }, ['release']],
-    ['release', { entityId: rockOnLand.id, x: 4.5, y: 6.5, z: 6, vx: 0.1, vy: 0, vz: 0 }, []],
-    ['landed', { entityId: rockOnLand.id, speed: 9 }, ['landed']],
+    ['release', { entityId: rockOnLand.id, x: 4.5, y: 6.5, z: 6, vx: 0.1, vy: 0, vz: 0 }, ['set-down']],
+    ['release', { entityId: villager.id, x: 3.5, y: 3.5, z: 6, vx: 0.1, vy: 0, vz: 0, thrown: false }, ['set-down', 'voice-thanks']],
+    ['release', { entityId: villager.id, x: 3.5, y: 3.5, z: 6, vx: 9, vy: 0, vz: 3, thrown: true }, ['release', 'voice-wail']],
+    ['release', { kind: 'orb', miracle: 'rain', x: 4, y: 4, vx: 0, vy: 0, vz: 0 }, []],
+    ['grab', { entityId: villager.id }, ['grab-person']],
+    ['grab', { kind: 'tree', x: 4, y: 4 }, ['uproot']],
+    ['grab', { kind: 'wood', x: 4, y: 4 }, ['gather']],
+    ['grab', { kind: 'orb', miracle: 'fire', x: 4, y: 4 }, ['orb-pick']],
+    ['grab', { kind: 'dung', x: 4, y: 4 }, ['grab']],
+    ['shake', { count: 2, kind: 'wood' }, ['shake']],
+    ['tether', { creatureId: giant.id, x: 4, y: 4 }, ['tether']],
+    ['pour', { buildingId: house.id, amount: 3 }, ['pour']],
+    ['landed', { entityId: rockOnLand.id, speed: 9 }, ['landed-rock']],
+    ['landed', { kind: 'tree', x: 4, y: 4, speed: 9 }, ['landed-tree']],
+    ['landed', { kind: 'ore', x: 4, y: 4, speed: 9 }, ['landed-pile']],
+    ['landed', { entityId: villager.id, speed: 9 }, ['landed-person']],
+    ['landed', { entityId: house.id, speed: 9 }, ['landed']],
     ['landed', { entityId: rockInSea.id, speed: 9 }, ['splash']],
     ['landed', { entityId: rockOnLand.id, speed: 9, water: true }, ['splash']],
     ['landed', { entityId: rockOnLand.id, speed: 0.1 }, []],
     ['stroke', { creatureId: giant.id, strength: 0.7 }, ['stroke']],
-    ['slap', { creatureId: giant.id, strength: 1 }, ['slap']],
+    ['slap', { creatureId: giant.id, strength: 1 }, ['slap', 'giant-sad']],
     ['miracle-cast', { miracle: 'rain', x: 6, y: 6 }, ['miracle-rain']],
     ['miracle-cast', { miracle: 'fire', x: 6, y: 6 }, ['miracle-fire']],
     ['miracle-cast', { miracle: 'heal', x: 6, y: 6 }, ['miracle-heal']],
     ['miracle-cast', { miracle: 'lightning', x: 6, y: 6 }, ['miracle-lightning']],
+    ['miracle-cast', { miracle: 'bounty', x: 6, y: 6 }, ['miracle-bounty']],
+    ['miracle-cast', { miracle: 'meteor', x: 6, y: 6 }, ['miracle-meteor']],
     ['miracle-cast', { miracle: 'nonsense', x: 6, y: 6 }, []],
+    ['heal', { x: 6, y: 6, r: 3 }, ['voice-thanks']],
+    ['tree-felled', { x: 4, y: 4 }, ['tree-felled']],
+    ['mine-empty', { buildingId: house.id }, ['mine-empty']],
+    ['reaction', { x: 4, y: 4, mood: 'awe' }, ['voice-awe']],
+    ['reaction', { x: 4, y: 4, mood: 'fear' }, ['voice-fear']],
+    ['migrants-leave', { count: 3, from: 'rival', x: 4, y: 4 }, ['voice-leave']],
+    ['migrants-arrive', { count: 3, x: 4, y: 4 }, ['voice-cheer']],
+    ['town-want', { need: 'food' }, ['want']],
+    ['landed', { entityId: house.id, speed: 7, kind: 'creature', x: 4, y: 4, by: 'ship' }, ['giant-lands']],
+    ['landed', { entityId: -1, speed: 14, kind: 'rock', x: 4, y: 4, water: false, by: 'nature' }, ['lava-bomb']],
+    ['building-destroyed', { kind: 'temple', x: 4, y: 4 }, ['temple-falls']],
+    ['village-converted', { village: 'rival', how: 'scare' }, ['village-cowed']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.05, how: 'impress' }, ['belief-hearts']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.05, how: 'scare' }, ['belief-skulls']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.001, how: 'scare' }, []],
+    ['child-coming', { buildingId: house.id, owner: 'player', x: 4, y: 4, in: 4.6 }, ['child-coming']],
+    ['child-coming', { buildingId: house.id, owner: 'rival', x: 4, y: 4, in: 4.6 }, []],
+    ['child-born', { id: villager.id, owner: 'player', x: 4, y: 4 }, ['child-born']],
+    ['child-grown', { id: villager.id, owner: 'player', x: 4, y: 4 }, ['child-grown']],
+    ['bucket', { buildingId: house.id, x: 3, y: 3, z: 4, tx: 4, ty: 4 }, ['bucket']],
+    ['villager-saved', { id: villager.id, x: 4, y: 4 }, ['voice-thanks']],
+    ['giant-grow', { size: 1 }, ['giant-grow']],
+    ['feast', { x: 4, y: 4, how: 'awe' }, ['feast']],
+    ['feast', { x: 4, y: 4, how: 'fear' }, ['voice-chant']],
+    ['firework', { x: 4, y: 4, z: 9 }, ['firework']],
+    ['nature', { kind: 'blizzard', phase: 'warn' }, ['blizzard']],
+    ['nature', { kind: 'dryWind', phase: 'warn' }, ['dryWind']],
+    ['nature', { kind: 'eruption', phase: 'warn' }, ['volcano-warn']],
+    ['nature', { kind: 'eruption', phase: 'on' }, ['volcano-roar']],
+    ['nature', { kind: 'blizzard', phase: 'on' }, []],
+    ['nature', { kind: 'blizzard', phase: 'over' }, ['storm-over']],
+    ['ship-plank', { x: 4, y: 4 }, ['pour']],
+    ...['ship-begin', 'ship-stage', 'ship-ready', 'ship-bell', 'ship-call', 'aboard'].map((n) => [n, { x: 4, y: 4, stage: 1, count: 1 }, [n]]),
+    ...['ship-sail', 'island-reached', 'landed-ashore'].map((n) => [n, { x: 4, y: 4, island: 1 }, [n]]),
     ['miracle-fizzle', { miracle: 'rain', x: 6, y: 6, cost: 15, power: 3 }, ['miracle-fizzle']],
     ['building-destroyed', { buildingId: house.id, kind: 'house' }, ['building-destroyed']],
     ['building-placed', { buildingId: house.id, kind: 'house' }, ['building-placed']],
-    ['building-complete', { buildingId: house.id, kind: 'house' }, ['building-complete']],
+    ['building-complete', { buildingId: house.id, kind: 'house', owner: 'player' }, ['building-complete', 'voice-cheer']],
+    ['building-complete', { buildingId: house.id, kind: 'house', owner: 'rival' }, ['building-complete']],
     ['villager-died', { id: villager.id, cause: 'thrown' }, ['villager-died']],
     ['villager-died', { id: 99999, cause: 'gone' }, ['villager-died']],
+    ['act', { actor: 'creature', verb: 'haul', x: 4, y: 4 }, ['giant-grunt']],
     ['village-converted', { village: 'rival' }, ['village-converted']],
+    ['tale-open', { id: 'sheep', x: 6, y: 6 }, ['tale-open']],
+    ['giant-skill', { key: 'water:field', x: 6, y: 6 }, ['giant-grow']],
+    ['giant-habit', { habit: 'dawn', x: 6, y: 6 }, ['giant-grunt']],
+    ['giant-five', { x: 6, y: 6 }, ['giant-five']],
+    ['giant-gift', { x: 6, y: 6 }, ['tale-open']],
+    ['giant-cairn', { n: 2, x: 6, y: 6 }, ['tale-pin']],
+    ['mighty', { x: 6, y: 6 }, ['mighty', 'belief-hearts']],
+    ['delight', { what: 'song', x: 6, y: 6, r: 6 }, ['voice-cheer', 'belief-hearts']],
+    ['record-harvest', { x: 6, y: 6, amount: 300 }, ['voice-cheer']],
+    ['tale-done', { id: 'sheep', kind: 'kind', x: 6, y: 6 }, ['tale-done']],
+    ['tale-honk', { x: 6, y: 6 }, ['tale-honk']],
+    ['tale-pin', { x: 6, y: 6 }, ['tale-pin']],
+    ['need-open', { id: 1, kind: 'dry', side: 'kind', x: 6, y: 6 }, ['need-open']],
+    ['need-met', { id: 1, kind: 'dry', side: 'kind', x: 6, y: 6, by: 'rain' }, ['need-met']],
+    ['need-met', { id: 2, kind: 'march', side: 'cruel', x: 6, y: 6, by: 'fire' }, ['need-met-cruel']],
+    ['need-over', { id: 1, kind: 'dry', side: 'kind', x: 6, y: 6 }, ['need-over']],
+    ['rival-lure', { count: 2 }, ['rival-lure']],
+    ...[['begins', 'great-begins'], ['won', 'great-won'], ['lost', 'great-lost']].map(([how, sound]) => ['rival-great', { what: 'big', how, x: 6, y: 6 }, [sound]]),
+    ['rival-come', { x: 6, y: 6, prank: 'sack' }, ['rival-come']],
+    ['rival-beaten', { x: 6, y: 6, how: 'swat' }, ['rival-beaten']],
+    ['rival-away', { x: 6, y: 6, what: 'sack' }, ['rival-laugh']],
+    ...[['grumble', 'rival-grumble'], ['yelp', 'rival-yelp'], ['bonk', 'rival-bonk'], ['snap', 'rival-snap'], ['tug', 'rival-tug'], ['bolt', 'rival-zap'], ['frog', 'rival-frog'], ['baa', 'rival-baa'], ['squeeze', 'rival-squeeze'], ['bow', 'rival-bow'], ['help', 'voice-wail'], ['creak', 'rival-creak'], ['pump', 'rival-pump'], ['leak', 'rival-leak'], ['boing', 'rival-boing'], ['raspberry', 'rival-raspberry'], ['whoosh', 'mighty']]
+      .map(([what, sound]) => ['rival-act', { x: 6, y: 6, what }, [sound]]),
+    ['rival-act', { x: 6, y: 6, what: 'nonsense' }, []],
+    ['miracle-caught', { x: 6, y: 6, miracle: 'rain' }, ['miracle-rain', 'rival-snap']],
+    ['worship-back', { x: 6, y: 6, amount: 6 }, ['belief-hearts']],
+    ['belief-lost', { x: 6, y: 6, amount: 0.02 }, ['belief-lost']],
     ['act', { actor: 'player', verb: 'throw' }, []],
   ];
   const seen = new Set();
   for (const [type, payload, want] of cases) {
-    game.tick(1); // one long tick: every rate limit and voice from earlier cases has cleared
+    game.tick(6); // one long tick: every rate limit and voice from earlier cases has cleared
     const got = emitTick(game, [[type, payload]]);
     ok(JSON.stringify(got) === JSON.stringify(want), `${type} ${JSON.stringify(payload)} -> ${JSON.stringify(want)} (got ${JSON.stringify(got)})`);
     for (const s of got) seen.add(s);
   }
-  for (const id of SOUND_IDS) ok(seen.has(id), `sound ${id} is reachable from some event`);
+  // no event: the motion layer and the giant's footfalls call hit(), the system watches the hand and the giant
+  const byHand = ['hover', 'swing', 'giant-snore', 'revel'], drawn = ['chop', 'hammer', 'pick', 'giant-step', 'pond'];
+  for (const id of drawn) { game.tick(1); audioOf(game).hit(id, 4, 4); game.tick(STEP); ok(audioOf(game).history.at(-1).sound === id, `hit('${id}') is heard`); }
+  for (const id of SOUND_IDS) ok(seen.has(id) || drawn.includes(id) || byHand.includes(id), `sound ${id} is reachable from some event`);
   for (const type of AUDIO_EVENTS) ok(cases.some(([t, , w]) => t === type && w.length), `event ${type} has a sound`);
 
   // positions: entity lookup and explicit x/y
@@ -116,6 +205,8 @@ section('event map', () => {
   ok(mapEvent('landed', null, world) === null && mapEvent('release', undefined, world) === null, 'null payloads make no sound and do not throw');
 
   // speed scaling
+  const softly = mapEvent('landed', { x: 4, y: 4, kind: 'villager', speed: 10.4, soft: true }, world), hard1 = mapEvent('landed', { x: 4, y: 4, kind: 'villager', speed: 10.4 }, world);
+  ok(softly.intensity < 0.2 && hard1.intensity > 0.8, 'somebody put down gently does not land like somebody thrown');
   const slow = mapEvent('release', { x: 4, y: 4, vx: 2, vy: 0, vz: 0 }, world);
   const fast = mapEvent('release', { x: 4, y: 4, vx: 30, vy: 0, vz: 0 }, world);
   ok(slow.gain < fast.gain && slow.intensity < fast.intensity && fast.intensity === 1, `whoosh scales with speed (gain ${slow.gain.toFixed(2)} < ${fast.gain.toFixed(2)}, intensity capped at 1)`);
@@ -133,25 +224,25 @@ section('rate limiting: 20 landed in one tick', () => {
   const a = audioOf(game);
   const req0 = a.stats.requested;
   const got = emitTick(game, burst);
-  ok(got.length === 1 && got[0] === 'landed', `one thud from a 20-event burst in one tick (got ${got.length})`);
+  ok(got.length === 1 && got[0] === 'landed-rock', `one thud from a 20-event burst in one tick (got ${got.length})`);
   ok(a.stats.requested - req0 === 20, '20 requests counted');
   const r = a.history[a.history.length - 1];
   ok(Math.abs(r.intensity - 11 / AUDIO.fullSpeed) < 1e-9, `the loudest landing wins (intensity ${r.intensity.toFixed(3)})`);
-  ok(a.queue.voiceCount('landed') === 1, 'one landed voice live');
+  ok(a.queue.voiceCount('landed-rock') === 1, 'one landed voice live');
 });
 
 section('rate limiting: 20 landed over 20 ticks', () => {
   const game = newGame();
   const rock = game.world.spawn('rock', { x: 4.5, y: 4.5 });
   const a = audioOf(game);
-  const lim = LIMITS.landed;
+  const lim = LIMITS['landed-rock'];
   const times = [];
   let maxLive = 0;
   for (let i = 0; i < 20; i++) {
     game.events.emit('landed', { entityId: rock.id, speed: 10 });
     game.tick(STEP);
     for (const h of a.history) if (h.tick === a.queue.ticks) times.push(h.time);
-    maxLive = Math.max(maxLive, a.queue.voiceCount('landed'));
+    maxLive = Math.max(maxLive, a.queue.voiceCount('landed-rock'));
   }
   const gaps = times.slice(1).map((t, i) => t - times[i]);
   ok(times.length >= 2 && times.length < 20, `burst thinned (${times.length} of 20 played)`);
@@ -159,8 +250,8 @@ section('rate limiting: 20 landed over 20 ticks', () => {
   ok(maxLive <= lim.maxVoices, `live landed voices <= ${lim.maxVoices} (max ${maxLive})`);
   ok(maxLive === lim.maxVoices && a.stats.voices > 0, `voice cap reached and enforced (${a.stats.voices} dropped for voices)`);
   // after the sounds end, voices free up
-  game.tick(1);
-  ok(a.queue.voiceCount('landed') === 0, 'voices free once their sounds end');
+  game.tick(1.5);
+  ok(a.queue.voiceCount('landed-rock') === 0, 'voices free once their sounds end');
 });
 
 section('total voice cap', () => {
@@ -170,6 +261,15 @@ section('total voice cap', () => {
     for (const c of all) q.push({ ...c });
     q.update(0.3, null);
     ok(q.voiceCount() <= AUDIO.maxVoicesTotal, `round ${i}: live voices ${q.voiceCount()} <= ${AUDIO.maxVoicesTotal}`);
+  }
+  { // details stop short of the cap, so a miracle always finds room
+    const r = createSoundQueue(), names = SOUND_IDS.filter((id) => LIMITS[id].small);
+    for (let i = 0; i < 6; i++) { for (const sound of names) r.push({ sound, gain: 1, intensity: 1, positional: false, delay: 1 }); r.update(0.1, null); }
+    ok(r.voiceCount() === AUDIO.maxVoicesTotal - AUDIO.reserve, `small sounds leave ${AUDIO.reserve} places free (${r.voiceCount()} live)`);
+    r.push({ sound: 'miracle-fire', gain: 1, intensity: 1, positional: false });
+    r.update(STEP, null);
+    ok(r.voiceCount('miracle-fire') === 1, 'a miracle is heard over a full house of details');
+    ok(new Set(r.history.map((h) => h.seed)).size === r.history.length, 'every play has its own seed');
   }
   ok(q.stats.totalVoices > 0, `total cap dropped requests (${q.stats.totalVoices})`);
   ok(q.queue.length <= AUDIO.maxQueue && q.history.length <= AUDIO.maxHistory, 'queue and history stay bounded');
@@ -212,6 +312,77 @@ section('distance attenuation', () => {
   ok(near1.length === 1 && far.length === 0 && fading.length === 1, 'on-screen plays, far off-screen skipped, near off-screen plays');
   ok(a.stats.distance === before + 1, 'far sound counted as a distance drop');
   ok(a.history[a.history.length - 1].gain < 0.5, `near off-screen sound is quieter (gain ${a.history[a.history.length - 1].gain.toFixed(2)})`);
+});
+
+section('music: the score', () => {
+  for (const [id, T] of Object.entries(THEMES)) for (const part of ['A', 'B']) {
+    const bars = T[part].tune.split('|').map((b) => b.trim().split(/\s+/).reduce((n, w) => n + +w.split(':')[1], 0));
+    ok(bars.length === 8 && T[part].chords.length === 8 && bars.every((n) => n === T.bar), `${id} ${part}: 8 bars of ${T.bar} beats with 8 chords (${bars})`);
+  }
+  { // the feast is danced to: a step is 0.9 s, and every bar of the tune falls on one
+    const steps = compose('reel', 3).chords.slice(0, 40).map((c) => c.t);
+    ok(steps.every((t, i) => Math.abs(t - steps[0] - i * 0.9) < 0.002), `40 bars of the reel keep the crowd's step (${(steps[39] - steps[0]).toFixed(3)} s for 39)`);
+  }
+  const groups = { 'snow-day': 1, 'snow-calm': 1, 'dust-day': 1, 'dust-calm': 1, 'ash-day': 1, 'ash-calm': 1, feast: 1, kneel: 1, sea: 1, tavern: 2, evening: 2, day: 3, dawn: 2, night: 2, cruel: 2, rival: 2 };
+  for (const [g, n] of Object.entries(groups)) ok(Object.values(THEMES).filter((T) => T.hour === g).length >= n, `${g} has at least ${n} themes`);
+  for (const id of Object.keys(THEMES)) {
+    const a = compose(id, 11, { tone: 'kind' }), b = compose(id, 12, { tone: 'kind' }), again = compose(id, 11, { tone: 'kind' });
+    ok(JSON.stringify(a) === JSON.stringify(again), `${id}: a seed gives the same piece`);
+    ok(JSON.stringify(a.notes) !== JSON.stringify(b.notes), `${id}: another seed plays it differently`);
+    const scale = new Set(MODES[a.mode].map((s) => (a.home + s) % 12)), pitched = a.notes.filter((n) => n.midi > 0);
+    ok(pitched.length > (THEMES[id].form ? 40 : 60) && pitched.every((n) => scale.has(n.midi % 12)), `${id}: every one of ${pitched.length} notes is in its scale`);
+    ok(pitched.every((n) => n.midi >= 33 && n.midi <= 96), `${id}: nothing too low or shrill (${Math.min(...pitched.map((n) => n.midi))} to ${Math.max(...pitched.map((n) => n.midi))})`);
+    ok(a.notes.every((n, i) => n.t >= 0 && n.len > 0 && n.vel > 0 && n.vel <= 1 && (i === 0 || n.t >= a.notes[i - 1].t)) && a.length > a.notes.at(-1).t, `${id}: notes in order, inside the piece`);
+    ok(a.length > (THEMES[id].hour === 'sea' ? 15 : 40) && a.length < 200 && a.rest >= REST.min && a.rest <= REST.max, `${id}: ${a.length.toFixed(0)} s, then ${a.rest.toFixed(0)} s of rest`);
+  }
+  ok(pitch(60, 'major', 7) === 72 && pitch(60, 'major', -1) === 59, 'degrees wrap by octaves');
+  const score = createScore(4), day = moodOf({ seconds: 300 }), ids = Array.from({ length: 12 }, () => score.next(day).id);
+  ok(ids.every((id, i) => i === 0 || id !== ids[i - 1]) && new Set(ids).size >= 3, `a theme never follows itself (${ids.join(' ')})`);
+  ok(moodOf({ seconds: 0 }).hour === 'evening' && moodOf({ seconds: 140 }).hour === 'night' && moodOf({ seconds: 235 }).hour === 'dawn' && day.hour === 'day' && moodOf({ seconds: 470 }).hour === 'evening', 'the music follows the hours');
+  for (const sky of ['snow', 'dust', 'ash']) {
+    const got = Array.from({ length: 6 }, () => score.next(moodOf({ seconds: 300, sky }))), own = got.filter((p) => THEMES[p.id].hour === `${sky}-day`);
+    ok(own.length === 3 && got.every((p, i) => !i || p.id !== got[i - 1].id), `under ${sky}: every other piece is the island's own (${got.map((p) => p.id).join(' ')})`);
+  }
+  { // an effect is moved to a note the music agrees with
+    const p = compose('lamps', 2), five = friendly(p), scale = MODES[p.mode].map((s) => (p.home + s) % 12);
+    ok(five.length === 5 && five.every((n) => scale.includes(n)), 'bright effects are tuned to five notes of the scale');
+  }
+  ok(THEMES[score.next(moodOf({ seconds: 300, alignment: -0.8 })).id].hour === 'cruel' && THEMES[score.next(moodOf({ seconds: 300, rival: true })).id].hour === 'rival', 'a cruel god and the other village have their own themes');
+  ok(moodOf({ alignment: 0 }).key === moodOf({ alignment: 0.9, seconds: 140 }).key && moodOf({ alignment: -0.9 }).key !== moodOf({}).key, 'kindness and the hour do not cut a piece short; cruelty does');
+});
+
+section('what the camera hears', () => {
+  const game = newGame(), w = game.world, view = (x, y, halfW = 160) => { const p = { sx: (x - y) * 16, sy: (x + y) * 8 - 32 }; return { cx: p.sx, cy: p.sy, halfW, halfH: halfW * 0.56 }; };
+  const land = survey(game, view(3, 8, 40), 0.7), shore = survey(game, view(13, 8, 40), 0.7);
+  ok(land.sea.level < 0.2 && shore.sea.level > 0.6, `the sea is heard at sea (${land.sea.level.toFixed(2)} on land, ${shore.sea.level.toFixed(2)} at sea)`);
+  ok(land.murmur.level === 0 && land.leaves.level === 0 && land.fire.level === 0, 'an empty field has no people, leaves or fire');
+  for (let i = 0; i < 20; i++) { w.spawn('villager', { x: 5, y: 8 }); w.spawn('tree', { x: 3, y: 8 }); }
+  const busy = survey(game, view(3, 8), 0.7), late = survey(game, view(3, 8), 0.3), high = survey(game, view(3, 8, 480), 0.7);
+  ok(busy.murmur.level > 0.3 && busy.leaves.level > 0.1 && busy.murmur.pan > 0, `people and trees are heard, people to the right (${busy.murmur.pan.toFixed(2)})`);
+  ok(late.murmur.level < busy.murmur.level && late.crickets.level > 0.3 && busy.crickets.level === 0, 'at night people quiet down and crickets start');
+  ok(high.murmur.level < busy.murmur.level && high.wind.level > busy.wind.level, 'from high up: less village, more wind');
+  w.spawn('building', { x: 4, y: 8, type: 'tavern', stage: 'done', hp: 1 });
+  ok(survey(game, view(3, 8), 0).inn.level === 0, 'an empty tavern has no music');
+  for (let i = 0; i < 3; i++) w.spawn('villager', { x: 4, y: 9, pose: i ? 'sip' : 'chat' });
+  const inn = survey(game, view(3, 8), 0), innFar = survey(game, view(3, 8, 480), 0);
+  ok(inn.inn.level > 0.5 && innFar.inn.level < inn.inn.level / 3 && inn.talk.length === 1, `its band is loud close by (${inn.inn.level.toFixed(2)}, ${innFar.inn.level.toFixed(2)} from high up)`);
+  w.sky = 'snow';
+  ok(survey(game, view(3, 8), 0.3).crickets.level === 0 && survey(game, view(3, 8), 0.7).gale.level > 0, 'no crickets in the snow, a thin wind instead');
+  w.sky = null;
+  w.spawn('building', { x: 3, y: 8, burning: 1 });
+  ok(survey(game, view(3, 8), 0.7).fire.level > 0.3, 'a burning house crackles');
+});
+
+section('the bank', () => {
+  const ctx = { sampleRate: 48000, createBuffer: (c, n, r) => ({ duration: n / r, copyToChannel() {} }) }, bank = bankOf(ctx);
+  bank.want(['tak', 'bells']);
+  while (!bank.has('bells')) bank.warm(20);
+  ok(!bank.has('gale'), 'a storm is not built before one comes');
+  bank.want(['gale']);
+  for (let i = 0; i < 200 && !bank.has('gale'); i++) bank.warm(20);
+  ok(bank.has('gale'), 'and is built when asked for');
+  const five = [0.1, 0.5, 0.9].map((turn) => { bank.get('lute:57'); bank.get('lute:60'); bank.get('lute:63'); return bank.note('lute', 60, turn).rate.toFixed(3); });
+  ok(new Set(five).size === 3, `the same note is plucked on three strings (${five.join(' ')})`);
 });
 
 section('mute and URL flag', () => {
@@ -340,48 +511,84 @@ section('draw without Web Audio never throws', () => {
 
   // a working fake AudioContext: created only on the first gesture, once
   let made = 0;
-  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
-  const node = () => ({ connect() {}, disconnect() {}, gain: param(), pan: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
+  // like the real one, it throws on a number that is not finite
+  const real = (...v) => { if (!v.every(Number.isFinite)) throw new TypeError('The provided float value is non-finite'); };
+  const param = () => {
+    let now = 0;
+    return {
+      get value() { return now; }, set value(v) { real(v); now = v; },
+      setTargetAtTime(v, t, tau) { real(v, t, tau); now = v; }, cancelScheduledValues: real, setValueAtTime: real, linearRampToValueAtTime: real, exponentialRampToValueAtTime: real,
+    };
+  };
+  const node = () => { const n = { connect() {}, disconnect() {}, start() {}, stop() {}, setPeriodicWave() {} }; for (const k of ['gain', 'pan', 'threshold', 'knee', 'ratio', 'attack', 'release', 'frequency', 'Q', 'detune', 'playbackRate']) n[k] = param(); return n; };
+  const gains = [];
   class FakeAC {
-    constructor() { made++; this.state = 'suspended'; this.currentTime = 0; this.destination = node(); }
-    createGain() { return node(); }
-    createDynamicsCompressor() { return node(); }
-    createStereoPanner() { return node(); }
+    constructor() {
+      made++;
+      Object.assign(this, { state: 'suspended', currentTime: 0, sampleRate: 48000, destination: node() });
+      for (const k of ['DynamicsCompressor', 'StereoPanner', 'WaveShaper', 'BiquadFilter', 'Convolver', 'Oscillator', 'BufferSource', 'PeriodicWave']) this[`create${k}`] = node;
+    }
+    createGain() { const n = node(); gains.push(n); return n; }
+    createBuffer(c, length, rate) { const d = Array.from({ length: c }, () => new Float32Array(length)); return { duration: length / rate, getChannelData: (i) => d[i], copyToChannel() {} }; }
     resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
   }
   withWindow(fakeWindow('', FakeAC), () => {
-    const w = globalThis.window;
-    const g = newGame();
-    for (let i = 0; i < 5; i++) { g.tick(STEP); g.systems.audio.draw({}); }
+    const w = globalThis.window, seenBy = {};
+    w.document = { hidden: false, addEventListener(type, fn) { seenBy[type] = fn; } };
+    const g = newGame(), a = g.systems.audio;
+    for (let i = 0; i < 5; i++) { g.tick(STEP); a.draw({}); }
     ok(made === 0, 'no AudioContext before a user gesture');
     w.fire('pointerdown');
     w.fire('keydown');
     ok(made === 1, `one AudioContext after gestures (made ${made})`);
+    a.player.warm = () => true; // the bank is built in real time; this check needs none of it
+    for (let i = 0; i < 6; i++) a.draw({}); // the desk, its rooms and the music are made one a frame
+    ok(a.player.ready, 'the sound is ready six frames after the first press');
     g.input.synth.keyDown('KeyM');
-    g.systems.audio.draw({});
-    ok(g.systems.audio.player.muted === true, 'KeyM reaches the player at frame time');
+    a.draw({});
+    ok(a.player.muted === true, 'KeyM reaches the player at frame time');
+    a.setMuted(false);
+    g.events.emit('building-placed', { x: 2, y: 2 });
+    g.tick(STEP);
+    a.draw({});
+    ok(a.player.played === 1, `a sound is played once the context runs (${a.player.played})`);
+    // every event once, the good news over the music, an hour of notes in every mood
+    const said = [], warn = console.warn;
+    console.warn = (m) => said.push(m);
+    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal', 'feast', 'crossing', 'nature', 'ship-ready', 'ship-sail']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
+    for (const [i, alignment] of [0, 0.8, -0.8].entries()) for (let t = 0; t < 400; t += 0.5) {
+      g.state.alignment = alignment;
+      a.player.ctx.currentTime = i * 400 + t;
+      if (t % 40 === 20) g.events.emit('migrants-arrive', {});
+      a.draw({});
+    }
+    console.warn = warn;
+    ok(said.length === 0 && a.player.music.pieces >= 6, `music plays through every mood without an error (${a.player.music.pieces} pieces${said.length ? `, ${said[0]}` : ''})`);
+    w.document.hidden = true; seenBy.visibilitychange();
+    ok(a.player.ctx.state === 'suspended', 'a hidden tab is silent');
+    w.document.hidden = false; seenBy.visibilitychange();
+    ok(a.player.ctx.state === 'running', 'and is heard again when it comes back');
+    a.player.ctx.state = 'suspended';
+    w.fire('pointerdown');
+    ok(a.player.ctx.state === 'running' && made === 1, 'a press wakes a context the browser stopped');
   });
 
-  // the volume setting drives the master gain, the first gain node made; mute still wins
-  const gains = [];
-  class GainAC extends FakeAC {
-    createGain() {
-      const n = node();
-      n.gain.setTargetAtTime = (v) => { n.gain.value = v; };
-      gains.push(n);
-      return n;
-    }
-  }
-  withWindow(fakeWindow('', GainAC), () => {
+  // the volume settings drive the desk: master is the first gain node made; mute still wins
+  gains.length = 0;
+  withWindow(fakeWindow('', FakeAC), () => {
     const g = newGame(), frame = () => g.systems.audio.draw({});
     g.settings.set('volume', 0.4);
     frame();
     globalThis.window.fire('pointerdown');
-    const master = gains[0].gain;
+    g.systems.audio.player.warm = () => true;
+    for (let i = 0; i < 6; i++) frame(); // the desk, its rooms and the music are made one a frame
+    const master = gains[0].gain, song = g.systems.audio.player.mixer.song.gain;
     ok(master.value === 0.4, `the context starts at the volume setting (${master.value})`);
     g.settings.set('volume', 0.9);
+    g.settings.set('music', 0);
     frame();
-    ok(master.value === 0.9, `a new volume applies on the next frame (${master.value})`);
+    ok(master.value === 0.9 && song.value === 0, `new volumes apply on the next frame (${master.value}, music ${song.value})`);
     g.systems.audio.setMuted(true);
     g.settings.set('volume', 0.5);
     frame();

@@ -1,14 +1,17 @@
 // What the giant looks like while the visual motion layer (game.motion) is on: turns the sim's pose
 // and action clock into the in-between opts of the 'creature' sprite (src/art/painters/creature.js,
 // opts with `ph`), blends from one pose to the next, and reports footfalls and smash blows to the
-// motion layer. It only reads the sim: nothing here is read back, and it draws no random numbers.
+// motion layer. It also gives the giant its small life while the sim has it standing about: it breathes,
+// blinks, scratches, stretches, watches a butterfly (or stands and sulks, raised cruel), and its eyes
+// follow the hand. It only reads the sim: nothing here is read back, and it draws no random numbers.
 //
 // The drawn body trails the sim by about 0.3 s, so an action's first LAG seconds are still spent
 // walking up to the target. Action times below count from the sim's start of the pose, and their
 // last entry is the tick on which finish() applies the effect (the object leaves the hand, the
 // building loses hp).
 import { CREATURE as T } from './tunables.js';
-import { creatureHand, plantOffset, strideLength } from '../art/painters/creature.js';
+import { lightAt } from '../render/daylight.js';
+import { creatureHand, plantOffset, strideLength, CREATURE_SIZES } from '../art/painters/creature.js';
 
 const LAG = 0.3, LAG_TICKS = 9;
 const WALK_STEPS = 24; // sprites per stride cycle (about 1.2 px of ground each)
@@ -30,10 +33,22 @@ const AFTER = {
   eat: { pose: 'eat', keys: [[0, 3], [0.3, 4]] },
   haul: { pose: 'load', keys: [[0, 0], [0.15, 0]] },
 };
+const UPROOT = { of: 1.3, keys: [[0.35, 0], [0.6, 1], [0.95, 2], [1.12, 3, 'in'], [1.3, 3]] };
+// Stamps twice; the foot lands on key 2.
+const STOMP = { of: 2.5, keys: [[0.3, 0], [0.6, 1], [0.74, 2, 'in'], [1, 2], [1.35, 4], [1.6, 5], [1.74, 6, 'in'], [2.1, 6], [2.5, 7]] };
+const STAMPS = [0.74, 1.74];
+// What it does with a quiet moment: [pose, seconds]. One is picked every FIDGET seconds, by the clock.
+const FIDGET = 6.5;
+const KIND = [['watch', 5.6], ['scratch', 2.4], ['stretch', 2.2], ['idle', 0], ['wave', 2]];
+const CRUEL = [['grump', 5], ['scratch', 2.4], ['grump', 5], ['idle', 0], ['stretch', 2.2]];
+const EYES = 14; // tiles: the hand is watched this close
 const HURT = [[0, 0], [0.25, 0.25], [0.6, 1], [0.95, 2]];
 // Looping poses: keyframes, seconds per loop, sprites per keyframe.
 const LOOP = {
-  idle: [4, 3.6, 2], sleep: [3, 4.2, 2], water: [4, 1.5, 2], play: [6, 1.4, 2], poop: [3, 1.2, 2], happy: [4, 0.9, 2],
+  idle: [4, 3.6, 2], sleep: [4, 4.4, 4], water: [4, 1, 3], play: [6, 1.6, 4], poop: [3, 1.2, 2], happy: [4, 0.9, 3],
+  ready: [4, 0.7, 4], twirl: [8, 0.8, 2], proud: [4, 1.4, 3], tada: [4, 1, 4], hide: [4, 1.2, 4], peek: [4, 3, 4], duck: [4, 1.2, 4], sit: [4, 4.4, 2],
+  present: [4, 1.5, 4], pick: [4, 1, 4], mourn: [4, 4.4, 2], five: [4, 1.2, 4], peekaboo: [8, 3.2, 3], guard: [4, 1.6, 3], eager: [4, 1.1, 4], marvel: [4, 2.2, 2],
+  think: [4, 1.8, 2], ask: [4, 1.5, 4], offer: [4, 1.1, 4], wave: [4, 1, 4], scratch: [4, 1.6, 4], watch: [8, 5.6, 3], stretch: [4, 2.2, 3], grump: [4, 1.6, 2], dance: [8, 1.7, 3], build: [4, 0.9, 6],
 };
 const GAITS = new Set(['walk', 'haul', 'weak']);
 const STEP = { id: 'step', pose: 'walk', ph: 6.5, dir: 'h' }; // one foot lifted: a turn on the spot
@@ -54,7 +69,7 @@ function keyAt(keys, t) {
 }
 
 export function createLook(game) {
-  let trail, stride, lastGait, moving, dir, clip, clipT, from, blendT, blendLen, after, lastAct, lastPhase, lastElapsed, stepped, turnT, facingWas, shown, walked;
+  let trail, stride, lastGait, moving, dir, clip, clipT, from, blendT, blendLen, after, lastAct, lastPhase, lastElapsed, stepped, turnT, facingWas, shown, walked, size = 0, lean = 0, resting = 0, clock = 0;
 
   function reset() {
     if (trail && !trail.length && !clip) return;
@@ -74,7 +89,7 @@ export function createLook(game) {
     lastGait = track.gait;
     if (track.moving && !moving) { stride = 0.55; stepped = 1; } // set off from standing, foot B in front
     moving = track.moving;
-    if (moving && d > 0 && d < 64) stride += d / strideLength(gaitPose, dir);
+    if (moving && d > 0 && d < 64) stride += d / strideLength(gaitPose, dir, size);
   }
 
   const gaitPose = () => (clip && GAITS.has(clip.pose) ? clip.pose : 'walk');
@@ -92,6 +107,14 @@ export function createLook(game) {
     return { id: pose, pose, ph: quant((t / secs) * n, per) % n, ...extra };
   };
 
+  /** Standing about: one small thing after another, in an order the clock settles. */
+  function fidget() {
+    const still = Math.floor(clock / FIDGET), t = clock - still * FIDGET - 0.5, list = lean <= -3 ? CRUEL : KIND;
+    const n = Math.imul(still + 7, 2654435761) >>> 0, [pose, secs] = list[(n >>> 8) % list.length];
+    if (resting > 1 && t > 0 && t < secs) return loop(pose, clip?.id === pose ? clipT : 0);
+    return loop('idle', clip?.id === 'idle' ? clipT : 0);
+  }
+
   /** The pose the giant should be in now. */
   function want(act, pose, weak) {
     const petted = pose === 'happy' || pose === 'hurt';
@@ -103,16 +126,22 @@ export function createLook(game) {
     }
     if (petted) return pose === 'happy' ? loop('happy', clip?.id === 'happy' ? clipT : 0) : { id: 'hurt', pose, ph: quant(keyAt(HURT, clip?.id === 'hurt' ? clipT : 0), 4) };
     if (doing) {
-      const { verb } = act, once = verb === 'haul' ? (act.stage ? LOWER : LIFT) : ONCE[verb];
+      const { verb } = act, pulls = verb === 'haul' && !act.stage && act.c.target?.kind === 'tree';
+      if (pulls) return { id: 'uproot', pose: 'uproot', ph: quant(keyAt(UPROOT.keys, elapsed(act) * (UPROOT.of / T.duration.haul)), 4) };
+      if (act.key === 'water:tree') return { id: 'stomp', pose: 'stomp', ph: quant(keyAt(STOMP.keys, elapsed(act) * (STOMP.of / T.duration.water)), 4) % 4 };
+      if (act.errand === 'ship') return loop('build', clip?.id === 'build' ? clipT : 0);
+      if (act.key === 'play:villager') return loop(lean <= -3 ? 'grump' : 'dance', clip?.id === (lean <= -3 ? 'grump' : 'dance') ? clipT : 0);
+      const once = verb === 'haul' ? (act.stage ? LOWER : LIFT) : ONCE[verb];
       if (once) {
         const ph = quant(keyAt(once.keys, elapsed(act) * (once.of / T.duration[verb])), 4);
         return { id: `${verb}${act.stage}`, pose: verb === 'haul' ? 'load' : verb, ph, bare: verb === 'throw' || act.holdId != null && verb === 'eat' };
       }
       if (LOOP[verb]) return loop(verb, clip?.id === verb ? clipT : 0);
     }
+    if (pose !== 'idle' && !GAITS.has(pose) && LOOP[pose]) return loop(pose, clip?.id === pose ? clipT : 0);
     if (after) return { id: `after-${after.verb}`, pose: AFTER[after.verb].pose, ph: quant(keyAt(AFTER[after.verb].keys, after.t), 4), bare: true };
     if (turnT > 0) return STEP;
-    return loop('idle', clip?.id === 'idle' ? clipT : 0);
+    return fidget();
   }
 
   const elapsed = (act) => (T.duration[act.verb] ?? 0) - act.t;
@@ -146,13 +175,17 @@ export function createLook(game) {
 
   function blow(entity, n) {
     const f = facingWas ?? 'se';
-    const at = groundAt(entity, [f[1] === 'w' ? -19 : 19, f[0] === 'n' ? -3 : 3]);
+    const r = (n > 9 ? 24 : 17) * CREATURE_SIZES[size], at = groundAt(entity, [f[1] === 'w' ? -r : r, f[0] === 'n' ? -3 : 3]);
     game.motion.dust(...at, { n, power: 2 });
-    game.motion.shake(3, ...at);
+    game.motion.shake(n > 5 ? 3 : 1, ...at);
+    game.systems.audio?.hit?.('landed-rock', ...at, 0.6, 0.6);
   }
 
   /** Once per sim tick, after the sim has moved on. */
-  function update(dt, entity, act, pose, weak) {
+  function update(dt, entity, act, pose, weak, grown = 0, leanStep = 0) {
+    size = grown; lean = leanStep;
+    clock += dt;
+    resting = act || pose !== 'idle' || moving ? 0 : resting + dt;
     trail.push({ x: entity.x, y: entity.y });
     if (trail.length > LAG_TICKS + 1) trail.shift();
     const track = game.motion.track(entity);
@@ -173,6 +206,8 @@ export function createLook(game) {
     }
     if (act?.phase === 'do') {
       const e = elapsed(act), at = FIRST_BLOW * (T.duration.smash / ONCE.smash.of);
+      if (act.key === 'water:tree') for (const s of STAMPS) if (act === lastAct && lastElapsed < s && e >= s && !moving) blow(entity, 9);
+      if (act.verb === 'build' && !moving && clip?.id === 'build' && Math.floor((clipT + 0.34) / 0.9) !== Math.floor((clipT + 0.34 + dt) / 0.9)) blow(entity, 5); // the mallet comes down
       if (act.verb === 'smash' && act === lastAct && lastElapsed < at && e >= at && !moving) blow(entity, 9);
       lastElapsed = e;
       after = null;
@@ -189,16 +224,43 @@ export function createLook(game) {
     const steps = Math.floor(stride * 2);
     if (moving && steps > stepped) {
       const side = steps % 2 ? 'B' : 'A';
-      const at = groundAt(entity, plantOffset(gaitPose(), dir, facingWas, side));
+      const at = groundAt(entity, plantOffset(gaitPose(), dir, facingWas, side, size));
       game.motion.dust(...at, { n: weak ? 2 : 4, power: 0.6 });
       game.motion.shake(1, ...at);
+      game.systems.audio?.hit?.('giant-step', ...at);
     } else if (wasMoving && !moving) game.motion.dust(...groundAt(entity, [0, 0]), { n: 3, power: 0.5 });
     stepped = steps;
     walked = moving;
   }
 
+  /** Where its eyes point: at the hand while that is about, else about the place. [-1..1, -1..1]. */
+  function gaze(entity, facing) {
+    const h = game.systems.hand?.state, m = facing[1] === 'w' ? -1 : 1;
+    if (h && game.input.pointer.inside && Math.hypot(h.x - entity.x, h.y - entity.y) < EYES) {
+      const p = trail[0] ?? entity, sx = (h.x - p.x - h.y + p.y) * 16, sy = (h.x - p.x + h.y - p.y) * 8 - (h.z - entity.z) * 8 + 52;
+      const step = (v, by) => (v > by ? 1 : v < -by ? -1 : 0);
+      return [step(sx, 16) * m, step(sy, 20)];
+    }
+    const t = clock % 9;
+    return t < 4 ? [0, 0] : t < 5.5 ? [1, 0] : t < 7 ? [-1, 0] : [0, 0];
+  }
+
   /** Sprite opts for this display frame, or null before the first tick with the layer on. */
-  function opts(entity, facing, lean) {
+  function opts(entity, facing, lean, grown, load, extra) {
+    const o = body(entity, facing, lean);
+    if (!o) return null;
+    o.size = grown; o.load = load;
+    Object.assign(o, extra);
+    if (lightAt(game.motion.dayTime()).lamps > 0.4) o.night = true;
+    if (o.facing[0] === 's' && !(o.to && o.mix > 0)) { // in-between sprites are short-lived: no eyes of their own
+      const [x, y] = gaze(entity, o.facing);
+      if (x || y) o.look = [x, y];
+      const t = clock % 3.7;
+      if (t < 0.13 || (t > 0.3 && t < 0.4 && clock % 11.1 < 3.7)) { o.blink = true; delete o.look; }
+    }
+    return o;
+  }
+  function body(entity, facing, lean) {
     const track = game.motion.track(entity);
     if (!track || !clip) return (shown = null);
     advance(track, gaitPose());

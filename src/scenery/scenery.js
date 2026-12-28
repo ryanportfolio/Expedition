@@ -9,12 +9,20 @@
 // (PROPS: half extents in tiles). The tiles under it must be land at one height with no building on
 // them, no tree or rock may stand within CLEAR of it, and no two props' rectangles overlap. Upright
 // props never cover a house door.
+//
+// The country round the towns (plants, landmarks, animals) is in wild.js and life.js; this module runs
+// them along with the props.
 import { getSprite } from '../art/registry.js';
 import { LAMP_FLAME } from '../art/painters/props.js';
 import { hash32 } from '../terrain/noise.js';
 import { GROUND } from '../terrain/cache.js';
 import { worldToScreen } from '../world/iso.js';
 import { liveRocks } from '../systems/terrain.js';
+import { createRng } from '../engine/rng.js';
+import { createMotes } from './motes.js';
+import { createWild } from './wild.js';
+import { createLife } from './life.js';
+import { turnSprite, dissolveSprite, ROT_STEP } from '../motion/sprite-fx.js';
 
 /** Sim ticks between looks at the set of buildings (one second). */
 const CHECK_TICKS = 30;
@@ -85,8 +93,17 @@ const LAMP_SPOTS = [['F', 1.12], ['F', -1.12], ['R', -1.12], ['B', -1.12]];
 const isDone = (b) => b.stage === 'done' && b.fw > 0;
 const S_ORDER = 11, S_COUNT = 23, S_FENCE = 37, S_LOOK = 41, S_LAMP = 53;
 
+const MENDED = 45; // seconds until a prop that was knocked away stands again
+const LOOSE = new Set(['prop-fence', 'prop-pots', 'prop-bench', 'prop-barrels', 'prop-lamp', 'prop-hay', 'prop-beehive', 'prop-laundry', 'prop-cart']);
+
 export function createScenery(game) {
+  let clock = 0, flung = [], flungId = -9000000;
+  const broken = new Map(); // spot of a prop knocked away -> when it stands again
+  const spotOf = (it) => Math.round(it.x * 16) * 8192 + Math.round(it.y * 16);
   const items = [], lampList = []; // what stands now
+  const motes = createMotes();
+  motes.rng = createRng(0x11fe);
+  const wild = createWild(game, motes), life = createLife(game, motes, wild);
   // The layout being worked out, swapped in when it is whole. Its objects come from the pool the
   // standing props are not using.
   const next = [], nextLamps = [], pools = [[], []];
@@ -102,10 +119,10 @@ export function createScenery(game) {
   /** A number that changes whenever a building appears, goes, moves, is finished or changes hands, or a
    * rock comes to rest somewhere else. */
   function signatureOf(buildings, rocks) {
-    let s = buildings.length;
+    let s = buildings.length + moodStep('player') * 7919 + moodStep('rival') * 104729;
     for (const r of rocks) if (!r.held && !r.airborne) s = (s + hash32(Math.round(r.x * 8), Math.round(r.y * 8), 1)) | 0;
     for (const b of buildings) {
-      const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.type?.charCodeAt(0) ?? 0) * 4;
+      const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.nice ?? 0) * 1021 + (b.type?.charCodeAt(0) ?? 0) * 4;
       s = (Math.imul(s, 31) + hash32(b.id, Math.round(b.x * 2) * 1024 + Math.round(b.y * 2), kind)) | 0;
     }
     return s;
@@ -169,10 +186,10 @@ export function createScenery(game) {
     const x0 = x - hx, x1 = x + hx, y0 = y - hy, y1 = y + hy;
     const tx0 = Math.floor(x0), tx1 = Math.floor(x1), ty0 = Math.floor(y0), ty1 = Math.floor(y1);
     if (tx0 < 0 || ty0 < 0 || tx1 >= w || ty1 >= world.h) return null;
-    const z = world.height[ty0 * w + tx0];
+    const z = world.height[ty0 * w + tx0], street = BULKY.has(name) ? game.systems.village?.sim?.streets : null;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const i = ty * w + tx;
-      if (blocked[i] || world.height[i] !== z) return null;
+      if (blocked[i] || world.height[i] !== z || street?.on(i)) return null;
       for (let k = propHead[i]; k >= 0; k = propNext[k + 1]) {
         const r = rects[propNext[k]];
         if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return null;
@@ -211,9 +228,17 @@ export function createScenery(game) {
     return place(world, name, LONG.has(name) ? { ...opts, axis } : opts, x, y, axis);
   }
 
+  /** 0 glum, 1 getting by, 2 happy: the mood of the town `owner` lives in. */
+  function moodStep(owner) {
+    const m = game.systems.village?.ready ? game.systems.village.sim.village(owner)?.town?.mood ?? 0.7 : 0.7;
+    return m < 0.5 ? 0 : m < 0.8 ? 1 : 2;
+  }
+
   function dressHouse(world, b, seed) {
     const rival = b.owner === 'rival' ? { owner: 'rival' } : null;
-    let left = 2 + hash32(seed, 0, S_COUNT) % 3;
+    // A happy home puts out more flowers and pots than a glum one.
+    // One with something handsome near it (a garden, a statue, a bathhouse) more still.
+    let left = 1 + moodStep(b.owner) + (b.nice ?? 0) + hash32(seed, 0, S_COUNT) % 2;
     if (hash32(seed, 1, S_FENCE) % 3 === 0) {
       // A fenced front garden: two fence lengths along one side or round the front corner, flowers outside.
       const corner = hash32(seed, 2, S_FENCE) & 1, hue = hash32(seed, 3, S_FENCE) % 3;
@@ -306,11 +331,37 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => (game.world.height === mapHeight ? lampList : []),
-    clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; },
+    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps(), ...(game.systems.village?.sim?.trims?.lamps() ?? [])].filter((l) => !game.systems.rival?.snuffed(l.x, l.y)) : []),
+    wild, life, motes,
+    /** Something heavy came by at (x, y) with speed (vx, vy): the loose props within r go flying. How many. */
+    knock(x, y, r, vx, vy) {
+      let n = 0;
+      for (const it of items) {
+        if (!LOOSE.has(it.name) || Math.abs(it.x - x) > r + 0.3 || Math.abs(it.y - y) > r + 0.3 || broken.has(spotOf(it))) continue;
+        broken.set(spotOf(it), clock + MENDED);
+        const k = 0.3 + ((n * 7) % 5) * 0.07, side = n & 1 ? 1.6 : -1.6;
+        flung.push({ x: it.x, y: it.y, z: it.z, z0: it.z, vx: vx * k + side, vy: vy * k - side, vz: 7 + ((n * 3) % 4), t: 0, a: 0, w: (n & 1 ? -1 : 1) * (9 + ((n * 5) % 6)), still: it.sprite ?? (it.sprite = getSprite(it.name, it.opts)), flipX: it.flipX, item: { id: flungId-- } });
+        n++;
+      }
+      return n;
+    },
+    clear() { broken.clear(); flung = []; items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; wild.clear(); life.clear(); motes.clear(); },
     /** Once per sim tick. Lays the props out afresh when the buildings changed, looked at once a
      * second: at once on a new map, else over a few ticks while the old layout stays up. */
-    update() {
+    update(dt = 1 / 30) {
+      clock += dt;
+      for (const [k, t] of broken) if (clock > t) broken.delete(k);
+      for (const f of flung) {
+        f.t += dt;
+        if (f.rest) continue;
+        f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz -= 34 * dt; f.a += f.w * dt;
+        const g = game.world.heightAt(f.x, f.y);
+        if (f.z <= g && f.vz < 0) { f.z = g; f.vx *= 0.5; f.vy *= 0.5; f.w *= 0.5; if (f.vz > -5) f.rest = f.t; else f.vz *= -0.35; }
+      }
+      flung = flung.filter((f) => !(f.rest && f.t > f.rest + 5));
+      wild.update(dt);
+      life.update(dt);
+      motes.update(dt);
       const { world } = game, moved = world.height !== mapHeight;
       if (job && !moved) { if (job.next().done) job = null; return; }
       if (!moved && --wait > 0) return;
@@ -326,8 +377,18 @@ export function createScenery(game) {
      * into it. */
     draw(ctx) {
       if (game.world.height !== mapHeight) return;
+      const { alpha } = game.motion;
+      wild.draw(ctx);
+      life.draw(ctx, alpha);
+      motes.draw(ctx, alpha);
       const m = ctx.margin;
+      for (const f of flung) {
+        const s = turnSprite(f.still, Math.round(f.a / ROT_STEP)), gone = f.rest ? Math.max(0, Math.ceil((f.t - f.rest - 4) * 4)) : 0;
+        Object.assign(f.item, { x: f.x, y: f.y, z: f.z, flipX: f.flipX, sprite: gone ? dissolveSprite(s, gone) : s });
+        ctx.list.push(f.item);
+      }
       for (const it of items) {
+        if (broken.size && broken.has(spotOf(it))) continue;
         const vx = (it.x - it.y) * 16 - ctx.camX, vy = (it.x + it.y - it.z) * 8 - ctx.camY;
         if (vx < -VIEW_PAD - m.left || vx > ctx.w + VIEW_PAD + m.right || vy < -VIEW_PAD - m.top || vy > ctx.h + VIEW_PAD) continue;
         if (!it.sprite) it.sprite = getSprite(it.name, it.opts);
@@ -340,6 +401,9 @@ export function createScenery(game) {
 
 /** Props drawn along a wall take the axis they run along; the rest look the same either way. */
 const LONG = new Set(['prop-flowerbed', 'prop-fence', 'prop-cart', 'prop-laundry', 'prop-bench']);
+
+/** Props that would stand in the way on a street. */
+const BULKY = new Set(['prop-well', 'prop-stall', 'prop-cart', 'prop-hay']);
 
 /** Tile offsets within TOWN_REACH, nearest first (ties: row, then column). */
 const NEAR = [];

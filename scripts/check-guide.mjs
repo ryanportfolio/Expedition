@@ -59,6 +59,9 @@ function settle(game) {
   pray(game);
   const r = game.systems.alignment.ring();
   game.systems.miracles.cast('rain', r.x, r.y, { free: true });
+  game.clock.run(40, game.tick); // it counts once the first drops fall
+  game.events.emit('building-placed', { kind: 'house', owner: 'player' });
+  game.events.emit('stroke', {});
   game.state.power = 50;
   Object.assign(building(game, 'store'), { grain: 3000, wood: 2000 });
 }
@@ -66,14 +69,14 @@ function settle(game) {
 // ---------------------------------------------------------------- 1. every line
 {
   const ruleBreaks = (text) => [
-    [text.length > 0 && text.length <= 72, `72 characters at most (${text.length})`],
+    [text.length > 0 && text.length <= 40, `40 characters at most (${text.length})`],
     [/^[A-Za-z0-9 .,'!?:/-]+$/.test(text), 'plain characters only'],
     [/^[A-Z]/.test(text) && /[.!?]$/.test(text) && !/undefined|NaN|null/.test(text), 'a whole sentence'],
     [!/\b(HUD|meter|belief|alignment|creature|mana|blood|gore|kill|rival)\b/i.test(text), 'the words the panels use'],
     // The giant never harms the player's own village, so no line may say or hint that it does.
     [!/giant/i.test(text) || !/\b(hurt|harm|broke|break|smash|wreck|eat|ate|attack|crush|destroy|throw|threw)\w*/i.test(text), 'the giant harms nothing of yours'],
   ].filter(([ok]) => !ok).map(([, why]) => why);
-  for (const bad of ['', 'x', `A${'a'.repeat(72)}.`, 'A dash \u2014 here.', 'Watch the meter.', 'The giant broke your house!', 'A bored giant breaks things.'])
+  for (const bad of ['', 'x', `A${'a'.repeat(40)}.`, 'A dash \u2014 here.', 'Watch the meter.', 'The giant broke your house!', 'A bored giant breaks things.'])
     check(ruleBreaks(bad).length > 0, `the text rules reject: ${bad}`);
 
   const seen = new Set();
@@ -98,7 +101,7 @@ function settle(game) {
   check(guide.current().lamb === null && guide.current().crow === null, 'silent before the first tick');
   game.state.power = 0;
   think(guide, 1.1);
-  check(said(guide) === '{"lamb":"lamb-lift","crow":"crow-lift"}', `first: lift a villager (${said(guide)})`);
+  check(said(guide) === '{"lamb":"lamb-lift","crow":null}', `first: lift a villager (${said(guide)})`);
   const v = game.world.get(guide.current().lamb?.point?.entityId);
   check(v?.kind === 'villager' && v.owner === 'player', 'the first arrow is over a villager of yours');
   think(guide, 120);
@@ -106,32 +109,34 @@ function settle(game) {
 
   pick(game, v);
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-pray","crow":"crow-pray"}', `then: the temple, at once (${said(guide)})`);
+  check(said(guide) === '{"lamb":null,"crow":"crow-pray"}', `then: the temple, at once (${said(guide)})`);
   const t = building(game, 'temple');
-  check(guide.current().lamb?.point?.entityId === t.id, 'the arrow is over the temple');
+  check(guide.current().crow?.point?.entityId === t.id, 'the arrow is over the temple');
   put(game, v, t.x, t.y + 1, true);
   think(guide, 1.1);
-  check(!v.byHand && ids(guide).lamb === 'lamb-pray', 'a villager thrown at the temple does not pray, and the line stays');
+  check(!v.byHand && ids(guide).crow === 'crow-pray', 'a villager thrown at the temple does not pray, and the line stays');
   pick(game, v);
   put(game, v, t.x, t.y + 1);
   check(v.job === 'worshipper' && v.byHand, 'a villager set down at the temple becomes a worshipper');
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-wait","crow":"crow-wait"}', `no worship yet: wait for it (${said(guide)})`);
+  check(said(guide) === '{"lamb":"lamb-wait","crow":null}', `no worship yet: wait for it (${said(guide)})`);
 
   const costs = game.systems.miracles.costs();
-  const overOrb = (who) => game.world.get(guide.current()[who]?.point?.entityId)?.miracle;
   game.state.power = costs.rain;
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-orb' && overOrb('lamb') === 'rain', `worship for rain: the rain orb (${said(guide)})`);
-  game.state.power = costs.fire;
-  think(guide, 1.1);
-  check(ids(guide).crow === 'crow-orb' && overOrb('crow') === 'fire', `worship for fire: the fire orb (${said(guide)})`);
+  check(ids(guide).lamb === 'lamb-orb' && game.world.get(guide.current().lamb?.point?.entityId)?.type === 'field', `worship for rain: drag it onto the field the arrow is over (${said(guide)})`);
 
   const f = building(game, 'field'), r = game.world.sites.rival;
   game.systems.miracles.cast('rain', f.x, f.y);
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-visit","crow":"crow-visit"}', `then: go and see the other village (${said(guide)})`);
-  const at = guide.current().lamb?.point;
+  check(said(guide) === '{"lamb":null,"crow":"crow-build"}', `then: give them what they want (${said(guide)})`);
+  game.events.emit('building-placed', { kind: 'house', owner: 'rival' });
+  think(guide, 1.1);
+  check(ids(guide).crow === 'crow-build', 'a plan of the other village is not the player\'s');
+  game.events.emit('building-placed', { kind: 'house', owner: 'player' });
+  think(guide, 0.1);
+  check(said(guide) === '{"lamb":null,"crow":"crow-visit"}', `then: go and see the other village (${said(guide)})`);
+  const at = guide.current().crow?.point;
   check(at && Math.hypot(at.x - r.x, at.y - r.y) < 1 && Number.isFinite(at.z), 'the arrow is at the other village');
 
   game.camera.centerOn(r.x, r.y, game.world.heightAt(r.x, r.y));
@@ -144,6 +149,7 @@ function settle(game) {
   check(said(guide) === '{"lamb":"lamb-act","crow":"crow-act-fire"}', `there with worship: a miracle (${said(guide)})`);
   const before = game.state.belief;
   game.systems.miracles.cast('rain', r.x, r.y);
+  game.clock.run(40, game.tick); // it counts once the first drops fall
   check(game.state.belief > before, 'rain on their village does win belief, as the line says');
   think(guide, 0.1);
   check(!/act|visit|orb|pray|lift|wait/.test(said(guide)), `the first steps are over (${said(guide)})`);
@@ -177,43 +183,40 @@ function settle(game) {
   think(guide, 8);
   check(said(guide) === '{"lamb":null,"crow":null}', `nothing wrong, nothing said (${said(guide)})`);
 
-  const h = building(game, 'house'), stats = () => game.systems.village.stats().player;
-  while (stats().population < stats().cap - 1) game.world.spawn('villager', { x: h.x, y: h.y, owner: 'player', hp: 1, job: 'idle', grabbable: true, byHand: false });
+  building(game, 'store').wood = VILLAGE.storeCap;
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-beds-few', `one bed left (${said(guide)})`);
-  building(game, 'store').grain = 0;
+  check(ids(guide).lamb === 'lamb-store', `the store is full (${said(guide)})`);
+  const flock = own(game, 'villager');
+  game.state.power = 0;
+  for (const v of flock) Object.assign(v, { job: 'idle', byHand: false });
   think(guide, 3);
-  check(ids(guide).lamb === 'lamb-beds-few', 'a line stays about 6 seconds even when a better one waits');
+  check(ids(guide).lamb === 'lamb-store', 'a line stays about 6 seconds even when a better one waits');
   think(guide, 4);
-  check(said(guide) === '{"lamb":"lamb-grain","crow":"crow-grain"}', `then the more important line takes over (${said(guide)})`);
-
-  const f = building(game, 'field'), v = own(game, 'villager').find((o) => !o.byHand);
-  pick(game, v);
-  put(game, v, f.x, f.y);
-  check(v.job === 'farmer' && v.byHand, 'a villager set down on a field becomes a farmer, as the line says');
-  think(guide, 0.1);
-  check(ids(guide).lamb !== 'lamb-grain', 'a line leaves as soon as its aim is done');
-  v.byHand = false; // the reason is back at once
+  check(ids(guide).lamb === 'lamb-no-prayer', `then the more important line takes over (${said(guide)})`);
+  flock[0].job = 'worshipper';
+  think(guide, 1.1);
+  check(ids(guide).lamb !== 'lamb-no-prayer', 'a line leaves as soon as its aim is done');
+  flock[0].job = 'idle'; // the reason is back at once
   think(guide, 30);
-  check(ids(guide).lamb !== 'lamb-grain', 'a done line does not come straight back');
+  check(ids(guide).lamb !== 'lamb-no-prayer', 'a done line does not come straight back');
 
   guide.dismiss('crow');
   check(ids(guide).crow === null, 'dismissed: gone at once');
   think(guide, 200);
-  check(ids(guide).crow !== 'crow-grain', 'and it stays away while nothing has changed');
+  check(ids(guide).crow !== 'crow-store', 'and it stays away while nothing has changed');
 }
 { // dismissing a first step: quiet until the next one, which is news
   const game = newGame(), guide = createGuide(game);
   think(guide, 1.1);
   guide.dismiss('lamb');
   think(guide, 200);
-  check(said(guide) === '{"lamb":null,"crow":"crow-lift"}', `a dismissed step stays away, the other advisor goes on (${said(guide)})`);
+  check(said(guide) === '{"lamb":null,"crow":null}', `a dismissed step stays away (${said(guide)})`);
   pick(game, own(game, 'villager')[0]);
   think(guide, 0.1);
-  check(ids(guide).lamb === 'lamb-pray', 'the next step is something new to say');
+  check(ids(guide).crow === 'crow-pray', 'the next step is something new to say');
   guide.dismiss('nobody');
   guide.dismiss();
-  check(ids(guide).lamb === 'lamb-pray', 'dismissing nobody changes nothing');
+  check(ids(guide).crow === 'crow-pray', 'dismissing nobody changes nothing');
 }
 
 // ---------------------------------------------------------------- 4. urgent lines
@@ -224,7 +227,7 @@ function settle(game) {
   const fail = () => { game.state.power = 12.6; game.systems.miracles.cast('lightning', 10, 10); think(guide, 0.1); };
   fail();
   const { lamb, crow } = guide.current();
-  check(lamb?.id === 'lamb-fizzle' && lamb.text.includes(cost) && lamb.text.includes('12'), `a failed miracle cuts in: what it cost, what you had (${lamb?.text})`);
+  check(lamb?.id === 'lamb-fizzle' && lamb.text.includes(cost), `a failed miracle cuts in: what it takes (${lamb?.text})`);
   check(!crow || !crow.text.includes('costs'), 'the crow does not repeat it');
   game.state.power = 100;
   think(guide, 1.1);
@@ -238,10 +241,14 @@ function settle(game) {
   Object.assign(game.state, { belief: 1, won: true, wonHow: 'impress' });
   game.events.emit('village-converted', { village: 'rival', how: 'impress' });
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-won","crow":"crow-won"}', `the win takes the stage from an urgent line (${said(guide)})`);
+  think(guide, 7);
+  check(said(guide) === '{"lamb":null,"crow":null}', `nobody talks over the feast (${said(guide)})`);
   fail();
   think(guide, 5);
-  check(said(guide) === '{"lamb":"lamb-won","crow":"crow-won"}', 'and keeps it for its first 10 seconds');
+  check(said(guide) === '{"lamb":null,"crow":null}', 'not even about a miracle that failed');
+  think(guide, 75);
+  fail();
+  check(ids(guide).lamb === 'lamb-fizzle', 'after it they speak again');
   check(ADVICE.every((e) => e.priority < URGENT || !e.sticky), 'no urgent line stays for good');
 }
 
@@ -264,8 +271,6 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
   const need = (name) => [(g) => { g.systems.creature.brain.needs[name] = 0.9; }, { giant: true }];
   const cases = [
     ['nothing wrong', [], () => {}],
-    ['homes full', ['lamb-beds-full', 'crow-beds-full'], (g) => { for (const h of own(g, 'building').filter((b) => b.type === 'house').slice(1)) h.hp = 0; }],
-    ['no field', ['lamb-no-field', 'crow-grain'], (g) => { building(g, 'store').grain = 0; for (const f of own(g, 'building').filter((b) => b.type === 'field')) f.hp = 0; }],
     ['store nearly full', ['lamb-store', 'crow-store'], (g) => { building(g, 'store').wood = VILLAGE.storeCap; }],
     ['a plan short of wood', ['lamb-wood', 'crow-wood'], (g) => {
       building(g, 'store').wood = 0;
@@ -274,14 +279,13 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
       check(false, 'found a spot for a house');
     }],
     ['no one praying', ['lamb-no-prayer'], (g) => { g.state.power = 0; for (const v of own(g, 'villager')) Object.assign(v, { job: 'idle', byHand: false }); }],
-    ['nearly won', ['lamb-almost', 'crow-almost'], (g) => { g.state.belief = 0.9; }],
-    ['won', ['lamb-won', 'crow-won'], (g) => Object.assign(g.state, { belief: 1, won: true, wonHow: 'scare' })],
-    ['hungry giant', ['crow-giant-hungry'], ...need('hunger')],
-    ['bored giant', ['lamb-giant-bored', 'crow-giant-bored'], ...need('boredom')],
+    ['nearly won', ['lamb-almost', 'crow-almost'], (g) => { g.state.belief = 0.94; }],
+    ['won', [], (g) => Object.assign(g.state, { belief: 1, won: true, wonHow: 'scare' })],
+    ['hungry giant', [], ...need('hunger')],
+    ['bored giant', [], ...need('boredom')],
     ['tired giant', ['lamb-giant-tired', 'crow-giant-tired'], ...need('fatigue')],
     ['a good deed', ['lamb-giant-kind'], (g) => giantDid(g, 0.6, 'wood'), { giant: true }],
     ['a rough deed', [], (g) => { giantDid(g, -1, 'villager'); giantDid(g, -0.8, 'building'); }, { giant: true }],
-    ['their village forgetting', ['lamb-slip', 'crow-slip'], () => {}, { each: (g, s) => { g.state.belief = 0.4 - 0.002 * s; }, secs: 30 }],
   ];
   for (const [name, want, change, opts] of cases) {
     const heard = heardAfter(change, opts);
@@ -302,7 +306,7 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
   think(guide, 5);
   game.settings.hints = true;
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-pray', 'a step taken with hints off still counts');
+  check(ids(guide).crow === 'crow-pray', 'a step taken with hints off still counts');
 }
 
 // ---------------------------------------------------------------- 7. the guide changes nothing
@@ -350,7 +354,7 @@ function session(guided) {
   think(guide, 2);
   game.systems.miracles.cast('rain', 10, 10);
   think(guide, 20);
-  check(!/visit|act|slip/.test(said(guide)), `no other village on the map: no word about one (${said(guide)})`);
+  check(!/visit|act/.test(said(guide)), `no other village on the map: no word about one (${said(guide)})`);
   for (const type of ['grab', 'release', 'act', 'miracle-cast', 'miracle-fizzle', 'slap', 'stroke', 'game-start']) for (const bad of [null, undefined, {}, { entityId: 'x' }, { actor: 'creature' }, { actor: 'player' }]) {
     const handlers = [];
     try {

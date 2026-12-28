@@ -24,13 +24,19 @@ export function thoughtView(thought) {
 export function drawThought(ctx, entity, thought) {
   const view = thoughtView(thought);
   if (!view || !entity) return null;
+  ctx.front?.push((c) => paintThought(c, entity, view)); // drawn again over a hand that strokes its head
+  return paintThought(ctx, entity, view);
+}
+function paintThought(ctx, entity, view) {
   const at = ctx.game?.motion?.enabled ? ctx.game.motion.at(entity) : entity;
   const p = ctx.toView(at.x, at.y, at.z ?? 0);
-  const top = entity.sprite ? entity.sprite.ay : 64;
+  const crown = entity.sprite?.crown; // over its head, wherever its arms are
+  const top = crown ? 12 - crown[1] : entity.sprite ? entity.sprite.ay : 64;
   const slots = view.target === 'none' ? 1 : 2;
   const bubble = getSprite('ui-bubble', { slots });
   const ax = p.vx + 8, ay = p.vy - top - 1;
   ctx.blit(bubble, ax, ay, false, ctx.lut);
+  ctx.keep?.push([ax - bubble.ax, ay - bubble.ay, ax - bubble.ax + bubble.w, ay - bubble.ay + bubble.h]);
   const bx = ax - bubble.ax, by = ay - bubble.ay;
   icon(ctx, getSprite('ui-verb', { verb: view.verb }), bx + BUBBLE.pad, by + BUBBLE.top + BUBBLE.pad);
   if (slots === 2) icon(ctx, getSprite('ui-target', { target: view.target }), bx + BUBBLE.pad + BUBBLE.slot + BUBBLE.gap, by + BUBBLE.top + BUBBLE.pad);

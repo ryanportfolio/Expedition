@@ -439,7 +439,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Housing need, homelessness | Houses only cap births (3 per house); no homes, no homelessness | Medium |
 | Age, children, old age, mourning | Absent | Medium |
 | Day and night, sleep, fun | Absent | Medium |
-| Breeding by breeders when housing has room | Births every 25 s when a house has room and the store holds 25 grain (costs 5) | Small |
+| Breeding by breeders when housing has room | Nobody is told to: two adults who share a home with a free bed have a child before long (`src/village/lives.js`) | None: decided 2026-12-27 |
 | Town centre showing wants as statues, the wanted building as a blueprint | Absent | Large |
 | Happiness | Absent | Medium |
 | Impressiveness number with modifiers | Absent | Large |
@@ -477,7 +477,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Reference | Expedition today | Gap |
 |---|---|---|
 | Mana from worshippers, stock shown on the altar | Present: a new game starts with 20 power, then 0.08 per praying worshipper per second, cap 100, shown in a HUD bar | Small |
-| Orbs at the altar, taken into the hand | Present: four orbs on temple pedestals, back 4 s after being taken | None |
+| Orbs at the altar, taken into the hand | Present: six orbs on temple pedestals, back 4 s after being taken | None |
 | Throw or pour, with different effects | Present as drop or throw at the landing point; both give the same effect | Medium |
 | Water, heal, shield, fire, lightning, meteor | Rain, heal, fire, lightning | Small (add shield and meteor) |
 | Bought once with tribute | All four available from the start | Medium (needs tribute) |
@@ -563,7 +563,7 @@ Each step leaves a game that plays better than before and gives the next step so
 1. **The hand in bulk.** Hold to suck up grain from fields and the store and wood from trees, in amounts that grow while the button is held; drop on the store to deposit and on a blueprint to pay into it; pour onto a blueprint to god-build at extra cost; shake to empty. Multi pick-up for villagers and trees (sweep while holding). This is the complaint the user raised first, and every later system leans on it. Resource amounts move to the reference's scale (hundreds of wood per building). *Size: large.*
 2. **A bigger world and crowds.** A much larger island with room for several rival towns, and an engine that holds hundreds of villagers (later a thousand or more) within the 16.7 ms p95 frame budget: terrain drawn and cached in chunks, the spatial grid and pathfinding sized for crowds, a perf scene with a full-size town. Measure first; the scale decision makes this a precondition for every town system. *Large.*
 3. **One store, ore, regrowing forests.** Merge the storehouse and woodpile into one store for food, wood and ore; add ore rocks and a mine; foresters who replant; seedlings and rain that grow trees. *Medium.*
-4. **Jobs by hand on top of automatic.** A job dropped by hand is permanent and shows its colour; a shake or a drop at the town centre clears it and hands the villager back to automatic assignment. Add the breeder and forester jobs. *Medium.*
+4. **Jobs by hand on top of automatic.** A job dropped by hand is permanent and shows its colour; a shake or a drop at the town centre clears it and hands the villager back to automatic assignment. Add the forester job. (A breeder job was built here too and taken out again on 2026-12-28: families happen by themselves.) *Medium.*
 5. **Influence area.** A border round the town that grows with buildings and people; the hand works only inside it; throws can leave it. *Medium.*
 6. **Camera controls.** Move the camera to the right button (grab the land), double-click travel, keys to the town centre and creature. Slap moves to a fast side-to-side stroke over the creature, as the reference does it. Rotation waits for step 16. *Medium.*
 7. **Town centre and wants.** A prebuilt town centre whose statues show the most urgent want and its urgency, a draggable wanted-building blueprint, an information scroll on hover; hover tooltips for buildings and villagers. *Large.*
