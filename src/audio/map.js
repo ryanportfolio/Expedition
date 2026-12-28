@@ -12,6 +12,7 @@ import { FLIGHT } from '../ui/show.js';
 export const AUDIO_EVENTS = [
   'grab', 'release', 'landed', 'shake', 'tether', 'pour', 'stroke', 'slap', 'miracle-cast', 'miracle-fizzle', 'heal',
   'building-placed', 'building-complete', 'building-destroyed', 'tree-felled', 'mine-empty', 'villager-died', 'village-converted',
+  'giant-skill', 'giant-habit', 'giant-five', 'giant-gift', 'giant-cairn',
   'mighty', 'delight', 'record-harvest',
   'tale-open', 'tale-done', 'tale-honk', 'tale-pin',
   'belief-gain', 'child-coming', 'child-born', 'child-grown', 'bucket', 'villager-saved', 'giant-grow',
@@ -121,6 +122,11 @@ export function mapEvent(type, p = {}, world) {
     case 'village-converted': return req(p.how === 'scare' ? 'village-cowed' : type, 0.8, 1, null, type);
     // the temple blazes: fire that swells, with a bright rise over it
     case 'mighty': return [req('miracle-fire', 0.4, 0.4, where(world, p), type), req('belief-hearts', 0.5, 0.6, null, type, { delay: 0.2 })];
+    case 'giant-skill': return req('giant-grow', 0.6, 0.6, where(world, p), type);
+    case 'giant-habit': return req('giant-grunt', 0.6, 0.6, where(world, p), type);
+    case 'giant-five': return req('slap', 0.6, 0.6, where(world, p), type);
+    case 'giant-gift': return req('tale-open', 0.45, 0.5, where(world, p), type);
+    case 'giant-cairn': return req('tale-pin', 0.7, 0.5, where(world, p), type);
     case 'delight': return [req('voice-cheer', 0.55, 0.8, where(world, p), type, { delay: 0.3 }), req('belief-hearts', 0.35, 0.3, where(world, p), type)];
     case 'record-harvest': return req('voice-cheer', 0.4, 0.5, where(world, p), type);
     case 'tale-open':

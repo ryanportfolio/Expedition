@@ -1,10 +1,13 @@
 // Creature painter: the giant, a hill that got up one morning. A few big shapes that read at any zoom:
 // a round boulder of a body, a wide head with two lit eyes, long arms ending in heavy fists, short
 // thick legs. Moss lies over its head and shoulders, and one sprout grows from its crown: it stands up
-// when the giant is pleased and hangs when it is not. Kind (`lean` 1): thick moss, flowers, a sprout in
-// bloom. Cruel (-1): bare stone, glowing cracks, a burnt twig.
+// when the giant is pleased and hangs when it is not. `lean` runs in whole steps from -5 to 5. Kind: the
+// moss spreads and flowers open one after another, in the end the sprout's too. Cruel: the moss dries and
+// goes, the sprout is a twig, cracks open, then glow.
 //
-//   creature { pose, ph | frame, facing: 'se'|'sw'|'ne'|'nw', lean: -1|0|1, size: 0|1|2,
+//   creature { pose, ph | frame, facing: 'se'|'sw'|'ne'|'nw', lean: -5..5, size: 0|1|2,
+//              fresh: 1|2 (what this lean brought just opens, or stands in full flame), tool: 'pot'|'mallet',
+//              fine (the tool it has earned), gift: 'flower'|'stone', load: 'rock'|'stone'|'bread', ride, face,
 //              look: [x, y], blink, night, dir?, to?, toPh?, toDir?, mix?, arms?, armsPh?, bare? }
 //   dung     {}                          what it leaves behind; feeds fields
 //   giant-bed { lean }                   the nest of straw and moss it sleeps in
@@ -28,6 +31,7 @@ import { W, H, OX, OY, STONE, GLOW, lerp, add, reach, newCanvas, put, mark, owne
 
 export const CREATURE_FRAMES = Object.freeze({
   idle: 4, walk: 8, eat: 5, throw: 5, smash: 5, haul: 8, water: 4, play: 6, sleep: 4, poop: 3, weak: 8, happy: 4, hurt: 3,
+  ready: 4, twirl: 8, proud: 4, tada: 4, hide: 4, peek: 4, duck: 4, sit: 4, present: 4, pick: 4, mourn: 4, five: 4, peekaboo: 8, guard: 4, eager: 4, marvel: 4,
   think: 4, ask: 4, offer: 4, wave: 4, scratch: 4, watch: 8, build: 4, uproot: 4, stomp: 4, dance: 8, load: 2, grump: 4, stretch: 4,
 });
 export const CREATURE_CONTACT = Object.freeze(Object.fromEntries(Object.keys(CREATURE_FRAMES).map((p) => [p, p === 'sleep' ? 'seat' : 'feet'])));
@@ -46,12 +50,42 @@ const ID = { legA: 1, legB: 2, footA: 3, footB: 4, body: 5, head: 6, armA: 7, ar
 // shoulder, hA / hB from the ground.
 const BASE = {
   root: [0, 0], lean: 0.06, head: [0, 0], tilt: 0, rA: [-8, 24], rB: [7, 24], hA: null, hB: null, fA: [-10, 0], fB: [10, 0],
-  poleA: [-1, 0.2], poleB: [1, 0.2], eyes: 'open', mouth: 'calm', brow: 0, sprout: 0.6, front: '', prop: null, k: 0, look: null, blush: false, seat: false,
+  poleA: [-1, 0.2], poleB: [1, 0.2], eyes: 'open', mouth: 'calm', brow: 0, sprout: 0.6, front: '', prop: null, k: 0, look: null, blush: false, seat: false, ang: 0, toss: 0,
 };
 const wave = (ph, n, off = 0) => Math.sin(((ph / n) + off) * TAU);
 
 const LOOPS = {
   idle(p) { const b = 0.5 - 0.5 * wave(p, 4, 0.25); return { root: [0, 0.8 - 1.6 * b], head: [0, -0.6 * b], rA: [-8 - b, 24], rB: [7 + b, 24], mouth: 'smile' }; },
+  // the tool goes up where everybody can see it: off to work
+  ready(p) { const b = Math.abs(wave(p, 4)); return { root: [0, -2 * b], lean: -0.08, head: [0, -1], hA: [-25, -31], poleA: [-1, -0.1], hB: [29, -60 - 3 * b], poleB: [1, 0.5], eyes: 'glad', mouth: 'grin', sprout: 1, prop: 'tool', ang: -0.35 }; },
+  // what it is praised for it starts with a spin of the tool, up in the air
+  twirl(p) { const b = Math.abs(wave(p, 8)); return { root: [0, -4 * b], lean: -0.1 * wave(p, 8), tilt: 0.12 * wave(p, 8), hA: [-30, -46], poleA: [-1, 0.4], hB: [24, -66], poleB: [1, 0.3], fB: [13, -5 * b], eyes: 'glad', mouth: 'grin', sprout: 1, blush: true, prop: 'tool', ang: (p / 8) * TAU * 2 - 0.35, toss: 8 * b }; },
+  // done: fists on its hips, chest out, a slow nod
+  proud(p) { const b = Math.abs(wave(p, 8)); return { root: [0, -1], lean: -0.13, head: [0, -1 + 2.5 * b], hA: [-26, -28], hB: [26, -28], poleA: [-1, -0.2], poleB: [1, -0.2], eyes: 'shut', mouth: 'grin', sprout: 1 }; },
+  tada(p) { const b = Math.abs(wave(p, 4)); return { root: [0, -3 * b], lean: -0.08, tilt: 0.1 * wave(p, 4), hA: [-38, -58 - 3 * b], hB: [39, -58 - 3 * b], poleA: [-1, 0.6], poleB: [1, 0.6], fB: [16, 0], eyes: 'glad', mouth: 'grin', sprout: 1, blush: true }; },
+  // a shaking ball with its arms over its head
+  hide(p) { const j = wave(p, 1) * 0.8; return { root: [j, 14], lean: 0.2, head: [-1, 9], tilt: 0.1, hA: [-9, -52], hB: [14, -53], poleA: [-1, -0.2], poleB: [1, -0.2], front: 'AB', eyes: 'shut', mouth: 'grit', brow: 1, sprout: -0.9, fA: [-13, 0], fB: [12, 0] }; },
+  // one look round the corner
+  peek(p) { const u = Math.max(0, wave(p, 4, -0.1)) ** 0.5; return { root: [7 * u, 14 - 6 * u], lean: 0.12 + 0.24 * u, head: [2 + 5 * u, 7 - 6 * u], tilt: 0.24 * u, hA: [2, -26], hB: [20, -30], front: 'AB', eyes: 'wide', look: [1, 0], mouth: 'o', brow: 1, sprout: lerp(-0.8, 0.9, u), fA: [-13, 0], fB: [12, 0] }; },
+  duck(p) { const j = wave(p, 1) * 0.7; return { root: [j, 6], lean: 0.1, head: [0, 4], hA: [-13, -60], hB: [18, -61], poleA: [-1, 0.2], poleB: [1, 0.2], front: 'AB', eyes: 'shut', mouth: 'grit', brow: 1, sprout: -0.7 }; },
+  sit(p) { const s = wave(p, 4); return { root: [-2, 12], lean: -0.14, head: [0, 1.5], tilt: 0.05 * s, hA: [-29, -8], hB: [26, -9], poleA: [-1, -0.3], poleB: [1, -0.3], fA: [-13, 6], fB: [15, 5], out: true, eyes: 'half', mouth: 'smile', sprout: 0.7 + 0.2 * s }; },
+  // holds something out to the player, both eyes on them
+  present(p) { const b = Math.abs(wave(p, 4)); return { root: [2, 3 - b], lean: 0.16, head: [2, 1], tilt: 0.12, hA: [-13, -25], hB: [38, -53 - 3 * b], poleB: [0.6, 1], front: 'B', eyes: 'wide', look: [1, -1], mouth: 'smile', sprout: 0.6 + 0.4 * wave(p, 1), blush: true, prop: 'gift', fA: [-12, 0], fB: [11, 0] }; },
+  pick(p) { const s = wave(p, 4); return { root: [3, 9], lean: 0.42, head: [3, 3], tilt: 0.1, hA: [15 + s, -9], hB: [32 - s, -8], poleA: [-1, 0], poleB: [1, 0], front: 'AB', look: [1, 1], mouth: 'flat', fA: [-13, 0], fB: [10, 0] }; },
+  mourn(p) { const s = wave(p, 4); return { root: [0.8 * s, 4], lean: 0.18, head: [2, 7], tilt: 0.16, hA: [0, -25], hB: [9, -24], front: 'AB', eyes: 'shut', mouth: 'frown', sprout: -0.9 }; },
+  // palm up: go on, slap it
+  five(p) { const b = wave(p, 2); return { root: [1, -Math.abs(wave(p, 4)) * 2], lean: 0.05, tilt: 0.1, hA: [-25, -29], poleA: [-1, -0.2], hB: [33, -60 + b], poleB: [1, 0.5], eyes: 'wide', look: [1, -1], mouth: 'grin', sprout: 0.7 + 0.3 * wave(p, 1), prop: 'palm', blush: true }; },
+  // where has it gone? THERE it is
+  peekaboo(p) {
+    const open = p > 4.6 && p < 7.6, u = open ? Math.min(1, (p - 4.6) * 3) : 0;
+    return { root: [0, lerp(4, -2, u)], lean: 0.04, head: [0, lerp(3, -1, u)], tilt: open ? 0 : 0.07 * wave(p, 1.5), hA: [lerp(-1, -25, u), lerp(-55, -64, u)], hB: [lerp(12, 31, u), lerp(-56, -64, u)], poleA: [-1, 0.4], poleB: [1, 0.4], front: u < 0.7 ? 'AB' : '', eyes: open ? 'wide' : 'shut', mouth: 'grin', look: [0, 0], sprout: open ? 1 : 0.2, blush: open };
+  },
+  // nobody gets past
+  guard(p) { const b = 0.5 + 0.5 * wave(p, 4); return { root: [0, 3 + b], lean: 0.02, hA: [-40, -36 - b * 2], hB: [41, -36 - b * 2], poleA: [-1, 0.5], poleB: [1, 0.5], eyes: 'open', mouth: 'grit', brow: 2, sprout: 0.8, fA: [-16, 0], fB: [16, 0] }; },
+  // crouched on its toes, fists bouncing: throw it, throw it!
+  eager(p) { const b = Math.abs(wave(p, 2)); return { root: [2, 8 - 4 * b], lean: 0.24, head: [3, 1 - b], hA: [-7, -32 - 5 * b], hB: [19, -33 - 5 * b], poleA: [-1, 0.5], poleB: [1, 0.5], front: 'AB', eyes: 'wide', look: [1, 0], mouth: 'grin', sprout: 0.4 + 0.6 * b, fA: [-14, 0], fB: [12, 0] }; },
+  // something has happened to its shoulder
+  marvel(p) { const s = wave(p, 4); return { root: [0, 0], lean: -0.04, head: [-2, 0], tilt: -0.2, hA: [-31, -34], poleA: [-1, 0.4], hB: [20, -34 + s], eyes: 'wide', look: [-1, 1], mouth: 'o', brow: 1, sprout: 0.9 }; },
   // chin on fist, looking at what it means to do
   think(p) { return { head: [2, 1], tilt: 0.1, hB: [15, -46], poleB: [0.3, 1], front: 'B', mouth: 'flat', brow: 1, sprout: 0.5 + 0.4 * wave(p, 4), look: [1, 0], rA: [-2, 21] }; },
   // stoops with its hands on its knees and holds out its head, eyes up, sprout wagging: was that good?
@@ -69,13 +103,12 @@ const LOOPS = {
   // arms folded, foot tapping: what it does with its spare time when raised cruel
   grump(p) { return { head: [0, 1], hA: [8, -35], hB: [-7, -31], poleA: [-1, 1], poleB: [1, 1], front: 'AB', eyes: 'half', mouth: 'frown', brow: 2, sprout: 0.2, fB: [11, Math.min(0, -2.5 * wave(p, 2))] }; },
   sleep(p) { const b = 0.5 - 0.5 * wave(p, 4, 0.25); return { seat: true, root: [-4, 11 - b * 1.2], lean: 0.35, head: [12, 27 - b * 0.5], tilt: 0.3, hA: [13, -9], hB: [24, -10], poleA: [-1, 1], poleB: [1, -0.5], front: 'A', fA: [-15, 0], fB: [2, 0], eyes: 'shut', mouth: 'smile', sprout: 0.1 + 0.2 * b, z: p }; },
-  water(p) { const s = wave(p, 4); return { lean: 0.14, head: [2, 1.5], tilt: 0.1, hA: [-24, -31], poleA: [-1, -0.2], hB: [31, -38 + s], poleB: [0.4, 1], front: 'B', prop: 'pot', k: p, look: [1, 1], mouth: 'smile' }; },
-  // fists on the site, one after the other
+  water(p) { const s = wave(p, 4); return { lean: 0.14, head: [2, 1.5], tilt: 0.1, hA: [-24, -31], poleA: [-1, -0.2], hB: [32, -46 + 2 * s], poleB: [0.4, 1], front: 'B', prop: 'pot', k: p, look: [1, 1], mouth: 'smile' }; },
+  // a mallet as long as a man, up over its shoulder and down
   build(p) {
     // 0 down on the work, 1 raised high
-    const blow = (q) => { q = ((q % 4) + 4) % 4; return q < 2 ? lerp(0.3, 1, Math.sin((q / 2) * Math.PI / 2)) : q < 2.4 ? 1 - ((q - 2) / 0.4) ** 2 : lerp(0, 0.3, (q - 2.4) / 1.6); };
-    const a = blow(p), b = blow(p + 2);
-    return { root: [2, 1 + (Math.min(a, b) < 0.15 ? 1.5 : 0)], lean: 0.2, head: [2, 1], tilt: 0.08, hA: [lerp(7, -19, a), lerp(-19, -68, a)], hB: [lerp(34, 27, b), lerp(-16, -70, b)], poleA: [-1, 0.2], poleB: [1, 0], front: a < 0.6 ? 'A' : '', look: [1, 1], mouth: 'flat', brow: 1, fA: [-12, 0], fB: [10, 0] };
+    const u = p < 2 ? lerp(0.1, 1, Math.sin((p / 2) * Math.PI / 2)) : p < 2.5 ? 1 - ((p - 2) / 0.5) ** 2 : lerp(0, 0.1, (p - 2.5) / 1.5);
+    return { root: [lerp(4, -3, u), lerp(4, -1, u)], lean: lerp(0.32, -0.14, u), head: [2, 1], tilt: lerp(0.12, -0.08, u), hA: [lerp(6, -26, u), lerp(-24, -34, u)], hB: [lerp(33, 28, u) + 8 * Math.sin(u * Math.PI), lerp(-24, -68, u)], poleA: [-1, 0.2], poleB: [1, 0.3], front: u < 0.4 ? 'AB' : 'B', look: [1, 1], mouth: u < 0.2 ? 'grit' : 'flat', brow: 1, prop: 'mallet', ang: lerp(1.8, -0.45, u), fA: [-14, 0], fB: [12, 0] };
   },
   play(p) { const s = wave(p, 6); return { root: [0, -1], tilt: 0.08 * s, hA: [-18, -48 - 9 * s], hB: [22, -48 + 9 * s], front: 'AB', eyes: 'glad', mouth: 'grin', prop: 'ball', k: p, sprout: 1, blush: true }; },
   dance(p) {
@@ -128,10 +161,10 @@ const KEYS = {
     { root: [-1, 3], lean: 0.14, head: [1, 4], tilt: 0.12, hA: [0, -26], hB: [9, -25], front: 'AB', eyes: 'sad', mouth: 'frown', look: [0, 1], sprout: -0.6 },
     { root: [0, 3], lean: 0.16, head: [1, 5], tilt: 0.14, hA: [0, -25], hB: [9, -24], front: 'AB', eyes: 'sad', mouth: 'frown', look: [0, 1], sprout: -0.8 },
   ],
-  // bending for a load (0) and standing with it hugged to the belly (1)
+  // bending for a load (0) and standing with it across the shoulders (1)
   load: [
     { root: [3, 8], lean: 0.34, head: [2, 2], hA: [14, -9], hB: [32, -9], poleA: [-1, 0], poleB: [1, 0], front: 'AB', look: [1, 1], fA: [-12, 0], fB: [11, 0] },
-    { root: [0, 1], lean: 0, hA: [-13, -29], hB: [22, -29], poleA: [-1, 0.6], poleB: [1, 0.6], front: 'AB', prop: 'load', mouth: 'smile', fA: [-11, 0], fB: [11, 0] },
+    { root: [0, 1], lean: 0, hA: [-25, -57], hB: [27, -60], poleA: [-1, -0.1], poleB: [1, -0.1], front: 'AB', prop: 'load', mouth: 'smile', fA: [-11, 0], fB: [11, 0] },
   ],
 };
 
@@ -173,7 +206,7 @@ function gait(pose, t, dir, back) {
     ...BASE, root: [-over * g.roll * 0.6, g.sink * drop - 1], lean: 0.1 - 0.05 * over, tilt: 0.05 * over, head: [1, 0.8 * drop],
     fA: foot(t, -7), fB: foot(t + 0.5, 7), rA: [-6 - c, 23 - Math.abs(c) * 0.3], rB: [6 + c, 23 - Math.abs(c) * 0.3], mouth: 'smile', sprout: 0.5 + 0.35 * Math.cos((t - 0.2) * 2 * TAU),
   };
-  if (pose === 'haul') { const dy = q.root[1]; Object.assign(q, { lean: -0.02 - 0.04 * over, hA: [-13, -29 + dy], hB: [22, -29 + dy], poleA: [-1, 0.6], poleB: [1, 0.6], front: 'AB', prop: 'load' }); }
+  if (pose === 'haul') { const dy = q.root[1]; Object.assign(q, { lean: -0.02 - 0.04 * over, hA: [-25, -57 + dy], hB: [27, -60 + dy], poleA: [-1, -0.1], poleB: [1, -0.1], front: 'AB', prop: 'load' }); }
   if (pose === 'weak') Object.assign(q, { root: [q.root[0], q.root[1] + 4], lean: 0.26, head: [3, 4], tilt: 0.16, rA: [0 - c, 23], rB: [8 + c, 23], eyes: 'half', mouth: 'frown', sprout: -0.5 });
   return q;
 }
@@ -198,7 +231,7 @@ function settle(q) {
   const [A, B] = shoulders(q);
   return { ...q, hA: q.hA ?? add(A, q.rA), hB: q.hB ?? add(B, q.rB) };
 }
-const MIXED = ['root', 'lean', 'head', 'tilt', 'hA', 'hB', 'fA', 'fB', 'poleA', 'poleB', 'sprout'];
+const MIXED = ['root', 'lean', 'head', 'tilt', 'hA', 'hB', 'fA', 'fB', 'poleA', 'poleB', 'sprout', 'ang', 'toss'];
 function blend(a, b, t) {
   if (t <= 0) return a;
   if (t >= 1) return b;
@@ -207,6 +240,11 @@ function blend(a, b, t) {
   return out;
 }
 
+/** Faces that go over any pose (the portrait in the panel). */
+const FACES = {
+  shut: { eyes: 'shut', mouth: 'smile', sprout: 0, brow: 0 }, glad: { eyes: 'glad', mouth: 'grin', sprout: 1, blush: true },
+  sad: { eyes: 'sad', mouth: 'frown', sprout: -0.7 }, wide: { eyes: 'wide', mouth: 'o', sprout: 1 },
+};
 function poseOf(o, back) {
   const pose = o.pose ?? 'idle', ph = o.ph ?? (((Math.floor(Number(o.frame) || 0) % (CREATURE_FRAMES[pose] ?? 4)) + 99 * (CREATURE_FRAMES[pose] ?? 4)) % (CREATURE_FRAMES[pose] ?? 4));
   let q = sample(pose, ph, o.dir, back);
@@ -215,6 +253,13 @@ function poseOf(o, back) {
     q = { ...q, hA: add(a.hA, [0, dy]), hB: add(a.hB, [0, dy]), poleA: a.poleA, poleB: a.poleB, front: a.front, eyes: a.eyes, mouth: a.mouth, sprout: a.sprout, blush: a.blush, look: a.look, prop: null };
   }
   if (o.to) q = blend(q, sample(o.to, o.toPh, o.toDir ?? o.dir, back), Math.min(1, Math.max(0, Number(o.mix) || 0)));
+  if (o.load === 'rock' && q.prop === 'load') q = { ...q, hA: [-19, -66 + q.root[1]], hB: [21, -66 + q.root[1]] }; // on its head
+  if (o.tool && !q.prop && pose === 'walk' && !o.arms && !o.to) { // takes the tool along
+    const [, B] = shoulders(q);
+    q = o.tool === 'mallet' ? { ...q, hB: add(B, [9, 5]), poleB: [1, 0.6], prop: 'tool', ang: back ? -0.5 : 0.5 } : { ...q, hB: add(B, [9, 8]), poleB: [1, 0.8], prop: 'tool', front: 'B' };
+  }
+  if (o.ride) { const [A] = shoulders(q); q = { ...q, hA: add(A, [-9, -13]), poleA: [-1, 0], eyes: q.eyes === 'open' ? 'glad' : q.eyes, mouth: 'grin', front: '' }; } // a hand up to whoever sits there
+  if (o.face) q = { ...q, ...FACES[o.face] };
   if (o.bare) q = { ...q, prop: null };
   return q;
 }
@@ -227,26 +272,42 @@ export function creatureHand(opts, side = 'A') {
 }
 
 // ---- skins
-const MOSS = (s) => idx('foliage', Math.max(1, Math.min(6, s)));
+const MOSS = (s, dry) => idx(dry ? 'moss' : 'foliage', Math.max(1, Math.min(6, s)));
+/** What grows on it, by lean from -5 to 5: how far the moss comes down over the body and the head, seen
+ * from the front and from behind (-9: none). Flowers come one by one from 1 up, cracks from -2 down. */
+const GROWTH = {
+  body: [-9, -9, -9, -0.88, -0.7, -0.52, -0.42, -0.34, -0.25, -0.14, 0], head: [-9, -9, -9, -0.92, -0.72, -0.55, -0.5, -0.46, -0.43, -0.41, -0.39],
+  bodyBack: [-9, -9, -9, -0.7, -0.45, -0.2, -0.1, 0, 0.12, 0.26, 0.42], headBack: [-9, -9, -9, -0.6, -0.25, 0.1, 0.2, 0.32, 0.42, 0.52, 0.62],
+};
+/** [step it comes with, where ('head', 'body', 'A', 'B': a shoulder), x, y, colour], front and back. */
+const FLOWERS = {
+  front: [[1, 'head', -10, -9, 0], [2, 'A', -2, -5, 1], [3, 'head', 9, -10, 2], [3, 'body', -11, -11, 0], [4, 'B', 3, -5, 0], [4, 'head', -14, -4, 1], [5, 'body', 3, -8, 2], [5, 'head', 4, -12, 1], [5, 'body', 13, -7, 1]],
+  back: [[1, 'head', -9, -3, 0], [2, 'A', -2, -5, 1], [3, 'head', 5, -8, 2], [3, 'body', -8, -5, 0], [4, 'B', 3, -5, 0], [4, 'head', 9, 1, 1], [5, 'body', 4, 1, 2], [5, 'head', -2, 4, 1], [5, 'body', 11, -4, 1]],
+};
 const FRINGE = [0.1, 0.24, 0.02, 0.3, 0.14, 0.2, 0, 0.26, 0.08, 0.22, 0.04, 0.16];
 const hang = (u) => FRINGE[Math.floor((u + 1) * 7 + 12) % 12];
 /** Moss from the top of a boulder down to `line` (v), hanging in tufts. */
-const mossy = (line) => (u, v, t) => {
+const mossy = (line, dry) => (u, v, t) => {
   const e = line + hang(u) - v;
-  return e > 0 ? MOSS(e < 0.09 ? t - 1 : t) : undefined;
+  return e > 0 ? MOSS(e < 0.09 ? t - 1 : t, dry) : undefined;
 };
-/** Glowing cracks across a boulder: [u, v] corners. */
+/** Cracks across a boulder: the step they come with, then [u, v] corners. */
 const CRACKS = {
-  body: [[[-0.75, -0.35], [-0.4, -0.1], [-0.5, 0.2], [-0.15, 0.5]], [[0.35, -0.75], [0.25, -0.4], [0.5, -0.15]], [[-0.5, 0.2], [-0.8, 0.35]]],
-  head: [[[-0.45, -0.95], [-0.3, -0.6], [-0.5, -0.35]], [[0.35, -0.95], [0.25, -0.65]]],
+  body: [[-2, [-0.75, -0.35], [-0.4, -0.1], [-0.5, 0.2], [-0.15, 0.5]], [-3, [0.35, -0.75], [0.25, -0.4], [0.5, -0.15]], [-4, [-0.5, 0.2], [-0.8, 0.35]], [-4, [0.5, -0.15], [0.35, 0.2], [0.6, 0.5]], [-5, [-0.15, 0.5], [0.1, 0.65], [0.05, 0.9]], [-5, [0.35, 0.2], [0.02, 0.12], [-0.12, -0.15]]],
+  head: [[-3, [-0.45, -0.95], [-0.3, -0.6], [-0.5, -0.35]], [-4, [0.35, -0.95], [0.25, -0.65]], [-5, [-0.5, -0.35], [-0.85, -0.1], [-0.75, 0.3]], [-5, [0.8, -0.7], [0.72, -0.35], [0.9, -0.1]]],
 };
+/** Light in the cracks by step: none at first, then embers, then fire. */
+const HEAT = { 2: 0, 3: 3, 4: 5, 5: 7 };
 const PITS = { body: [[-0.55, 0.42], [-0.45, 0.5], [0.6, 0.35], [-0.2, 0.72]], head: [[-0.72, 0.3], [-0.66, 0.42]] };
 
 const LAMP = (s) => idx('glass', s); // the ramp the light pass lights up after dark
-function flower(cv, x, y, kind) {
+function flower(cv, x, y, kind, size = 1) {
+  if (!size) { put(cv, x, y, idx('foliage', 6), ID.sprout); put(cv, x, y - 1, idx(['plaster', 'rose', 'grain'][kind % 3], 5), ID.sprout); return; } // a bud
+  if (size > 1) for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 1], [-2, -1], [2, -1], [-2, 1], [1, 2], [-1, 2], [1, -2], [-1, -2]]) put(cv, x + dx, y + dy, idx(['plaster', 'rose', 'grain'][kind % 3], 7), ID.sprout);
   const petal = idx(['plaster', 'rose', 'grain'][kind % 3], 6);
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) put(cv, x + dx, y + dy, petal, ID.sprout);
-  put(cv, x, y, idx('fire', 5), ID.sprout);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) put(cv, x + dx, y + dy, dx + dy > 0 ? petal - 1 : petal, ID.sprout);
+  for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) put(cv, x + dx, y + dy, petal, ID.sprout);
+  put(cv, x, y, idx('fire', 5), ID.sprout); put(cv, x, y - 1, idx('fire', 6), ID.sprout);
 }
 
 // ---- the face
@@ -297,27 +358,29 @@ function eye(cv, x, y, w, h, kind, look, out, lean, brow, shine) {
 function drawFace(cv, c, q, o, k) {
   const at = (x, y) => add(c, turn([x * k, y * k], q.tilt)), look = q.look ?? o.look ?? [0, 0];
   const L = at(-2.5, 1.5), R = at(9, 1.5), w = k < 1 ? 5 : 6, h = k < 0.9 ? 6 : k < 1 ? 7 : 8;
+  const hard = o.lean <= -3 ? -1 : 0;
   const kind = o.blink && (q.eyes === 'open' || q.eyes === 'wide' || q.eyes === 'sad') ? 'shut' : q.eyes;
-  eye(cv, L[0], L[1], w, h, kind, look, -1, o.lean, q.brow, o.shine);
-  eye(cv, R[0], R[1], w, h, kind, look, 1, o.lean, q.brow, o.shine);
+  eye(cv, L[0], L[1], w, h, kind, look, -1, hard, q.brow, o.shine);
+  eye(cv, R[0], R[1], w, h, kind, look, 1, hard, q.brow, o.shine);
   if (q.brow) for (const [p, s] of [[L, -1], [R, 1]]) for (let i = -3; i <= 3; i++) {
     const y = p[1] - h / 2 - 2.5 + (q.brow > 1 ? -s * i * 0.4 : s * i * 0.2) + (q.brow > 1 ? 1 : 0);
     mark(cv, p[0] + i, y, STONE(1), ID.head); mark(cv, p[0] + i, y - 1, STONE(6), ID.head);
   }
-  if (q.blush && o.lean >= 0) for (const p of [at(-7.5, 6.5), at(13, 6.5)]) for (let i = 0; i < 3; i++) mark(cv, p[0] + i - 1, p[1], idx('rose', 5), ID.head);
+  if (q.blush && !hard) for (const p of [at(-7.5, 6.5), at(13, 6.5)]) for (let i = 0; i < 3; i++) mark(cv, p[0] + i - 1, p[1], idx('rose', 5), ID.head);
   const m = at(3.4, 7.4);
-  mouth(cv, Math.round(m[0]), Math.round(m[1]), o.lean < 0 && (q.mouth === 'smile' || q.mouth === 'calm') ? 'flat' : q.mouth);
+  mouth(cv, Math.round(m[0]), Math.round(m[1]), hard && (q.mouth === 'smile' || q.mouth === 'calm') ? 'flat' : q.mouth);
 }
 
 /** The sprout on its crown. v 1: straight up; 0: leaning; -1: hanging. */
 function drawSprout(cv, root, v, o, k) {
+  if (o.lean === -1) v -= 0.5;
   const a = lerp(2.5, 0.12, (v + 1) / 2), L = 9 * k, pts = [root];
   for (let i = 1; i <= 4; i++) { const b = a * (i / 4) ** 0.8, p = pts[i - 1]; pts.push([p[0] + Math.sin(b) * (L / 4), p[1] - Math.cos(b) * (L / 4)]); }
-  const tip = pts[4], burnt = o.lean < 0;
+  const tip = pts[4], burnt = o.lean < -1, dry = o.lean === -1;
   stroke(pts, (x, y, i) => { put(cv, x, y, burnt ? idx('bark', 1) : idx('foliage', 4), ID.sprout); if (i < 4) put(cv, x + 1, y, burnt ? idx('bark', 2) : idx('foliage', 3), ID.sprout); });
   if (burnt) {
     stroke([pts[2], add(pts[2], [-3 * k, -3 * k])], (x, y) => put(cv, x, y, idx('bark', 1), ID.sprout));
-    put(cv, tip[0], tip[1], GLOW(5), ID.sprout); put(cv, tip[0], tip[1] - 1, GLOW(6), ID.sprout);
+    if (o.lean < -2) { put(cv, tip[0], tip[1], GLOW(5), ID.sprout); put(cv, tip[0], tip[1] - 1, GLOW(6), ID.sprout); }
     return;
   }
   const leaf = (p, dx, dy, len) => {
@@ -325,20 +388,20 @@ function drawSprout(cv, root, v, o, k) {
     for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) {
       const t = (x * ux + y * uy) / len, s = (y * ux - x * uy) / (len * 0.36);
       if (t < 0 || t > 1 || Math.abs(s) > Math.sin(Math.PI * t ** 0.8)) continue;
-      put(cv, p[0] + x, p[1] + y, idx('foliage', Math.abs(s) < 0.3 ? 5 : s * (ux > 0 ? 1 : -1) < 0 ? 7 : 6), ID.sprout);
+      put(cv, p[0] + x, p[1] + y, idx(dry ? 'grain' : 'foliage', Math.abs(s) < 0.3 ? 5 : s * (ux > 0 ? 1 : -1) < 0 ? 7 : 6), ID.sprout);
     }
   };
   const d = 0.9 * v;
   leaf(tip, 1, -0.5 * d + 0.25, 7 * k); leaf(tip, -1, -0.5 * d + 0.25, 7 * k);
-  if (o.lean > 0) flower(cv, Math.round(tip[0]), Math.round(tip[1] - 2), 1);
+  if (o.lean > 3) flower(cv, Math.round(tip[0]), Math.round(tip[1] - 2), 1, o.lean > 4 ? 2 : o.fresh === 1 ? 0 : 1);
 }
 
 // ---- what it holds and what is in the air round it
 function drawLoad(cv, c, k, kind) {
-  if (kind === 'rock') { boulder(cv, ID.prop, c[0], c[1] - 4 * k, 13 * k, 11 * k, { n: 2.8, rot: 0.2, skin: (u, v, t) => (Math.abs(u - 0.2 + v * 0.5) < 0.09 && v > -0.6 ? idx('copper', 5) : idx('rock', t)) }); return; }
+  if (kind === 'rock' || kind === 'stone') { boulder(cv, ID.prop, c[0], c[1] - (kind === 'rock' ? 12 : 9) * k, (kind === 'rock' ? 15 : 10) * k, (kind === 'rock' ? 12 : 8) * k, { n: 2.8, rot: 0.2, skin: (u, v, t) => (kind === 'rock' && Math.abs(u - 0.2 + v * 0.5) < 0.09 && v > -0.6 ? idx('copper', 5) : idx('rock', t)) }); return; }
   // a trunk with bark, a pale sawn end and a leafy stub
-  const x0 = c[0] - 35 * k, x1 = c[0] + 33 * k, r = 7.4 * k, slope = -0.12;
-  for (let x = Math.floor(x0); x <= x1; x++) for (let y = -11; y <= 11; y++) {
+  const x0 = c[0] - 51 * k, x1 = c[0] + 47 * k, r = 9 * k, slope = -0.05;
+  for (let x = Math.floor(x0); x <= x1; x++) for (let y = -13; y <= 13; y++) {
     const cy = c[1] + (x - c[0]) * slope, d = (Math.floor(cy) + y + 0.5 - cy) / r;
     if (Math.abs(d) > 1) continue;
     const Y = Math.floor(cy) + y, rim = Math.abs(d) > 1 - 1 / r;
@@ -346,16 +409,26 @@ function drawLoad(cv, c, k, kind) {
     put(cv, x, Y, idx('bark', rim ? 1 : line ? 2 : d < -0.3 ? 5 : d < 0.35 ? 4 : 3), ID.prop);
   }
   const ex = x1, ey = c[1] + (x1 - c[0]) * slope;
-  for (let y = -8; y <= 8; y++) for (let x = -4; x <= 4; x++) {
-    const d = Math.hypot((x + 0.5) / (3.4 * k), (y + 0.5) / r);
+  for (let y = -10; y <= 10; y++) for (let x = -5; x <= 5; x++) {
+    const d = Math.hypot((x + 0.5) / (4 * k), (y + 0.5) / r);
     if (d <= 1) put(cv, ex + x, ey + y, d > 0.75 ? idx('bark', 1) : idx('thatch', d > 0.45 ? 6 : d > 0.25 ? 5 : 7), ID.prop);
   }
   for (const [dx, dy, s] of [[-2, -8, 6], [-1, -9, 6], [0, -9, 5], [1, -8, 5], [-1, -8, 5], [0, -8, 4], [0, -7, 4], [-1, -7, 4]]) put(cv, x0 + 8 + dx, c[1] + 3 + dy, idx('foliage', s), ID.prop);
 }
-function drawPot(cv, c, k, ph, back) {
+/** The big jug. fine: the one it earned, with a gold band. */
+function jug(cv, x, y, k, rot, fine) {
+  boulder(cv, ID.prop, x, y, 12 * k, 11 * k, { rot, n: 2.3, skin: (u, v, t) => (v < -0.66 ? idx('clay', v < -0.82 ? 6 : 1) : v < -0.28 && v > -0.5 ? idx(fine ? 'fire' : 'plaster', fine ? Math.min(6, t + 1) : t) : idx('clay', t)) });
+}
+/** A mallet from the grip at c, its head `ang` round from straight up. */
+function mallet(cv, c, ang, k, fine) {
+  const dx = Math.sin(ang), dy = -Math.cos(ang), head = [c[0] + dx * 27 * k, c[1] + dy * 27 * k];
+  for (let i = -9; i <= 24; i += 0.5) for (const s of [-1.5, -0.5, 0.5, 1.5]) put(cv, c[0] + dx * i * k - dy * s, c[1] + dy * i * k + dx * s, idx('bark', Math.abs(s) > 1 ? 1 : s < 0 ? 5 : 4), ID.prop);
+  boulder(cv, ID.prop, head[0], head[1], 13.5 * k, 8.5 * k, { rot: ang, n: 5, skin: (u, v, t) => (Math.abs(u) > 0.62 && Math.abs(u) < 0.8 ? idx(fine ? 'fire' : 'rock', fine ? Math.min(6, t + 1) : t) : idx(Math.abs(u) >= 0.8 ? 'thatch' : 'bark', t)) });
+}
+function drawPot(cv, c, k, ph, back, fine) {
   const x = c[0], y = c[1];
-  boulder(cv, ID.prop, x, y, 9.5 * k, 8.5 * k, { rot: 0.55, n: 2.3, skin: (u, v, t) => (v < -0.62 ? idx('clay', v < -0.8 ? 6 : 2) : v < -0.28 && v > -0.5 ? idx('plaster', t) : idx('clay', t)) });
-  const lip = [x + 9.5 * k, y - 3 * k], ground = 2 * k + (back ? -6 : 2);
+  jug(cv, x, y, k, 0.75, fine);
+  const lip = [x + 11.5 * k, y - 2 * k], ground = 2 * k + (back ? -6 : 2);
   for (let j = 0; j < 7; j++) { // water, falling in an arc in three strands
     const t0 = (j + ph) % 7 / 7;
     for (let s = 0; s < 4; s++) for (let e = 0; e < 5; e++) {
@@ -368,10 +441,24 @@ function drawPot(cv, c, k, ph, back) {
 }
 function drawProp(cv, q, o, k, hands) {
   const [A, B] = hands, mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
-  if (q.prop === 'load') drawLoad(cv, [mid[0], mid[1] - 2 * k], k, o.load);
-  else if (q.prop === 'pot') drawPot(cv, [B[0] + 6 * k, B[1] - 7 * k], k, q.k, o.back);
+  if (q.prop === 'tool') {
+    if (o.tool === 'mallet') mallet(cv, [B[0], B[1] - q.toss * k], q.ang, k, o.fine);
+    else if (o.tool === 'pot') jug(cv, B[0] + 3 * k, B[1] - (9 + q.toss) * k, k, q.ang + 0.35, o.fine);
+    return;
+  }
+  if (q.prop === 'mallet') { mallet(cv, B, q.ang, k, o.fine); return; }
+  if (q.prop === 'palm') { for (const [x, y] of [[-6, -9], [-0.5, -12], [5, -10]]) limb(cv, ID.prop, B, [B[0] + x * k, B[1] + y * k], 3.4 * k, 2.8 * k); limb(cv, ID.prop, B, [B[0] - 9 * k, B[1] - 1 * k], 3 * k, 2.6 * k); return; }
+  if (q.prop === 'gift') {
+    if (o.gift === 'stone') { boulder(cv, ID.prop, B[0] + 1, B[1] - 11 * k, 8 * k, 7 * k, { n: 2.6, skin: (u, v, t) => idx('rock', t) }); return; }
+    stroke([[B[0], B[1] - 5 * k], [B[0] + 2 * k, B[1] - 20 * k]], (x, y) => { put(cv, x, y, idx('foliage', 4), ID.prop); put(cv, x + 1, y, idx('foliage', 2), ID.prop); });
+    const fx = Math.round(B[0] + 2 * k), fy = Math.round(B[1] - 23 * k); // a flower as big as a cabbage
+    for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) { const a = Math.atan2(y, x), d = Math.hypot(x, y), r = 5.2 + 1.7 * Math.cos(a * 5); if (d < r) put(cv, fx + x, fy + y, d < 2.2 ? idx('fire', x + y < 0 ? 6 : 5) : idx('rose', d > r - 1 ? 3 : x + y < -2 ? 7 : x + y < 4 ? 6 : 5), ID.prop); }
+    return;
+  }
+  if (q.prop === 'leaves' && o.load === 'bread') { boulder(cv, ID.prop, B[0] + 2 * k, B[1] - 9 * k, 11 * k, 7 * k, { rot: -0.2, n: 2.4, skin: (u, v, t) => idx(Math.abs(((u + 1) * 2.5) % 1 - 0.5) < 0.12 && v < 0 ? 'thatch' : 'grain', Math.max(2, t - 1)) }); return; }
+  if (q.prop === 'pot') drawPot(cv, [B[0] + 8 * k, B[1] - 9 * k], k, q.k, o.back, o.fine);
   else if (q.prop === 'leaves') {
-    for (let y = -6; y <= 5; y++) for (let x = -7; x <= 7; x++) { const d = Math.hypot(x / 7, y / 6) + (((x * 5 + y * 3) & 3) ? 0 : 0.18); if (d < 1) put(cv, B[0] + (x + 2) * k, B[1] + (y - 7) * k, idx('foliage', d > 0.8 ? 1 : x + y < -4 ? 6 : x + y < 2 ? 5 : 3), ID.prop); }
+    for (let y = -6; y <= 5; y++) for (let x = -7; x <= 7; x++) { const d = Math.hypot(x / 7, y / 6) + (((x * 5 + y * 3) & 3) ? 0 : 0.18); if (d < 1) for (const e of [0, 1]) for (const f of [0, 1]) put(cv, B[0] + x * 1.5 + 2 + e, B[1] + y * 1.5 - 10 + f, idx('foliage', d > 0.8 ? 1 : x + y < -4 ? 6 : x + y < 2 ? 5 : 3), ID.prop); }
   } else if (q.prop === 'stone') boulder(cv, ID.prop, A[0], A[1] - 8 * k, 6 * k, 5.5 * k, { skin: (u, v, t) => idx('rock', t) });
   else if (q.prop === 'ball') { // a hay ball tossed from hand to hand
     const t = (q.k % 3) / 3, back = q.k >= 3, x = lerp(A[0], B[0], back ? 1 - t : t), y = -64 * k - 18 * k * Math.sin(Math.PI * t);
@@ -391,10 +478,12 @@ function drawAir(cv, q, k) {
   }
 }
 
+const mid = ([A, B]) => [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+
 // ---- putting it together
 function paint(opts = {}) {
   const facing = FACINGS.includes(opts.facing) ? opts.facing : 'se', back = facing[0] === 'n';
-  const o = { lean: Math.sign(Number(opts.lean) || 0), back, look: opts.look, blink: opts.blink, load: opts.load, shine: opts.night ? LAMP : GLOW }, k = sizeOf(opts.size);
+  const o = { lean: Math.max(-5, Math.min(5, Math.round(Number(opts.lean) || 0))), fresh: opts.fresh, tool: opts.tool, gift: opts.gift, fine: opts.fine, back, look: opts.look, blink: opts.blink, load: opts.load, shine: opts.night ? LAMP : GLOW }, k = sizeOf(opts.size);
   const q = poseOf(opts, back), cv = newCanvas(), G = -1; // G: the soles' row; the outline takes the one below
   const P = (p) => [p[0] * k, p[1] * k + G];
   const body = bodyAt(q), [SA, SB] = shoulders(q);
@@ -418,38 +507,55 @@ function paint(opts = {}) {
     boulder(cv, hid, e[0], e[1], 8.2 * k, 7.4 * k, { n: 2.7, dark, rot: dir - Math.PI / 2 });
     // two creases make it a fist
     for (const s of [-2, 1.6]) for (let t = 2.2; t < 6; t += 0.7) mark(cv, e[0] + (Math.cos(dir) * t - Math.sin(dir) * s) * k, e[1] + (Math.sin(dir) * t + Math.cos(dir) * s) * k, STONE(1), hid);
-    if (o.lean >= 0) for (let y = -7; y < 2; y++) for (let x = -7; x < 7; x++) if (Math.hypot(x, y + 2) < 4 + (x & 1) + o.lean) mark(cv, sh[0] + x * k, sh[1] + (y - 1) * k, MOSS(y < -4 ? 6 : y < -2 ? 5 : 4) - (dark ? 1 : 0), id);
+    if (o.lean > -2) for (let y = -7; y < 2; y++) for (let x = -7; x < 7; x++) if (Math.hypot(x, y + 2) < 4 + (x & 1) + Math.min(3, o.lean * 0.6)) mark(cv, sh[0] + x * k, sh[1] + (y - 1) * k, MOSS(y < -4 ? 6 : y < -2 ? 5 : 4, o.lean < 0) - (dark ? 1 : 0), id);
   };
   const cracks = (part, c, rx, ry, rot) => {
-    if (o.lean >= 0) return;
-    for (const line of CRACKS[part]) stroke(line.map(([u, v]) => add(c, turn([u * rx, v * ry], rot))), (x, y, i) => { mark(cv, x, y, o.shine(6 - (i % 5 === 4 ? 1 : 0)), ID[part]); mark(cv, x, y + 1, o.shine(3), ID[part]); });
+    if (o.lean > -2) return;
+    for (const [step, ...line] of CRACKS[part]) {
+      if (step < o.lean) continue;
+      const hot = o.fresh && step === o.lean ? 7 : HEAT[-o.lean], pts = line.map(([u, v]) => add(c, turn([u * rx, v * ry], rot)));
+      stroke(o.fresh === 1 && step === o.lean ? pts.slice(0, 2) : pts, (x, y, i) => {
+        if (!hot) { mark(cv, x, y, STONE(1), ID[part]); return; }
+        mark(cv, x, y, o.shine(hot - (i % 5 === 4 ? 1 : 0)), ID[part]); mark(cv, x, y + 1, hot > 3 ? o.shine(3) : STONE(1), ID[part]);
+        if (hot > 6) mark(cv, x + 1, y, o.shine(5), ID[part]);
+      });
+    }
   };
 
   const front = back ? '' : q.front; // arms drawn over the face and body
   const hands = [P(armA.end), P(armB.end)];
-  if (back) { if (q.prop) drawProp(cv, q, o, k, hands); if (q.front) { arm('A'); arm('B'); } }
-  if (!(back && q.front) && !front.includes(farS)) arm(farS);
-  leg(farS); leg(nearS);
-  const bc = P(body), moss = o.lean > 0 ? (back ? 0.1 : -0.32) : o.lean < 0 ? -9 : back ? -0.2 : -0.52;
-  boulder(cv, ID.body, bc[0], bc[1], BODY.rx * k, BODY.ry * k, { rot: q.lean, n: 2.7, taper: 0.09, skin: (u, v, t, x, y) => mossy(moss)(u, v, t, x, y) ?? (rough('body', u, v) ? STONE(2) : undefined) });
+  const load = q.prop === 'load'; // across its shoulders: seen from both sides
+  if (back && !load) { if (q.prop) drawProp(cv, q, o, k, hands); if (q.front) { arm('A'); arm('B'); } }
+  if (!load && !(back && q.front) && !front.includes(farS)) arm(farS);
+  if (!q.out) { leg(farS); leg(nearS); }
+  const bc = P(body), dry = o.lean < 0, moss = GROWTH[back ? 'bodyBack' : 'body'][o.lean + 5];
+  boulder(cv, ID.body, bc[0], bc[1], BODY.rx * k, BODY.ry * k, { rot: q.lean, n: 2.7, taper: 0.09, skin: (u, v, t, x, y) => mossy(moss, dry)(u, v, t, x, y) ?? (rough('body', u, v) ? STONE(2) : undefined) });
   cracks('body', bc, BODY.rx * k, BODY.ry * k, q.lean);
-  if (!(back && q.front) && !front.includes(nearS)) arm(nearS);
-  const hc = P(head), hm = o.lean > 0 ? (back ? 0.5 : -0.42) : o.lean < 0 ? -9 : back ? 0.1 : -0.55;
+  if (q.out) { leg(farS); leg(nearS); } // stretched out in front of it
+  if (load && o.load !== 'rock' && o.load !== 'stone') { drawLoad(cv, [mid(hands)[0], mid(hands)[1] + 2 * k], k); arm(farS); arm(nearS); }
+  else if (!load && !(back && q.front) && !front.includes(nearS)) arm(nearS);
+  const hc = P(head), hm = GROWTH[back ? 'headBack' : 'head'][o.lean + 5];
   // the shadow the head throws on what is under it
   for (let x = -14; x <= 14; x++) for (let y = 0; y < 3; y++) { const X = hc[0] + x * k + 2, Y = hc[1] + (HEAD.ry + y - Math.abs(x) * 0.25) * k; if (ownerAt(cv, X, Y) === ID.body) mark(cv, X, Y, STONE(2), ID.body); }
-  boulder(cv, ID.head, hc[0], hc[1], HEAD.rx * k, HEAD.ry * k, { rot: q.tilt + q.lean * 0.3, n: 3, taper: -0.05, skin: (u, v, t, x, y) => mossy(hm)(u, v, t, x, y) ?? (!back && rough('head', u, v) ? STONE(3) : undefined) });
+  boulder(cv, ID.head, hc[0], hc[1], HEAD.rx * k, HEAD.ry * k, { rot: q.tilt + q.lean * 0.3, n: 3, taper: -0.05, skin: (u, v, t, x, y) => mossy(hm, dry)(u, v, t, x, y) ?? (!back && rough('head', u, v) ? STONE(3) : undefined) });
   cracks('head', hc, HEAD.rx * k, HEAD.ry * k, q.tilt);
   drawSprout(cv, add(hc, turn([-2 * k, -(HEAD.ry - 0.5) * k], q.tilt)), q.sprout, o, k);
   if (!back) drawFace(cv, hc, q, o, k);
-  if (o.lean > 0) {
-    const spots = back ? [[-9, -3, 0], [5, -8, 2], [9, 1, 1]] : [[-10, -9, 0], [9, -10, 2]];
-    for (const [x, y, kind] of spots) { const p = add(hc, turn([x * k, y * k], q.tilt)); flower(cv, Math.round(p[0]), Math.round(p[1]), kind); }
-    const s = add(P(SA), [-2 * k, -5 * k]); flower(cv, Math.round(s[0]), Math.round(s[1]), 1);
+  for (const [step, part, x, y, kind] of FLOWERS[back ? 'back' : 'front']) {
+    if (step > o.lean) continue;
+    const p = part === 'head' ? add(hc, turn([x * k, y * k], q.tilt)) : part === 'body' ? add(bc, turn([x * k, y * k], q.lean)) : add(P(part === 'A' ? SA : SB), [x * k, y * k]);
+    if (part !== 'head' && ownerAt(cv, p[0], p[1]) === ID.head) continue; // the head is in front of it
+    flower(cv, Math.round(p[0]), Math.round(p[1]), kind, o.fresh && step === o.lean ? (o.fresh === 1 ? 0 : 2) : 1);
   }
-  if (!back && q.prop && q.prop !== 'pot') drawProp(cv, q, o, k, hands);
-  if (front.includes('B')) arm('B');
-  if (!back && q.prop === 'pot') drawProp(cv, q, o, k, hands);
-  if (front.includes('A')) arm('A');
+  if (load) { if (o.load === 'rock' || o.load === 'stone') { drawLoad(cv, [hc[0], hc[1] - HEAD.ry * k + 2], k, o.load); arm(farS); arm(nearS); } }
+  else {
+    const last = q.prop === 'pot' || q.prop === 'mallet' || (q.prop === 'tool' && o.tool === 'pot') || q.prop === 'palm' || q.prop === 'gift'; // in the hand, over the fingers
+    if (!back && q.prop && !last) drawProp(cv, q, o, k, hands);
+    if (front.includes('B')) arm('B');
+    if (!back && last) drawProp(cv, q, o, k, hands);
+    if (front.includes('A')) arm('A');
+    if (back && q.prop === 'tool' && o.tool === 'mallet') { drawProp(cv, q, o, k, hands); arm('B'); } // over its shoulder
+  }
   drawAir(cv, q, k);
   ring(cv);
 
@@ -468,6 +574,18 @@ function paint(opts = {}) {
 function paintDung() {
   const s = createSprite(9, 7, 4, 6), key = { a: idx('dirt', 4), b: idx('dirt', 3), c: idx('bark', 2), k: idx('ink', 1), g: idx('foliage', 6) };
   ['....g....', '...gg.g..', '...kagk..', '..kabbk..', '.kabbcck.', 'kabbccck.', '.kkkkkk..'].forEach((row, y) => [...row].forEach((ch, x) => { if (key[ch]) s.data[y * s.w + x] = key[ch]; }));
+  return s;
+}
+
+/** The stones it stacks at its favourite spot, up to six; the last one gets a flower. */
+function paintCairn({ n = 1 } = {}) {
+  const cv = newCanvas(), R = [[13, 6.5], [11, 6], [9, 5.2], [7.4, 4.6], [6, 4], [4.4, 3.4]];
+  let y = 0;
+  for (let i = 0; i < Math.min(6, n); i++) { const [rx, ry] = R[i]; y -= ry; boulder(cv, ID.prop, [0, 1.5, -1, 1, -0.5, 0.5][i], y, rx, ry, { n: 2.6, rot: [0.03, -0.06, 0.07, -0.05, 0.08, 0][i], skin: (u, v, t) => (v < -0.3 && i < 2 && (Math.floor(u * 9) & 3) < 2 ? MOSS(t) : idx('rock', t)) }); y -= ry - 1.6; }
+  if (n >= 6) flower(cv, 0, Math.round(y - 1), 1);
+  ring(cv);
+  const s = createSprite(34, 66, 17, 62);
+  for (let j = 0; j < 66; j++) for (let i = 0; i < 34; i++) s.data[j * 34 + i] = cv.data[(OY - 62 + j) * W + OX - 17 + i];
   return s;
 }
 
@@ -498,10 +616,14 @@ const NOTES = {
   up: ['....k....', '...kgk...', '..kGggk..', '.kGgggdk.', 'kkkGgdkkk', '..kGgdk..', '..kGgdk..', '..kkkkk..'],
   down: ['..kkkkk..', '..kRrsk..', '..kRrsk..', 'kkkRrskkk', '.kRrrrsk.', '..kRrsk..', '...ksk...', '....k....'],
   want: ['.kkk.kkk.', 'kwwkkwwwk', 'kw.....wk', 'kw.....wk', '.kw...wk.', '..kw.wk..', '...kwk...', '....k....'],
+  star: ['....k....', '...kyk...', 'kkkyYykkk', 'kyyYYYyyk', '.kyyYyyk.', '..kyyyk..', '.kyyyyyk.', '.kykkkyk.', '.kk...kk.'],
+  idea: ['..kkkkk..', '.kyYYyyk.', 'kyYYyyyyk', 'kyYyyyyyk', 'kyyyyyyyk', '.kyyyyyk.', '..kyyyk..', '..kiiik..', '..kiiik..', '...kkk...'],
+  tune: ['...kkkkk.', '...kyyyk.', '...kykyk.', '...kk.kyk', '..kkk.kyk', '.kyyk.kyk', 'kyyykkyyk', '.kkkkyyyk', '.....kkk.'],
+  flower: ['..kk.kk..', '.khhkhhk.', '.khhyhhk.', 'khhyYyhhk', '.khhyhhk.', '.khhghhk.', '..kkgkk..', '...kgk...', '...kgk...'],
   spark: ['.k.k.', 'khkhk', 'khhhk', '.khk.', '..k..'],
   grow: ['....k....', '...kyk...', '...kyk...', 'kkkkyykkk', 'kyyyyyyyk', '.kyyyyyk.', '..kyyyk..', '.kyykyyk.', '.kkk.kkk.'],
 };
-const NOTE_KEY = { k: ['ui-ink', 0], H: ['rose', 7], h: ['rose', 5], d: ['rose', 3], b: ['lightning', 5], c: ['lightning', 3], G: ['heal', 6], g: ['heal', 5], R: ['fire', 5], r: ['fire', 3], s: ['fire', 2], y: ['fire', 6], w: ['rose', 7] };
+const NOTE_KEY = { k: ['ui-ink', 0], H: ['rose', 7], h: ['rose', 5], d: ['rose', 3], b: ['lightning', 5], c: ['lightning', 3], G: ['heal', 6], g: ['heal', 5], R: ['fire', 5], r: ['fire', 3], s: ['fire', 2], y: ['fire', 6], Y: ['fire', 7], i: ['rock', 5], w: ['rose', 7] };
 NOTE_KEY.d = ['rose', 3];
 function paintNote({ kind = 'heart' } = {}) {
   const rows = NOTES[kind], w = rows[0].length, s = createSprite(w, rows.length, w >> 1, rows.length - 1);
@@ -509,13 +631,14 @@ function paintNote({ kind = 'heart' } = {}) {
   return s;
 }
 
-export const sprites = { creature: paint, dung: paintDung, 'giant-bed': paintBed, 'giant-note': paintNote };
+export const sprites = { creature: paint, dung: paintDung, 'giant-bed': paintBed, 'giant-note': paintNote, 'giant-cairn': paintCairn };
 export const previews = {
   creature: [
     ...Object.keys(CREATURE_FRAMES).map((pose) => ({ pose, frame: 1, facing: 'se', lean: 0 })),
-    ...[-1, 1].flatMap((lean) => ['se', 'ne'].map((facing) => ({ pose: 'idle', frame: 0, facing, lean }))),
+    ...[-5, -4, -3, -2, -1, 1, 2, 3, 4, 5].flatMap((lean) => ['se', 'ne'].map((facing) => ({ pose: 'idle', frame: 0, facing, lean }))),
     ...[1, 2].map((size) => ({ pose: 'idle', frame: 0, facing: 'se', lean: 0, size })),
   ],
   'giant-bed': [{ lean: 0 }, { lean: -1 }],
+  'giant-cairn': [1, 2, 3, 4, 5, 6].map((n) => ({ n })),
   'giant-note': Object.keys(NOTES).map((kind) => ({ kind })),
 };

@@ -5,7 +5,8 @@
 // edge, stand on its anchor row, be closed by the dark outline, and mirror exactly (sw / nw). The face
 // must be there: two lit eyes with a dark pupil from the front, none from behind, and they move with
 // `look` and shut with `blink`. Poses must be told apart from standing idle, each size must stand
-// taller than the last, and kind, plain and cruel must differ in what they carry (flowers, moss, cracks).
+// taller than the last, and each of the ten steps to kind or cruel must add something to be seen: moss
+// and flowers one way, cracks and light in them the other. Tools, loads and faces must show.
 // Walking: a planted foot stays where it is on the ground. The measuring functions are first run on
 // planted bad sprites, which they must reject.
 import { idx } from '../src/art/palette.js';
@@ -28,7 +29,7 @@ function fault(s) {
   if (!(s.data instanceof Uint8Array) || s.data.length !== s.w * s.h) return 'not a sprite';
   const n = count(s, () => true);
   if (n < 900) return `only ${n} pixels painted`;
-  if (s.w > 130 || s.h > 122) return `${s.w} x ${s.h} px: runs to the edge of its canvas`;
+  if (s.w > 150 || s.h > 132) return `${s.w} x ${s.h} px: runs to the edge of its canvas`;
   let low = -1;
   for (let y = s.h - 1; y >= 0 && low < 0; y--) for (let x = 0; x < s.w; x++) if (inRamp(s.data[y * s.w + x], 'creature-hide')) { low = y; break; }
   if (Math.abs(low - s.ay) > (s.walking ? 7 : 1)) return `stands on row ${low}, anchor ${s.ay}`;
@@ -79,11 +80,11 @@ function differ(a, b) {
 }
 
 // ---- every sprite
-for (const pose of POSES) for (const lean of [-1, 0, 1]) for (const size of [0, 1, 2]) {
+for (const pose of POSES) for (const lean of [-5, 0, 5]) for (const size of [0, 1, 2]) {
   const bad = [];
   for (let frame = 0; frame < FRAMES[pose]; frame++) {
     const s = Object.fromEntries(FACINGS.map((facing) => [facing, paint({ pose, frame, facing, lean, size })]));
-    const walking = ['walk', 'haul', 'weak'].includes(pose);
+    const walking = ['walk', 'haul', 'weak', 'sit'].includes(pose);
     for (const f of ['se', 'ne']) { const why = fault({ ...s[f], walking }); if (why) bad.push(`${frame}/${f} ${why}`); }
     for (const [a, b] of [['se', 'sw'], ['ne', 'nw']]) {
       const p = s[a], m = s[b];
@@ -115,13 +116,21 @@ for (const pose of POSES) if (pose !== 'idle') {
 }
 const tall = [0, 1, 2].map((size) => paint({ pose: 'idle', size }).crown[1]);
 check(`each size stands taller: crowns at ${tall.map((v) => -v).join(', ')} px`, tall[0] - tall[1] >= 4 && tall[1] - tall[2] >= 4 && -tall[0] >= 52 && -tall[2] <= 84);
-{
-  const [cruel, plain, kind] = [-1, 0, 1].map((lean) => paint({ pose: 'idle', lean })), moss = (s) => count(s, (v) => inRamp(v, 'foliage'));
-  check(`moss: ${moss(cruel)} px cruel, ${moss(plain)} plain, ${moss(kind)} kind`, moss(cruel) === 0 && moss(plain) > 80 && moss(kind) > moss(plain) * 1.2);
-  check('flowers only when kind', count(kind, (v) => v === idx('fire', 5)) >= 3 && count(plain, (v) => v === idx('fire', 5)) === 0);
-  check('glowing cracks only when cruel', count(cruel, (v) => inRamp(v, 'creature-accent')) > count(plain, (v) => inRamp(v, 'creature-accent')) + 20);
+for (const facing of ['se', 'ne']) for (const size of [0, 2]) {
+  const steps = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((lean) => paint({ pose: 'idle', lean, facing, size })), tag = `${facing}, size ${size}`;
+  const moss = steps.map((s) => count(s, (v) => inRamp(v, 'foliage') || inRamp(v, 'moss'))), hearts = steps.map((s) => count(s, (v) => v === idx('fire', 5))), glow = steps.map((s) => count(s, (v) => inRamp(v, 'creature-accent')));
+  check(`${tag}: more green with every step from -2 to 5 (${moss.join(' ')})`, moss.slice(3).every((n, i, l) => !i || n > l[i - 1]) && moss[0] < 20);
+  check(`${tag}: flowers only when kind, more with every step (${hearts.join(' ')})`, hearts.slice(0, 6).every((n) => n === 0) && hearts.slice(6).every((n, i, l) => n > (i ? l[i - 1] : 0)));
+  check(`${tag}: cracks light up from -3 down, more with every step (${glow.join(' ')})`, glow[0] > glow[1] + 8 && glow[1] > glow[2] + 8 && glow[2] > glow[3]);
+  check(`${tag}: every step looks different`, steps.every((s, i) => !i || differ(s, steps[i - 1]) > 0.012));
+  for (const lean of [3, -4]) check(`${tag}: what step ${lean} brings is seen opening`, new Set([undefined, 1, 2].map((fresh) => paint({ pose: 'marvel', lean, facing, size, fresh }).data.join())).size === 3);
 }
-check('it hugs a rock or a trunk', differ(paint({ pose: 'haul' }), paint({ pose: 'haul', load: 'rock' })) > 0.05 && differ(paint({ pose: 'haul' }), paint({ pose: 'haul', ph: 0, bare: true })) > 0.05);
+for (const [pose, tool] of [['ready', 'pot'], ['ready', 'mallet'], ['walk', 'pot'], ['walk', 'mallet'], ['twirl', 'pot']]) for (const facing of pose === 'walk' ? ['se', 'ne'] : ['se'])
+  check(`${pose} (${facing}) shows the ${tool}`, differ(paint({ pose, frame: 1, facing }), paint({ pose, frame: 1, facing, tool })) > 0.05);
+check('the tool it has earned has gold on it', count(paint({ pose: 'ready', tool: 'pot', fine: true }), (v) => inRamp(v, 'fire')) > count(paint({ pose: 'ready', tool: 'pot' }), (v) => inRamp(v, 'fire')) + 10);
+check('a stone and a flower are different gifts', differ(paint({ pose: 'present', gift: 'flower' }), paint({ pose: 'present', gift: 'stone' })) > 0.03);
+{ const faces = ['shut', 'glad', 'sad', 'wide', undefined].map((face) => paint({ pose: 'idle', face }).data.join()); check('five faces for the portrait', new Set(faces).size === 5); }
+check('it carries a rock or a trunk', differ(paint({ pose: 'haul' }), paint({ pose: 'haul', load: 'rock' })) > 0.05 && differ(paint({ pose: 'haul' }), paint({ pose: 'haul', ph: 0, bare: true })) > 0.05);
 
 // ---- in-betweens
 {
@@ -139,7 +148,7 @@ check('it hugs a rock or a trunk', differ(paint({ pose: 'haul' }), paint({ pose:
 }
 
 // ---- the small things
-for (const [name, opts] of [['dung', [{}]], ['giant-bed', previews['giant-bed']], ['giant-note', previews['giant-note']]])
+for (const [name, opts] of [['dung', [{}]], ['giant-bed', previews['giant-bed']], ['giant-note', previews['giant-note']], ['giant-cairn', previews['giant-cairn']]])
   for (const o of opts) { const s = sprites[name](o); check(`${name} ${JSON.stringify(o)} paints`, count(s, () => true) >= 12 && s.ax < s.w && s.ay < s.h); }
 
 console.log(`check-creature-art: ${passed} passed, ${failed.length} failed`);

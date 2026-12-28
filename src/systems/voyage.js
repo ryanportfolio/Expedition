@@ -95,14 +95,14 @@ export function create(game) {
 
   /** Makes the next island ready and moves the game there, with everybody aboard. */
   function reach() {
-    const night = sea, black = dark, { next, aboard } = sea, g = game.systems.creature, luggage = g?.entity ? { brain: g.brain.serialize(), grown: g.luggage.grown } : null;
+    const night = sea, black = dark, { next, aboard } = sea, g = game.systems.creature, luggage = g?.entity ? { brain: g.brain.serialize(), grown: g.luggage.grown, soul: g.luggage.soul } : null;
     const keep = { alignment: st.alignment, power: Math.max(20, Math.min(st.power ?? 0, 60)) }, guide = game.systems.ui.save();
     game.moveTo(next, (fresh) => {
       for (const v of fresh.world.query({ kind: 'villager' })) if (v.owner === 'player') fresh.world.remove(v.id); // nobody lives here yet but those on the ship
       fresh.systems.village.sim.setDay(MORNING); // the night has passed at sea
       Object.assign(fresh.state, keep);
       fresh.systems.alignment.load(null);
-      if (luggage) { fresh.systems.creature.setup(); fresh.systems.creature.brain.load(luggage.brain); fresh.systems.creature.luggage.grown = luggage.grown; }
+      if (luggage) { fresh.systems.creature.setup(); fresh.systems.creature.brain.load(luggage.brain); fresh.systems.creature.luggage.grown = luggage.grown; fresh.systems.creature.luggage.soul = luggage.soul; }
       fresh.systems.rival.luggage.set(game.systems.rival.luggage.get()); // the other god has gone ahead
       fresh.clock.ticks = game.clock.ticks; // the giant's night and the sky go on
       fresh.systems.ui.load({ size: 0, came: 0, guide: guide.guide });
