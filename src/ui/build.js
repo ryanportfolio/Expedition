@@ -6,16 +6,20 @@
 // Pure drawing and lookups: no game object, no DOM. The ui system owns the state and the input.
 import { getSprite } from '../art/registry.js';
 import { idx } from '../art/palette.js';
-import { KINDS } from '../village/config.js';
+import { KINDS, PLACEABLE } from '../village/config.js';
 import { col } from './draw.js';
 import { text, textWidth } from './theme.js';
 
-/** Bar order; keys 1-3 pick them in this order. */
-export const BUILD_KINDS = Object.freeze(['house', 'field', 'store']);
-export const BUILD_KEYS = Object.freeze({ Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 });
+/** Tray order; the number keys pick them in this order. */
+export const BUILD_KINDS = Object.freeze([...PLACEABLE]);
+export const BUILD_KEYS = Object.freeze(Object.fromEntries(BUILD_KINDS.slice(0, 9).flatMap((_, i) => [[`Digit${i + 1}`, i], [`Numpad${i + 1}`, i]])));
 
-/** Wood cost of a kind, read from the village's building definitions. */
+/** Price and words of a kind, read from the village's building definitions. */
 export const costOf = (kind) => KINDS[kind]?.cost ?? 0;
+export const priceOf = (kind) => ({ wood: KINDS[kind]?.cost ?? 0, ore: KINDS[kind]?.ore ?? 0 });
+const WORDS = { house: ['Home', 'More beds, more people.'], field: ['Field', 'Grows the grain your people eat.'], store: ['Store', 'Keeps grain, wood and ore.'] };
+export const nameOf = (kind) => KINDS[kind]?.name ?? WORDS[kind]?.[0] ?? kind;
+export const blurbOf = (kind) => KINDS[kind]?.blurb ?? WORDS[kind]?.[1] ?? '';
 
 /** Footprint origin (top-left tile) for a kind centred on tile (tx, ty): the village's own rule
  * (even sizes extend toward +x / +y). */

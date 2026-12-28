@@ -39,7 +39,7 @@ export function createGuide(game) {
 
   function reset() {
     facts = {
-      lifted: false, prayed: false, cast: false, visited: false, touched: false,
+      lifted: false, prayed: false, cast: false, planned: false, praised: false, visited: false, touched: false,
       deed: null, fizzle: null, wonAt: null,
       belief: 0, peak: 0, fellAt: -Infinity,
       villager: null, rivalVillager: null, // kept from look to look so the arrow does not hop about
@@ -89,12 +89,13 @@ export function createGuide(game) {
     facts.deed = { at: t, answered: false };
     lookSoon();
   });
-  const answer = () => { if (facts.deed) { facts.deed.answered = true; lookSoon(); } };
+  const answer = () => {
+    facts.praised = true; if (facts.deed) { facts.deed.answered = true; lookSoon(); } };
   listen('slap', answer);
   listen('stroke', answer);
   // The village is set up and runs behind the title: what happened there is not the player's doing.
   events?.on?.('game-start', () => { mapRef = world?.height; reset(); });
-  listen('building-placed', lookSoon);
+  listen('building-placed', (p) => { if (p.owner !== 'rival') facts.planned = true; lookSoon(); });
   listen('village-converted', lookSoon);
 
   // ---------------------------------------------------------------- the snapshot
@@ -173,6 +174,8 @@ export function createGuide(game) {
     else if (!facts.lifted && facts.villager !== null) step = 'lift';
     else if (!facts.prayed && temple && villagers.some((v) => v.owner === 'player')) step = 'pray';
     else if (!facts.cast && costs && temple) step = 'orb';
+    else if (!facts.planned && village.placeBlueprint) step = 'build';
+    else if (!facts.praised && sys.creature?.entity) step = 'giant';
     else if (!facts.visited && rival) step = 'visit';
     else if (!facts.touched && rival) step = 'act';
 
@@ -185,7 +188,8 @@ export function createGuide(game) {
       belief, slipping: facts.peak - belief >= SLIP && t - facts.fellAt <= 3 * REFRESH,
       home: village ? readHome(village, villagers, buildings) : null,
       giant: c && c.id != null ? { id: c.id, hunger: c.needs.hunger, fatigue: c.needs.fatigue, boredom: c.needs.boredom, sent: !!c.tether } : null,
-      deed: facts.deed, fizzle: facts.fizzle,
+      deed: facts.deed, fizzle: facts.fizzle, want: st.town?.want?.need ?? null,
+      outshines: st.town?.splendour > st.town?.rivalSplendour,
     };
   }
 

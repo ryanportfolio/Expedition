@@ -3,7 +3,8 @@
 //   hints    the two advisors speak
 //   effects  camera shake and full-screen flashes
 //   edgePan  the view moves when the mouse rests on the window's edge
-//   volume   0 .. 1
+//   volume   0 .. 1, everything
+//   music    0 .. 1, the music alone
 //   uiSize   -1, 0 or 1: menu size, in steps of one device pixel per interface pixel
 //
 // Read a value as settings.hints; change it with settings.set('hints', false), which saves it.
@@ -16,6 +17,7 @@ export const VALID = Object.freeze({
   hints: (v) => typeof v === 'boolean',
   effects: (v) => typeof v === 'boolean',
   edgePan: (v) => typeof v === 'boolean',
+  music: (v) => Number.isFinite(v) && v >= 0 && v <= 1,
   volume: (v) => Number.isFinite(v) && v >= 0 && v <= 1,
   uiSize: (v) => v === -1 || v === 0 || v === 1,
 });
@@ -27,6 +29,7 @@ export function createSettings(store = null) {
     effects: !reducedMotion(),
     edgePan: true,
     volume: 0.7,
+    music: 0.6,
     uiSize: 0,
     /** Changes one value and saves; an unknown name or a bad value is ignored. Returns whether it took. */
     set(name, value) {

@@ -1,54 +1,74 @@
-// The game panels: village, goal, giant, miracles, build bar, buttons, the advisors, the markers for
-// a village off screen, and tips. Pure drawing from a view model (built in src/systems/ui.js) into the
-// interface layer; each function returns what it drew so checks can compare the frame with the state.
+// The game panels: the counts, what the people want, the goal, the giant, miracles, the build button and
+// its tray, round buttons, the advisors, the markers for a village off screen, and tips. Pure drawing
+// from a view model (built in src/systems/ui.js) into the interface layer; functions return what they
+// drew so checks can compare the frame with the state.
 import { getSprite } from '../art/registry.js';
-import { PAPER, INK, CLAY, GREEN, RED, GOLD, BLUE, TEAL, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, faded } from './theme.js';
-import { VILLAGE_CARD, GOAL, GIANT, MIRACLES, BUTTON, EDGE, MARGIN, barFill, signedFill, beliefFill, pct, short, clamp01 } from './layout.js';
-import { costOf, BUILD_KINDS } from './build.js';
+import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, faded } from './theme.js';
+import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES, barFill, signedFill, beliefFill, pct, short } from './layout.js';
+import { priceOf, BUILD_KINDS } from './build.js';
 import { rgba } from '../render/buffer.js';
 
 export const MIRACLE_ORDER = Object.freeze(['rain', 'heal', 'fire', 'lightning']);
 export const NEEDS = Object.freeze(['hunger', 'fatigue', 'boredom']);
 const NEED_ICON = { hunger: 'bowl', fatigue: 'moon', boredom: 'ball' };
-const NEED_RAMP = { hunger: RED, fatigue: BLUE, boredom: TEAL };
 const SKY = rgba('#f6cf9a'), LAND = rgba('#7d9c37');
-const at = (r, b) => ({ x: r.x + b.x, y: r.y + b.y, w: b.w, h: b.h });
 
-/** People, stock, and how the player is seen, from cruel to kind. */
+/** People and beds, stock, and how the player is seen, from cruel to kind, in one strip. */
 export function drawVillage(c, r, v) {
-  paper(c, r);
-  ribbon(c, 'Your village', r.x + 8, r.y - 6);
-  // spread the four counts over the card: long numbers close the gaps instead of running out of it
-  const items = [['person', v.people], ['grain', v.grain], ['wood', v.wood], ['ore', v.ore]].map(([n, val]) => ({ n, s: short(val) }));
-  const wide = items.reduce((a, i) => a + 10 + textWidth(i.s), 0);
-  const gap = Math.max(1, Math.min(6, Math.floor((r.w - 14 - wide) / 3)));
+  paper(c, r, { rule: false });
+  const items = [['person', v.beds ? `${short(v.people)}/${short(v.beds)}` : short(v.people)], ['grain', short(v.grain)], ['wood', short(v.wood)], ['ore', short(v.ore)]];
+  const bw = 58, wide = items.reduce((a, [, s]) => a + 10 + textWidth(s), 0);
+  const gap = Math.max(1, Math.min(8, Math.floor((r.w - bw - 12 - wide) / 4)));
   let x = r.x + 7;
-  for (const { n, s } of items) {
-    if (n === 'person') icon(c, n, x, r.y + 11); else picture(c, getSprite(n), x, r.y + 12);
-    text(c, s, x + 10, r.y + 12, INK[1]);
+  for (const [n, s] of items) {
+    if (n === 'person') icon(c, n, x, r.y + 5); else picture(c, getSprite(n), x, r.y + 6);
+    text(c, s, x + 10, r.y + 6, n === 'person' && v.beds && v.people >= v.beds ? RED[1] : INK[1]);
     x += 10 + textWidth(s) + gap;
   }
-  const s = at(r, VILLAGE_CARD.scale), half = s.w >> 1, f = signedFill(v.alignment, s.w);
-  icon(c, 'skull', r.x + 8, s.y - 1);
-  icon(c, 'sun', s.x + s.w + 5, s.y - 2);
+  rect(c, r.x + r.w - bw - 5, r.y + 4, 1, r.h - 9, PAPER[3]);
+  const s = { x: r.x + r.w - bw + 11, y: r.y + 8, w: 34, h: 3 }, half = s.w >> 1, f = signedFill(v.alignment, s.w);
+  icon(c, 'skull', s.x - 11, s.y - 2);
+  icon(c, 'sun', s.x + s.w + 4, s.y - 2);
   bar(c, s, [[Math.abs(f), f < 0 ? RED : GREEN]], half + Math.min(0, f));
-  rect(c, s.x + half, s.y - 1, 1, s.h + 2, INK[2]);
-  knob(c, s.x + Math.max(2, Math.min(s.w - 3, half + f)), s.y - 3);
+  const kx = s.x + Math.max(2, Math.min(s.w - 3, half + f));
+  round(c, kx - 2, s.y - 2, 5, 7, 2, INK[1]);
+  rect(c, kx - 1, s.y - 1, 3, 5, PAPER[7]);
   return { alignment: { rect: s, fill: f } };
 }
 
-/** What the player is working toward: the other village, won by wonder (gold) and fear (red). */
+/** What the people ask for most, with the building that would give it: a click takes it in hand. */
+export const wantWidth = (w) => (w ? Math.max(textWidth(w.head), textWidth(w.words)) + 46 : 0);
+export function drawWant(c, r, w, hot) {
+  paper(c, r, { rule: false });
+  if (hot) round(c, r.x + 2, r.y + 2, r.w - 4, r.h - 5, 3, PAPER[4]);
+  const s = { x: r.x + 4, y: r.y + 3, w: 30, h: 19 };
+  tile(c, s, w.urgent ? 'hot' : 'on');
+  if (w.build) house(c, w.build, s); else icon(c, w.icon ?? 'person', s.x + 11, s.y + 6);
+  text(c, w.head, r.x + 40, r.y + 4, w.urgent ? RED[1] : CLAY[1]);
+  text(c, w.words, r.x + 40, r.y + 14, INK[1]);
+}
+
+/** What the player is working toward: the other village, won by wonder (gold) and fear (red), and the
+ * two towns' splendour, the slow road. */
 export function drawGoal(c, r, v) {
   paper(c, r);
-  ribbon(c, v.won ? 'Their village is yours' : r.w < 140 ? 'Win them over' : 'Win over their village', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
-  picture(c, getSprite('house', { owner: 'rival', stage: 'done' }), r.x - 14, r.y - 4, [9, 0, 41, 22]);
+  ribbon(c, v.won ? 'Their people are yours' : r.w < 140 ? 'Win them over' : 'Win over their people', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
+  picture(c, getSprite('house', { owner: 'rival', stage: 'done' }), r.x - 14, r.y - 2, [9, 0, 41, 22]);
   const label = `${pct(v.belief)}%`, lw = 25;
   const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - lw - 12, h: GOAL.bar.h };
   const f = beliefFill(v.belief, v.mix, b.w);
   bar(c, b, [[f.impress, GOLD], [f.scare, RED]]);
   // quarter marks: progress never slips back past one that was reached
   for (const q of [1, 2, 3]) rect(c, b.x + Math.round((b.w * q) / 4), b.y + b.h - 2, 1, 2, INK[2]);
-  text(c, label, r.x + r.w - 9, r.y + GOAL.bar.y, v.fading ? RED[1] : INK[1], { align: 'r' });
+  text(c, label, r.x + r.w - 9, b.y, v.fading ? RED[1] : INK[1], { align: 'r' });
+  const y = r.y + 21;
+  if (v.splendour) {
+    const [mine, theirs] = v.splendour, ahead = mine > theirs;
+    icon(c, 'star', b.x - 1, y - 1);
+    const a = r.w < 150 ? `${mine}` : `You ${mine}`;
+    text(c, a, b.x + 9, y, ahead ? GREEN[0] : INK[1]);
+    text(c, r.w < 150 ? `: ${theirs}` : `Them ${theirs}`, r.x + r.w - 9, y, ahead ? INK[3] : INK[1], { align: 'r' });
+  }
   return { rect: b, ...f };
 }
 
@@ -59,72 +79,102 @@ export function drawButton(c, r, name, hot) {
   icon(c, name, r.x + ((BUTTON - s.w) >> 1), r.y + ((BUTTON - s.h) >> 1));
 }
 
-/** The giant's portrait, its mood in a word, and its three needs. */
-export function drawGiant(c, r, g) {
-  paper(c, r);
-  const p = { x: r.x + 6, y: r.y + 5, w: 38, h: 42 };
-  round(c, p.x, p.y, p.w, p.h, 3, g.urgent ? RED[2] : INK[2]);
+/** The giant's portrait, a badge when it needs something, and what it is doing beside it. */
+export function drawGiant(c, L, g, hot) {
+  const r = L.giant;
+  paper(c, r, { rule: false });
+  const p = { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 9 };
+  round(c, p.x, p.y, p.w, p.h, 3, hot ? CLAY[2] : g.urgent ? RED[2] : INK[2]);
   round(c, p.x + 1, p.y + 1, p.w - 2, p.h - 2, 2, SKY);
-  rect(c, p.x + 2, p.y + p.h - 11, p.w - 4, 9, LAND);
-  picture(c, getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look }), p.x + 3, p.y + 1, [2, -2, 34, 40]);
-  if (r.small) return { needs: null };
-  ribbon(c, 'Your giant', r.x + 50, r.y - 6);
-  text(c, g.mood, r.x + 50, r.y + 11, g.urgent ? RED[1] : INK[1]);
-  const needs = {};
-  NEEDS.forEach((n, i) => {
-    const b = { ...at(r, GIANT.bar), y: r.y + GIANT.bar.y + i * GIANT.bar.step };
-    icon(c, NEED_ICON[n], r.x + 50, b.y - 1);
-    const fill = barFill(clamp01(g.needs?.[n]), 1, b.w);
-    bar(c, b, [[fill, NEED_RAMP[n]]]);
-    needs[n] = { rect: b, fill };
-  });
-  return { needs };
+  rect(c, p.x + 2, p.y + p.h - 10, p.w - 4, 8, LAND);
+  const s = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look });
+  picture(c, s, p.x + 2, p.y + 2, crop(s, p.w - 4, p.h - 4, 0));
+  if (g.need) {
+    disc(c, r.x + r.w - 5, r.y + 5, 7, INK[1]);
+    disc(c, r.x + r.w - 5, r.y + 5, 6, PAPER[7]);
+    icon(c, NEED_ICON[g.need], r.x + r.w - 8, r.y + 2);
+  }
+  if (!L.doing) return;
+  paper(c, L.doing, { rule: false });
+  text(c, g.doing, L.doing.x + 7, L.doing.y + 5, g.urgent ? RED[1] : INK[1]);
+}
+/** The w x h part of sprite s round its middle column, starting `down` px under its top. */
+function crop(s, w, h, down) {
+  let top = 0;
+  while (top < s.h && !s.data.subarray(top * s.w, (top + 1) * s.w).some((v) => v)) top++;
+  let sum = 0, n = 0;
+  for (let j = top; j < Math.min(s.h, top + h); j++) for (let i = 0; i < s.w; i++) if (s.data[j * s.w + i]) { sum += i; n++; }
+  return [Math.round((n ? sum / n : s.w / 2) - w / 2), Math.max(0, top - 2 + down), w, h];
 }
 
-/** Worship as a bar, then the four miracles with their price; faded when worship is short. */
+/** Worship as a bar, then the miracles as orbs with their price; faded when worship is short. */
 export function drawMiracles(c, r, slots, v, hot) {
-  paper(c, r);
+  paper(c, r, { rule: false });
   ribbon(c, 'Miracles', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
-  icon(c, 'flame', r.x + 8, r.y + 5);
-  const b = at(r, MIRACLES.bar), fill = barFill(v.power, v.powerCap, b.w);
+  icon(c, 'flame', r.x + 7, r.y + 5);
+  const b = { x: r.x + MIRACLES.bar.x, y: r.y + MIRACLES.bar.y, w: r.w - MIRACLES.bar.x - 24, h: MIRACLES.bar.h }, fill = barFill(v.power, v.powerCap, b.w);
   bar(c, b, [[fill, GOLD]]);
-  text(c, String(Math.floor(v.power)), r.x + r.w - 8, r.y + 8, INK[1], { align: 'r' });
+  text(c, String(Math.floor(v.power)), r.x + r.w - 7, r.y + 8, INK[1], { align: 'r' });
   const lit = {};
-  MIRACLE_ORDER.forEach((m, i) => {
+  v.miracles.forEach((m, i) => {
     const s = slots[i], cost = v.costs[m] ?? 0;
     lit[m] = v.power >= cost;
     tile(c, s, hot === `miracle:${m}` ? 'hot' : lit[m] ? 'on' : 'off');
-    picture(c, getSprite('orb', { miracle: m }), s.x + 5, s.y + 5, undefined, { lut: lit[m] ? c.lut : faded(c.lut) });
-    text(c, String(cost), s.x + 19, s.y + 6, lit[m] ? INK[1] : INK[4]);
+    picture(c, getSprite('orb', { miracle: m }), s.x + 10, s.y + 2, undefined, { lut: lit[m] ? c.lut : faded(c.lut) });
+    text(c, String(cost), s.x + (s.w >> 1), s.y + 14, lit[m] ? INK[1] : INK[4], { align: 'c' });
   });
   return { rect: b, fill, lit };
 }
 
-const HOUSES = {
-  house: [{ owner: 'player', stage: 'done', look: 2 }, [6, 6, 37, 26]],
-  field: [{ owner: 'player', stage: 'done', growth: 1 }, [28, 0, 37, 24]],
-  store: [{ owner: 'player', stage: 'done' }, [12, 0, 37, 26]],
-};
-/** What the player may build, with its price in wood. */
-export function drawBuild(c, r, slots, v, hot) {
+const LOOKS = { house: { look: 2 }, field: { growth: 1 } };
+const pictureOf = (k) => getSprite(k, { owner: 'player', stage: 'done', ...LOOKS[k] });
+/** A building at half size in the middle of rect s. */
+function house(c, k, s) { thumb(c, pictureOf(k), s, k); }
+
+/** The button that lays out the buildings. */
+export function drawBuildButton(c, r, v, hot) {
+  paper(c, r, { rule: false });
+  tile(c, { x: r.x + 4, y: r.y + 5, w: r.w - 8, h: r.h - 11 }, hot || v.tray ? 'hot' : 'on');
+  house(c, v.kind ?? 'house', { x: r.x + 5, y: r.y + 7, w: r.w - 10, h: r.h - 14 });
+  ribbon(c, 'Build', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
+}
+/** What the player may build, with its price in wood and ore. */
+export function drawTray(c, r, slots, v, hot) {
   paper(c, r);
-  ribbon(c, 'Build', r.x + 8, r.y - 6);
   BUILD_KINDS.forEach((k, i) => {
-    const s = slots[i], [opts, crop] = HOUSES[k], can = v.wood >= costOf(k);
+    const s = slots[i], { wood, ore } = priceOf(k);
     tile(c, s, v.kind === k || hot === `build:${k}` ? 'hot' : 'on');
-    picture(c, getSprite(k, opts), s.x + 1, s.y + 2, crop);
-    rect(c, s.x + 1, s.y + 28, s.w - 2, 1, PAPER[4]);
-    picture(c, getSprite('wood'), s.x + 6, s.y + 31);
-    text(c, String(costOf(k)), s.x + 18, s.y + 31, can ? INK[1] : RED[1]); // red: planned now, it waits for wood
+    house(c, k, { x: s.x + 1, y: s.y + 2, w: s.w - 2, h: 30 });
+    if (v.wants === k) icon(c, 'heart', s.x + s.w - 10, s.y + 3);
+    rect(c, s.x + 1, s.y + 33, s.w - 2, 1, PAPER[4]);
+    // red: planned now, it waits for the wood or ore
+    const parts = [['wood', wood, v.wood], ...(ore ? [['ore', ore, v.ore]] : [])];
+    const k1 = ore ? 7 : 11, w = parts.reduce((a, [, n]) => a + k1 + textWidth(short(n)), 0) + (parts.length - 1) * 2;
+    let x = s.x + ((s.w - w) >> 1);
+    for (const [n, cost, have] of parts) {
+      if (ore) rect(c, x, s.y + 37, 5, 5, n === 'wood' ? INK[4] : INK[2]), rect(c, x + 1, s.y + 37, 3, 1, n === 'wood' ? PAPER[2] : PAPER[1]);
+      else picture(c, getSprite(n), x, s.y + 35);
+      text(c, short(cost), x + k1, s.y + 36, have >= cost ? INK[1] : RED[1]);
+      x += k1 + textWidth(short(cost)) + 2;
+    }
   });
 }
 
-const FACE = 18;
+/** Big news, for a few seconds in the middle: the moments worth stopping for. */
+export function drawBanner(c, L, b) {
+  const w = Math.max(textWidth(b.title, 2) + 24, textWidth(b.text) + 40), x = L.W >> 1, y = L.goal.y + L.goal.h + 22;
+  paper(c, { x: x - (w >> 1), y: y + 10, w, h: 28 }, { rule: false });
+  ribbon(c, b.title, x, y - 6, { k: 2, align: 'c' });
+  text(c, b.text, x, y + 22, INK[1], { align: 'c' });
+}
+
+const FACE = 13;
 /** One advisor's rects for the words they say: the face, the paper, and the cross that hides it. */
-export function adviceRects(x, y, words, maxW) {
+export function adviceRects(x, y, words, maxW, folded = false) {
   const lines = wrap(words, maxW - 20);
   const w = Math.max(...lines.map((l) => textWidth(l))) + 24, h = Math.max(20, lines.length * LINE + 9);
   const face = { x, y, w: 2 * FACE + 1, h: 2 * FACE + 1 };
+  if (folded) return { lines: [], face, box: null, close: null };
   const box = { x: x + 2 * FACE + 8, y: y + FACE - (h >> 1), w, h };
   return { lines, face, box, close: { x: box.x + w - 12, y: box.y + 1, w: 11, h: 11 } };
 }
@@ -133,9 +183,16 @@ export function drawAdvice(c, who, a, hot) {
   disc(c, cx + 1, cy + 2, FACE, 0x73000000);
   disc(c, cx, cy, FACE, INK[1]);
   disc(c, cx, cy, FACE - 1, PAPER[7]);
-  disc(c, cx, cy, FACE - 3, INK[2]);
-  disc(c, cx, cy, FACE - 4, who === 'lamb' ? GOLD[3] : RED[3]);
-  icon(c, who, cx - 9, cy - 9);
+  disc(c, cx, cy, FACE - 2, INK[2]);
+  disc(c, cx, cy, FACE - 3, who === 'lamb' ? GOLD[3] : RED[3]);
+  icon(c, who, cx - 9, cy - 9, FACE - 3);
+  if (!a.box) { // folded away: a small mark says there is something to hear
+    disc(c, a.face.x + 2 * FACE - 3, a.face.y + 4, 4, INK[1]);
+    disc(c, a.face.x + 2 * FACE - 3, a.face.y + 4, 3, CLAY[2]);
+    rect(c, a.face.x + 2 * FACE - 3, a.face.y + 2, 1, 3, PAPER[7]);
+    px(c, a.face.x + 2 * FACE - 3, a.face.y + 6, PAPER[7]);
+    return;
+  }
   paper(c, a.box, { rule: false });
   for (let i = 0; i < 4; i++) { // the notch toward the face
     rect(c, a.box.x - 3 + i, cy - i, 1, i * 2 + 1, PAPER[6]);

@@ -166,6 +166,30 @@ export function picture(c, s, x, y, crop = [0, 0, s.w, s.h], { mask = null, lut 
     if (v && (!mask || mask(i, j))) rect(c, x + i * k, y + j * k, k, k, lut[v]);
   }
 }
+/** Sprite s at half size in the middle of rect r. Each pixel takes the commonest colour of the four it
+ * stands for, and the darkest when they tie, so outlines hold. Kept per sprite: it is drawn often. */
+const halves = new WeakMap();
+function halved(s) {
+  let o = halves.get(s);
+  if (o) return o;
+  const w = s.w >> 1, h = s.h >> 1, data = new Uint8Array(w * h);
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const q = [0, 1, s.w, s.w + 1].map((d) => s.data[j * 2 * s.w + i * 2 + d]);
+    const solid = q.filter((v) => v);
+    if (solid.length < 2) continue;
+    data[j * w + i] = solid.sort((a, b) => solid.filter((v) => v === b).length - solid.filter((v) => v === a).length || ((a - 1) & 7) - ((b - 1) & 7))[0];
+    x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j);
+  }
+  o = { w, h, data, box: [x0, y0, x1 - x0 + 1, y1 - y0 + 1] };
+  halves.set(s, o);
+  return o;
+}
+export function thumb(c, s, r) {
+  const o = halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
+  // too tall: keep the roof; too wide: keep the middle
+  picture(c, o, r.x + ((r.w - w) >> 1), r.y + ((r.h - h) >> 1), [bx + ((bw - w) >> 1), by, w, h]);
+}
 /** The frame's LUT with every colour turned to a shade of paper: pictures of what can't be used now. */
 const fadedOf = new WeakMap();
 export function faded(lut) {
@@ -188,6 +212,8 @@ const ICONS = {
   ball: [{ k: INK[1], r: RED[2], w: W }, '..kkk../.krrwk./krrwwrk/kwwwwrk/kwrrwwk/.krrwk./..kkk..'],
   sun: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '...k.../.k.y.k./..yyy../kyywyyk/..yyy../.k.y.k./...k...'],
   skull: [{ k: RED[0], w: W }, '.kkkkk./kwwwwwk/kwkwkwk/kwwwwwk/.kwkwk./.kkkkk.'],
+  star: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '....k..../...kyk.../kkkkykkkk/kwyyyyyyk/.kyyyyyk./..kyyyk../.kyykyyk./.kkk.kkk.'],
+  heart: [{ k: RED[0], r: RED[2], w: RED[3] }, '.kk.kk./kwrkrrk/krrrrrk/krrrrrk/.krrrk./..krk../...k...'],
   pause: [{ k: INK[2] }, 'kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk'],
   sound: [{ k: INK[2] }, '...k..k/..kk.k./kkkk..k/kkkk..k/kkkk..k/..kk.k./...k..k'],
   mute: [{ k: INK[2], r: RED[2] }, '...k.../..kk.r.r/kkkk.r.r/kkkk..r./kkkk.r.r/..kk.r.r/...k...'],
@@ -204,7 +230,8 @@ const ICONS = {
 };
 const MAPS = Object.fromEntries(Object.entries(ICONS).map(([n, [leg, s]]) => [n, { leg, rows: s.split('/') }]));
 export const iconSize = (n) => ({ w: Math.max(...MAPS[n].rows.map((r) => r.length)), h: MAPS[n].rows.length });
-export function icon(c, n, x, y) {
-  const { leg, rows } = MAPS[n];
-  rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') px(c, x + i, y + j, leg[r[i]]); });
+/** `r`: only what lies within that many px of the icon's middle (a portrait in a round frame). */
+export function icon(c, n, x, y, r = 0) {
+  const { leg, rows } = MAPS[n], mx = 9, my = 9;
+  rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.' && (!r || (i - mx) ** 2 + (j - my) ** 2 <= r * r + r)) px(c, x + i, y + j, leg[row[i]]); });
 }

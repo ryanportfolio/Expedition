@@ -5,9 +5,10 @@
 // game's own view buffer gets what belongs to a spot in the world: the giant's thought bubble
 // (src/ui/bubble.js), the building ghost (src/ui/build.js) and the advisors' arrows.
 //
-//   play      village card, goal, giant, miracles, build card, pause and sound buttons, the lamb and
-//             the crow (src/guide/guide.js decides what they say), markers for a village off screen,
-//             tips on hover and a short line about what just happened (src/ui/panels.js)
+//   play      counts, what the people want, goal, giant, miracles, build button and tray, pause and
+//             sound buttons, the lamb and the crow (src/guide/guide.js decides what they say; a line
+//             folds into its face once read), markers for a village off screen, tips on hover, a short
+//             line about what just happened and a banner for the big moments (src/ui/panels.js)
 //   title     game.state.screen === 'title': a click, Enter or Space sets 'play', emits `game-start` once
 //   pause     Esc (with nothing to put away or drop), P or the pause button: game.paused stops the sim;
 //             how to play and settings (src/ui/screens.js). Mouse, or arrows and Enter
@@ -15,9 +16,10 @@
 //             click only after a second, so a stray click mid-throw cannot)
 //   debug     backquote: the creature's mind (src/ui/debug.js), PageUp / PageDown scroll it
 //
-// Keys: 1-3 pick a building (the same key, right click or Esc puts it away), H goes home, P pauses.
-// Clicking a card travels: the village and miracles cards to your temple, the goal to the other
-// village, the giant's to the giant.
+// Keys: B opens the buildings, 1-9 pick one (the same key, right click or Esc puts it away), H goes
+// home, P pauses. Clicking a card travels: the counts to your temple, the goal to the other village,
+// the giant's to the giant. Pressing a miracle puts its orb in the hand; what the people want is a
+// button that takes that building in hand.
 //
 // With screen unset (node checks, scenarios until they set it) nothing is drawn and no input is held.
 //
@@ -38,16 +40,18 @@ import { createLayer } from '../ui/layer.js';
 import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '../ui/layout.js';
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawWin, winRects } from '../ui/screens.js';
-import { icon } from '../ui/theme.js';
+import { icon, textWidth } from '../ui/theme.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
-import { BUILD_KINDS, BUILD_KEYS, costOf, drawGhost, reasonText } from '../ui/build.js';
+import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
 
 const WIN_CLICK_DELAY = 1; // sim seconds before a click may close the win card
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.45; // sim seconds the hand rests on something before its tip shows
 const FALLBACK_COSTS = Object.freeze({ rain: 15, heal: 20, fire: 20, lightning: 30 });
+const BANNER_TIME = 5; // sim seconds a banner stays up
+const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
 const HIGH = 0.66; // the brain's "high" need
 
 const MIRACLE_TIP = {
@@ -56,7 +60,14 @@ const MIRACLE_TIP = {
   fire: ['Fire', 'Burns homes, crops, trees and people.', 'red'],
   lightning: ['Lightning', 'One hard strike. It hurts and frightens.', 'purple'],
 };
-const BUILD_TIP = { house: 'A home. More beds, more people.', field: 'Grows the grain your people eat.', store: 'Keeps grain, wood and ore.' };
+/** What the people ask for: head, words, and the building a click takes in hand when they name none. */
+const WANT = {
+  homes: ['They want homes', 'Not enough beds', 'house'], food: ['They want food', 'Plant another field', 'field'],
+  fun: ['They want fun', 'All work, no tavern', 'tavern'], beauty: ['They want beauty', 'It is a bit plain here', 'garden'],
+  faith: ['They want to pray', 'The temple is crowded', 'shrine'],
+};
+/** Sizes of the player's town worth stopping for. */
+const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A big village', 'Smoke from every chimney.'], [50, 'A town', 'Fifty people. They argue about parking carts.'], [75, 'A proud town', 'Travellers slow down to look.'], [100, 'A city', 'One hundred people, one god.']];
 const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
@@ -97,6 +108,10 @@ export function create(game) {
   let stats = null, statsAt = -1;
   let look = { key: '', since: 0 }; // what the hand rests on
   let last = null; // what the last frame drew, for checks
+  let banner = null, banners = []; // { title, text, until }, and those waiting their turn
+  let size = 0; // SIZES reached
+  let tray = false;
+  const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
   const build = { kind: null, placed: [], lastTry: null };
 
   const playing = () => st.screen === 'play';
@@ -118,11 +133,32 @@ export function create(game) {
     };
   }
   function mood(info) {
-    if (info.weak) return { mood: 'Weak with hunger', urgent: true };
+    if (info.weak) return { mood: 'Weak with hunger', urgent: true, need: 'hunger' };
     const n = info.needs, top = P.NEEDS.reduce((a, b) => ((n[b] ?? 0) > (n[a] ?? 0) ? b : a));
-    if ((n[top] ?? 0) >= HIGH) return { mood: { hunger: 'Hungry', fatigue: 'Tired', boredom: 'Bored' }[top], urgent: true };
+    if ((n[top] ?? 0) >= HIGH) return { mood: { hunger: 'Hungry', fatigue: 'Tired', boredom: 'Bored' }[top], urgent: true, need: top };
     if (String(st.creatureThought?.key).startsWith('sleep')) return { mood: 'Asleep', urgent: false };
     return { mood: 'Content', urgent: false };
+  }
+  /** What the giant is doing, in a few words. */
+  function doing() {
+    const cs = creatureSys();
+    if (!cs) return '';
+    const m = mood(creatureInfo());
+    if (m.urgent) return m.mood;
+    const card = cs.card?.(), key = st.creatureThought?.key;
+    const words = card?.doing || (key ? actionText(key) : m.mood);
+    return words[0].toUpperCase() + words.slice(1);
+  }
+  const miracles = () => {
+    const c = costs();
+    return [...P.MIRACLE_ORDER.filter((m) => m in c), ...Object.keys(c).filter((m) => !P.MIRACLE_ORDER.includes(m))];
+  };
+  /** What the people want now, as the panel shows it, or null. */
+  function want() {
+    const w = st.town?.want, k = WANT[w?.need];
+    if (!k) return null;
+    const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[2]) ? k[2] : null;
+    return { need: w.need, head: k[0], words: k[1], build: kind, urgent: w.urgency > 0.7 };
   }
   const costs = () => {
     const c = game.systems.miracles?.costs?.();
@@ -148,7 +184,11 @@ export function create(game) {
   // ---------------------------------------------------------------- layout
   function currentLayout() {
     layer.fit(display, settings.uiSize);
-    const L = layout(layer.w, layer.h, { giant: !!creatureSys(), debug: debugOpen });
+    const w = playing() ? want() : null;
+    const L = layout(layer.w, layer.h, {
+      giant: !!creatureSys(), miracles: miracles().length, kinds: village() ? BUILD_KINDS.length : 0, tray, debug: debugOpen,
+      want: P.wantWidth(w), words: textWidth(doing()),
+    });
     L.edges = [];
     if (playing()) {
       const rows = { left: 0, right: 0 };
@@ -164,13 +204,21 @@ export function create(game) {
       let y = L.advice.y;
       for (const who of ['lamb', 'crow']) {
         if (!say[who]) continue;
-        const a = P.adviceRects(L.advice.x, y, say[who].text, Math.min(146, L.W - 2 * L.advice.x - 44));
-        if (Math.max(a.face.y + a.face.h, a.box.y + a.box.h) > L.advice.bottom) break;
+        const p = pointer(), r = read[who];
+        if (r.id !== say[who].id) { r.id = say[who].id; r.since = time; r.open = false; }
+        const face = { x: L.advice.x, y, w: 27, h: 27 };
+        // a folded line opens under the pointer and stays open while the pointer is on it
+        const over = p && (contains(face, p.x, p.y) || (r.open && r.box && contains({ ...r.box, x: face.x, w: r.box.x + r.box.w - face.x }, p.x, p.y)));
+        r.open = time - r.since < READ_TIME || !!over;
+        const a = P.adviceRects(L.advice.x, y, say[who].text, Math.min(176, L.W - 2 * L.advice.x - 44), !r.open);
+        r.box = a.box;
+        a.bottom = Math.max(a.face.y + a.face.h, a.box ? a.box.y + a.box.h : 0);
+        if (a.bottom > L.advice.bottom) break;
         L.advice[who] = { ...a, id: say[who].id };
-        y = Math.max(a.face.y + a.face.h, a.box.y + a.box.h) + 7;
+        y = a.bottom + 7;
       }
       // markers on the left go under the advisors, and under each other
-      const taken = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].box, L.advice[w].face] : []));
+      const taken = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].box, L.advice[w].face].filter(Boolean) : []));
       for (const e of L.edges) if (e.side === 'left') {
         while (taken.some((r) => overlaps(e.rect, r))) e.rect.y += 1;
         taken.push({ ...e.rect, h: e.rect.h + 4 });
@@ -187,11 +235,13 @@ export function create(game) {
     if (menu) return menuLayout(L.W, L.H).items.map((i) => ({ id: i.id, rect: i }));
     if (win) return [{ id: 'close', rect: winRects(L.W, L.H).close }];
     const out = [{ id: 'pause', rect: L.pause }, { id: 'sound', rect: L.sound }];
-    for (const w of ['lamb', 'crow']) if (L.advice[w]) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
+    for (const w of ['lamb', 'crow']) if (L.advice[w]?.box) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
-    P.MIRACLE_ORDER.forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
-    if (village()) BUILD_KINDS.forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
-    out.push({ id: 'village', rect: withRibbon(L.village) }, { id: 'goal', rect: withRibbon(L.goal) }, { id: 'worship', rect: withRibbon(L.miracles) });
+    miracles().forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
+    if (L.tray) BUILD_KINDS.forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
+    if (village()) out.push({ id: 'tray', rect: withRibbon(L.build) });
+    if (L.want) out.push({ id: 'want', rect: L.want });
+    out.push({ id: 'village', rect: L.village }, { id: 'goal', rect: withRibbon(L.goal) }, { id: 'worship', rect: withRibbon(L.miracles) });
     if (L.giant) out.push({ id: 'giant', rect: withRibbon(L.giant) });
     return out;
   }
@@ -199,7 +249,7 @@ export function create(game) {
   function onPanel(L, p) {
     if (!p) return false;
     return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y))
-      || ['lamb', 'crow'].some((w) => L.advice[w] && (contains(L.advice[w].box, p.x, p.y) || contains(L.advice[w].face, p.x, p.y)));
+      || ['lamb', 'crow'].some((w) => L.advice[w] && ((L.advice[w].box && contains(L.advice[w].box, p.x, p.y)) || contains(L.advice[w].face, p.x, p.y)));
   }
   const overPanel = () => playing() && onPanel(currentLayout(), pointer());
 
@@ -219,7 +269,7 @@ export function create(game) {
     const p = pointer();
     if (!p) return false;
     const L = currentLayout(), near = 8;
-    const say = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].face, L.advice[w].box] : []));
+    const say = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].face, L.advice[w].box].filter(Boolean) : []));
     return [...panelRects(L), ...L.edges.map((e) => e.rect), ...say].some((r) => contains({ x: r.x - near, y: r.y - near, w: r.w + 2 * near, h: r.h + 2 * near }, p.x, p.y));
   };
 
@@ -247,6 +297,8 @@ export function create(game) {
   function checkWon() {
     if (playing() && st.won === true && !winSeen) { winSeen = true; openMenu(false); win = { since: time }; cancelBuild(); }
   }
+  /** A moment worth a banner; two at once take turns. */
+  function proclaim(title, text) { banners.push({ title, text }); }
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
   function travel(who) {
     const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? site(who === 'rival' ? 'rival' : 'home');
@@ -281,11 +333,29 @@ export function create(game) {
     if (e?.byHand && e.job !== dropped.job && NEW_JOB[e.job]) tell(...NEW_JOB[e.job]);
     dropped = null;
   }
-  events.on('building-complete', ({ kind, owner }) => { if (owner === 'player') tell('Built', `Your new ${kind} is ready.`); });
+  events.on('building-complete', ({ kind, owner }) => { if (owner === 'player') tell('Built', `Your new ${nameOf(kind).toLowerCase()} is ready.`); });
+  let came = 0;
+  events.on('migrants-leave', ({ count }) => { if (!st.won) tell('They are coming over', `${count} of their people packed up and left for your town.`); });
+  events.on('migrants-arrive', ({ count }) => {
+    if (!came) proclaim('New neighbours', `${count} of their people came to live with you.`);
+    else tell('New neighbours', `${count} more of their people now live with you.`);
+    came += count;
+  });
   events.on('building-destroyed', ({ kind, buildingId }) => {
     const b = game.world.get(buildingId);
-    if (!b || b.owner === 'player') tell('Destroyed', `${b ? 'Your' : 'A'} ${kind} is gone.`, true);
+    if (!b || b.owner === 'player') tell('Destroyed', `${b ? 'Your' : 'A'} ${nameOf(kind).toLowerCase()} is gone.`, true);
   });
+
+  /** Banners: the town reaching a size worth a word, and whatever else asked for one. */
+  function celebrate() {
+    const n = counts().population;
+    while (size < SIZES.length && n >= SIZES[size][0]) {
+      const [at, title, text] = SIZES[size++];
+      if (n < at + 10) proclaim(title, text); // a town that starts bigger has no news in it
+    }
+    if (banner && time >= banner.until) banner = null;
+    if (!banner && !win && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
+  }
 
   // ---------------------------------------------------------------- build
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
@@ -319,9 +389,10 @@ export function create(game) {
     if (id == null) return null; // the ghost under the pointer already says why
     build.placed.push({ id, kind: hover.kind, tx: hover.tx, ty: hover.ty });
     statsAt = -1;
-    const cost = costOf(hover.kind), have = counts().wood;
-    if (have < cost) tell('Planned, but short of wood', `A ${hover.kind} takes ${cost} wood and you have ${short(have)}. Drop a tree on the plan to help.`, true);
-    else tell('Planned', `Your people will build the ${hover.kind}.`);
+    const { wood, ore } = priceOf(hover.kind), n = counts(), name = nameOf(hover.kind).toLowerCase();
+    if (n.wood < wood) tell('Planned, but short of wood', `This ${name} takes ${wood} wood and you have ${short(n.wood)}. Drop a tree on the plan to help.`, true);
+    else if ((n.ore ?? 0) < ore) tell('Planned, but short of ore', `This ${name} takes ${ore} ore and you have ${short(n.ore)}. Set people at the mine.`, true);
+    else tell('Planned', `Your people will build the ${name}.`);
     return id;
   }
   const short = (n) => Math.floor(Math.max(0, n) || 0);
@@ -343,7 +414,7 @@ export function create(game) {
     else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') it ? useItem(it) : code !== 'Space' && openMenu(false);
     else if ((code === 'ArrowLeft' || code === 'ArrowRight') && it) {
       const d = code === 'ArrowLeft' ? -1 : 1;
-      if (it.id === 'volume') settings.set('volume', Math.max(0, Math.min(1, Math.round((settings.volume + d * 0.1) * 20) / 20)));
+      if (it.id === 'volume' || it.id === 'music') settings.set(it.id, Math.max(0, Math.min(1, Math.round((settings[it.id] + d * 0.1) * 20) / 20)));
       else if (it.id === 'uiSize') settings.set('uiSize', settings.uiSize + d);
       else if (it.kind === 'toggle') settings.set(it.id, d > 0);
     }
@@ -359,7 +430,17 @@ export function create(game) {
     else if (what === 'goal') travel('rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);
-    else if (what === 'village' || what === 'worship' || what === 'miracle') travel('home');
+    else if (what === 'tray') { tray = !tray; if (!tray) cancelBuild(); }
+    else if (what === 'want') { const w = want(); if (w?.build && build.kind !== w.build) pickBuild(w.build); }
+    else if (what === 'miracle') takeMiracle(arg);
+    else if (what === 'village' || what === 'worship') travel('home');
+  }
+  /** The orb goes straight from the card into the hand, wherever the camera is. */
+  function takeMiracle(m) {
+    const cost = costs()[m] ?? 0, power = Math.floor(st.power ?? 0);
+    if (power < cost) { tell(`Not enough worship for ${m}`, `It costs ${cost} and you have ${power}. Set people at your temple to pray.`, true); return; }
+    cancelBuild();
+    if (!game.systems.hand?.takeOrb?.(m, input.pointer)) travel('home');
   }
   events.on('key-down', ({ code }) => {
     const enter = code === 'Enter' || code === 'NumpadEnter';
@@ -373,12 +454,14 @@ export function create(game) {
       if (win) closeWin();
       else if (menu) openMenu(false);
       else if (code === 'Escape' && cancelBuild()) return;
+      else if (code === 'Escape' && tray) tray = false;
       else if (!busy) openMenu();
       return;
     }
     if (menu) { menuKey(code); return; }
     if (win) { if (enter) closeWin(); return; }
     if (code in BUILD_KEYS) pickBuild(BUILD_KINDS[BUILD_KEYS[code]]);
+    else if (code === 'KeyB') click('tray');
     else if (code === 'KeyH') travel('home');
     else if (debugOpen && code === 'PageDown') debugScroll += 4;
     else if (debugOpen && code === 'PageUp') debugScroll = Math.max(0, debugScroll - 4);
@@ -414,12 +497,17 @@ export function create(game) {
   function panelTip(id) {
     const [what, arg] = (id ?? '').split(':'), n = counts();
     if (what === 'miracle') {
-      const [title, words, colour] = MIRACLE_TIP[arg], cost = costs()[arg];
+      const [title, words] = MIRACLE_TIP[arg] ?? [arg, ''], cost = costs()[arg];
       const lack = cost - Math.floor(st.power ?? 0);
-      return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${words} You need ${lack} more. People at your temple pray for it.` : `${words} Take the ${colour} orb from your temple and drop it.` };
+      return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${words} You need ${lack} more. People at your temple pray for it.` : `${words} Drag it out and let go where you want it.` };
     }
     if (what === 'worship') return { title: 'Worship', text: `Pays for miracles. ${n.jobs?.worshipper ?? 0} of your people pray at the temple. Set more there to earn it faster.` };
-    if (what === 'build') return { title: `${arg[0].toUpperCase()}${arg.slice(1)}: ${costOf(arg)} wood`, text: `${BUILD_TIP[arg]} Click, then pick a spot. Key ${BUILD_KINDS.indexOf(arg) + 1}.` };
+    if (what === 'build') {
+      const { wood, ore } = priceOf(arg);
+      return { title: `${nameOf(arg)}: ${wood} wood${ore ? `, ${ore} ore` : ''}`, text: `${blurbOf(arg)} Click, then pick a spot. Key ${BUILD_KINDS.indexOf(arg) + 1}.` };
+    }
+    if (what === 'tray') return tray ? null : { title: 'Build', text: 'Homes, fields and finer things. Click or press B.' };
+    if (what === 'want') { const w = want(); return w?.build ? { title: w.head, text: `Click to build: ${nameOf(w.build).toLowerCase()}. ${blurbOf(w.build)}` } : null; }
     if (what === 'village') {
       const a = st.alignment ?? 0, seen = a > 0.15 ? 'You are seen as kind.' : a < -0.15 ? 'You are seen as cruel.' : 'They have not made up their minds about you.';
       return { title: 'Your village', text: `${n.population} people, beds for ${n.cap}. Grain ${short(n.grain)}, wood ${short(n.wood)}, ore ${short(n.ore)}. ${seen}` };
@@ -428,6 +516,8 @@ export function create(game) {
       if (st.won) return { title: 'Their village', text: 'It is yours. Play on as you like.' };
       const s = game.systems.alignment?.state?.() ?? {}, im = s.mix?.impress ?? 0, sc = s.mix?.scare ?? 0;
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
+      const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? ' Your town outshines theirs, so they keep coming.' : ' Or build a town finer than theirs and they will come by themselves.') : '';
+      if (slow) return { title: 'Win over their people', text: `Miracles at their village sway them, kind or cruel.${slow}${how}` };
       return { title: 'Win over their village', text: s.fading ? `They are forgetting you. Do something there again.${how}` : `Help or hurt them until they believe in you.${how} Each quarter you reach is safe.` };
     }
     if (arg === 'home') return { title: 'Your village', text: 'Click or press H to go home.' };
@@ -459,13 +549,13 @@ export function create(game) {
     if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: `${words} Drag it where you want it.` } : null; }
     if (it.kind === 'villager') return it.owner === 'player' ? { title: JOB[it.job] ?? 'Villager', text: it.byHand ? 'You gave them this job. Shake them to take it back.' : 'Drag to lift. Set them down at a workplace to give them its job.' } : { title: 'One of theirs', text: 'Whatever you do to them, their village will hear of it.' };
     if (it.kind !== 'building') return null;
-    if (it.stage !== 'done') return { title: `A ${it.type}, not built yet`, text: `${short(it.woodHave)} of ${short(it.woodCost)} wood. Drop wood or a tree here to help.` };
+    if (it.stage !== 'done') return { title: `${nameOf(it.type)}, not built yet`, text: `${short(it.woodHave)} of ${short(it.woodCost)} wood${it.oreCost ? `, ${short(it.oreHave)} of ${short(it.oreCost)} ore` : ''}. Drop some here to help.` };
     if (it.type === 'store') return { title: 'Store', text: `Grain ${short(it.grain)}, wood ${short(it.wood)}, ore ${short(it.ore)}. Room for ${VILLAGE.storeCap} of each. Hold the button on it to take some.` };
     if (it.type === 'temple') return { title: 'Your temple', text: 'Set people here to pray. Take an orb to cast a miracle.' };
     if (it.type === 'field') return { title: 'Field', text: (it.growth ?? 0) >= 1 ? 'Ripe. Hold the button on it to gather the grain.' : `${Math.floor((it.growth ?? 0) * 100)}% grown. Rain speeds it up.` };
     if (it.type === 'house') return { title: 'Home', text: `${counts().population} people share ${counts().cap} beds in your village.` };
     if (it.type === 'mine') return { title: 'Mine', text: 'Your miners dig ore here.' };
-    return null;
+    return BUILD_KINDS.includes(it.type) ? { title: nameOf(it.type), text: blurbOf(it.type) } : null;
   }
 
   // ---------------------------------------------------------------- draw
@@ -474,13 +564,15 @@ export function create(game) {
     const n = counts(), info = creatureInfo(), al = game.systems.alignment?.state?.() ?? {};
     const r2 = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
     return {
-      people: n.population, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind,
+      people: n.population, beds: n.cap, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind, tray,
+      want: want(), wants: want()?.build ?? null, miracles: miracles(),
+      splendour: Number.isFinite(st.town?.splendour) ? [Math.round(st.town.splendour), Math.round(st.town.rivalSplendour ?? 0)] : null,
       alignment: r2(st.alignment),
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
       fading: !!al.fading, won: st.won === true,
-      giant: info && { ...mood(info), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
+      giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };
   }
@@ -492,9 +584,12 @@ export function create(game) {
     P.drawButton(c, L.sound, v.muted ? 'mute' : 'sound', hot === 'sound');
     for (const e of L.edges) P.drawEdge(c, e.rect, e.side, e.who, hot === `go:${e.who}`);
     for (const w of ['lamb', 'crow']) if (L.advice[w]) P.drawAdvice(c, w, L.advice[w], hot === `hide:${w}`);
-    if (L.giant && v.giant) out.giant = P.drawGiant(c, L.giant, v.giant);
+    if (L.want && v.want) P.drawWant(c, L.want, v.want, hot === 'want');
+    if (L.giant && v.giant) P.drawGiant(c, L, v.giant, hot === 'giant');
     out.miracles = P.drawMiracles(c, L.miracles, L.miracleSlots, v, hot);
-    if (village()) P.drawBuild(c, L.build, L.buildSlots, v, hot);
+    if (village()) P.drawBuildButton(c, L.build, v, hot === 'tray');
+    if (L.tray) P.drawTray(c, L.tray, L.buildSlots, v, hot);
+    if (banner) P.drawBanner(c, L, banner);
     if (L.debug) {
       out.debug = drawDebug(c, L.debug, creatureInfo() && { ...creatureInfo(), table: creatureSys().brain?.table?.() ?? null }, debugScroll);
       debugScroll = out.debug.scroll;
@@ -507,11 +602,11 @@ export function create(game) {
     const t = hot && panelTip(hot);
     if (t) {
       // beside the thing itself, but clear of the card it sits in
-      const r = hits(L).find((h) => h.id === hot).rect, card = hot.startsWith('miracle') ? L.miracles : hot.startsWith('build') ? L.build : null;
+      const r = hits(L).find((h) => h.id === hot).rect, card = hot.startsWith('miracle') ? L.miracles : hot.startsWith('build') ? L.tray : null;
       return { ...t, near: card ? { ...withRibbon(card), x: r.x, w: r.w } : r };
     }
     if (news && time < news.until) return { title: news.title, text: news.text, bad: news.bad, near: null };
-    if (build.kind) return { title: `Click to plan a ${build.kind}`, text: 'Right-click or Esc puts it away.', near: withRibbon(L.build) };
+    if (build.kind) return { title: `${nameOf(build.kind)}: click where it should go`, text: 'Right-click or Esc puts it away.', near: null };
     const w = playing() && !overPanel() ? worldTip() : null;
     return w && { ...w, near: null };
   }
@@ -527,8 +622,8 @@ export function create(game) {
       base.model = v;
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
-      const set = menu && [settings.volume, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow]);
+      const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text]]);
       paint = (c) => {
         base.play = paintPlay(c, L, v, hot, tip);
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
@@ -579,7 +674,7 @@ export function create(game) {
         judge = null;
       }
       if (dropped) tellJob();
-      if (playing()) guide.update(dt);
+      if (playing()) { guide.update(dt); celebrate(); }
       checkWon();
     },
     draw(ctx) {
@@ -610,7 +705,7 @@ export function create(game) {
     get starts() { return starts; },
     /** Build state: { kind (picked or null), open, hover (what a click would plan now), lastTry, placed }. */
     get build() {
-      return { kind: build.kind, open: build.kind != null, hover: hoverPlacement(), lastTry: build.lastTry, placed: build.placed.slice() };
+      return { kind: build.kind, open: build.kind != null, tray, hover: hoverPlacement(), lastTry: build.lastTry, placed: build.placed.slice() };
     },
     pickBuild,
     cancelBuild,

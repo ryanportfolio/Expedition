@@ -77,18 +77,38 @@ export const ADVICE = [
   {
     id: 'lamb-orb', who: 'lamb', priority: 77, sticky: true,
     when: (s) => s.step === 'orb' && !!s.home?.field && canPay(s, 'rain'), done: past('orb'),
-    text: 'Drag the rain orb onto a field and let go. Rain helps crops grow.',
-    point: (s) => orb(s, 'rain'),
+    text: 'Drag Rain from the bottom of the screen onto a field. Crops love it.',
+    point: (s) => at(s.home?.field) ?? orb(s, 'rain'),
   },
   {
     id: 'crow-orb', who: 'crow', priority: 77, sticky: true,
     when: (s) => s.step === 'orb' && canPay(s, 'fire'), done: past('orb'),
-    text: 'Drag the fire orb onto some trees and let go. Then watch.',
+    text: 'Or drag Fire onto some trees. Not near the houses. Or near them.',
     point: (s) => orb(s, 'fire'),
   },
   {
+    id: 'lamb-build', who: 'lamb', priority: 76, sticky: true, when: step('build'), done: past('build'),
+    text: 'Top left shows what your people want. Click it, then click the ground.',
+    point: () => null,
+  },
+  {
+    id: 'crow-build', who: 'crow', priority: 76, sticky: true, when: step('build'), done: past('build'),
+    text: 'They want things now. Open Build and give them something. Or do not.',
+    point: () => null,
+  },
+  {
+    id: 'lamb-giant', who: 'lamb', priority: 76, sticky: true, when: step('giant'), done: past('giant'),
+    text: 'Your giant learns from you. When it does well, rub it to say so.',
+    point: (s) => at(s.giant?.id),
+  },
+  {
+    id: 'crow-giant', who: 'crow', priority: 76, sticky: true, when: step('giant'), done: past('giant'),
+    text: 'Right-click the giant to scold it. It remembers. It has a big heart.',
+    point: (s) => at(s.giant?.id),
+  },
+  {
     id: 'lamb-visit', who: 'lamb', priority: 75, sticky: true, when: step('visit'), done: past('visit'),
-    text: 'Others live here too. Click the sign \'Their village\' to visit them.',
+    text: 'We have neighbours. Click the sign \'Their village\' to visit them.',
     point: (s) => s.rival,
   },
   {
@@ -156,6 +176,11 @@ export const ADVICE = [
     point: (s) => s.rival,
   },
   {
+    id: 'lamb-outshine', who: 'lamb', priority: 48, when: (s) => settled(s) && s.outshines, done: (s) => s.won || !s.outshines,
+    text: 'Your town is finer than theirs. Their people have noticed.',
+    point: () => null,
+  },
+  {
     id: 'lamb-slip', who: 'lamb', priority: 45,
     when: (s) => settled(s) && s.slipping && canPay(s, 'rain'), done: (s) => s.won || !s.slipping,
     text: 'Their village is forgetting you. Take them rain or healing.',
@@ -178,7 +203,7 @@ export const ADVICE = [
     id: 'lamb-no-field', who: 'lamb', priority: 40,
     when: (s) => grainLow(s) && s.home.field === null && !s.home.fieldSite,
     done: (s) => !s.home || s.home.field !== null || s.home.fieldSite,
-    text: 'Grain is low and you have no field. Press 2, then click the ground.',
+    text: 'Grain is low and you have no field. Press B and plan one.',
     point: (s) => at(s.temple),
   },
   {
@@ -196,7 +221,7 @@ export const ADVICE = [
   },
   {
     id: 'lamb-beds-full', who: 'lamb', priority: 35, when: bedsFull, done: (s) => !bedsFull(s),
-    text: 'Every bed is full. Press 1, then click the ground to plan a house.',
+    text: 'Every bed is full. Press B, pick a home and click the ground.',
     point: () => null,
   },
   {
@@ -206,7 +231,7 @@ export const ADVICE = [
   },
   {
     id: 'lamb-beds-few', who: 'lamb', priority: 25, when: bedsFew, done: (s) => !s.home || s.home.houseSite,
-    text: 'Only one bed is free. Press 1, then click the ground for a house.',
+    text: 'Only one bed is free. A new home would be welcome soon.',
     point: () => null,
   },
   {
@@ -249,7 +274,7 @@ export const ADVICE = [
   },
   {
     id: 'lamb-store', who: 'lamb', priority: 28, when: storeFull, done: (s) => !storeFull(s),
-    text: (s) => `Your store is nearly full of ${s.home.fullOf}. Press 3, then click the ground.`,
+    text: (s) => `Your store is nearly full of ${s.home.fullOf}. Press B and plan another.`,
     point: (s) => at(s.home?.fullStore),
   },
   {
