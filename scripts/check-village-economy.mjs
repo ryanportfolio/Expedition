@@ -221,23 +221,30 @@ function forestRun(seed) {
   check(vs.sim.seedable(tile.tx + 0.01, tile.ty + 0.01), 'the same tile takes a sapling once the rock is gone');
 }
 {
-  // Rain seeds saplings on free grass under the cloud, and the rain miracle grows them.
-  const game = newGame(5);
-  const vs = game.systems.village, { world } = game;
-  const cleared = clearWood(game, 80);
-  const c = cleared[40];
-  const ids = new Set(world.query({ kind: 'tree' }).map((t) => t.id));
-  game.state.power = VILLAGE.powerCap;
-  const cast = game.systems.miracles.cast('rain', c.x, c.y);
-  game.clock.run(5 * 30, game.tick);
-  const early = world.query({ kind: 'tree', x: c.x, y: c.y, r: 4 }).filter((t) => !ids.has(t.id));
-  game.clock.run(5 * 30, game.tick);
-  const sprouts = world.query({ kind: 'tree', x: c.x, y: c.y, r: 4 }).filter((t) => !ids.has(t.id));
-  const parentless = sprouts.filter((t) => !world.query({ kind: 'tree', x: t.x, y: t.y, r: 2.9 }).some((o) => o !== t && ids.has(o.id)));
-  check(cast && sprouts.length >= 2, `rain seeds saplings under the cloud (${sprouts.length} in 10 s, ${parentless.length} with no grown tree beside them)`);
+  // Rain seeds saplings on free grass under the cloud, and the rain miracle grows them. Three seeds
+  // together: how many take root in one short rain is a matter of luck.
+  const all = [], early = [];
+  let cast = true, over = 0, parentless = 0;
+  for (const seed of [5, 6, 7]) {
+    const game = newGame(seed);
+    const vs = game.systems.village, { world } = game;
+    const c = clearWood(game, 80)[40];
+    const ids = new Set(world.query({ kind: 'tree' }).map((t) => t.id));
+    const fresh = () => world.query({ kind: 'tree', x: c.x, y: c.y, r: 4 }).filter((t) => !ids.has(t.id));
+    game.state.power = VILLAGE.powerCap;
+    cast = game.systems.miracles.cast('rain', c.x, c.y) && cast;
+    game.clock.run(5 * 30, game.tick);
+    early.push(...fresh());
+    game.clock.run(5 * 30, game.tick);
+    const sprouts = fresh();
+    all.push(...sprouts);
+    parentless += sprouts.filter((t) => !world.query({ kind: 'tree', x: t.x, y: t.y, r: 2.9 }).some((o) => o !== t && ids.has(o.id))).length;
+    if (vs.stats().trees > vs.stats().treeCap) over++;
+  }
+  check(cast && all.length >= 6, `rain seeds saplings under the cloud (${all.length} in 3 rains of 10 s, ${parentless} with no grown tree beside them)`);
   // Saplings there by mid-rain have 5 s of it left: 5 x growthRate (0.08/s) on top of treeGrowTime.
   check(early.length && early.every((t) => t.growth > 0.35), `the rain miracle grows its saplings (${early.length} sprouted in the first 5 s, growth ${early.map((t) => t.growth.toFixed(2)).join(' ')} at 10 s)`);
-  check(vs.stats().trees <= vs.stats().treeCap, 'rain never grows the island past its starting tree count');
+  check(over === 0, 'rain never grows the island past its starting tree count');
 }
 {
   // A blueprint placed over a store wreck sets down the wreck's salvage, as clearing it would.

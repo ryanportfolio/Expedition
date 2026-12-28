@@ -196,7 +196,7 @@ export default async function handArtScenario(t, game) {
   };
   const moveTo = (q) => { s.move(q.sx, q.sy); tick(); };
   // the open and carry poses hang over grass (ground type 3 on the island map), off the village square
-  const OPEN = [OX + 27.5, OY + 42.5], CARRY = [OX + 28.5, OY + 43.5];
+  const OPEN = [OX + 21.5, OY + 45.5], CARRY = [OX + 22.5, OY + 46.5];
   const grass = ([x, y]) => world.ground[Math.floor(y) * world.w + Math.floor(x)] === 3;
   t.assert(grass(OPEN) && grass(CARRY), 'hover and carry spots are grass');
   /** Share of `sprite`'s opaque pixels found in the view buffer, drawn at view (vx, vy) under the LUT. */

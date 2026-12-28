@@ -452,6 +452,8 @@ function fireRun(seed, { rainAt = null } = {}) {
   game.events.emit('grab', { entityId: held.id, x: held.x, y: held.y, z: held.z, vx: 0, vy: 0, vz: 0 });
   held.held = true;
   const heldAt = [held.x, held.y];
+  // A rock on the site sends the village to the next free spot for its temple.
+  W.move(W.query({ kind: 'rock' })[0], site.x + 0.5, site.y + 0.5, W.heightAt(site.x + 0.5, site.y + 0.5));
   game.systems.village.setup();
   const temple = W.query({ kind: 'building' }).find((b) => b.type === 'temple' && b.owner === 'player');
   assert(temple && Math.hypot(temple.x - (site.x + 0.5), temple.y - (site.y + 0.5)) > 0.5, `the village built the temple off its site (${temple && [temple.x, temple.y]} vs site ${site.x + 0.5}, ${site.y + 0.5})`);

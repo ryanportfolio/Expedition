@@ -1,28 +1,30 @@
 // The game's one island, authored as data and built deterministically.
 //
-// Shape comes from the named control data below (outline blobs, a cove, a rock
-// ridge, outcrops, hills, plateaus, forests, wide beaches, boulder fields, a road).
-// Hash-based value noise only roughens edges and adds surface detail; the authored shapes dominate.
+// The island is a crescent round a wide bay that opens toward the viewer. The player's village lies
+// on the bay's west shore, under a long escarpment with a lake on it whose water falls past the
+// village and runs out under a bridge. The rival village stands on a dry mesa above the east shore.
+// A valley with meadows, an old tree, standing stones, a hot spring, a ruined shrine and a wreck
+// joins the two.
 //
-// Determinism: no Math.random, no shared RNG state, and only +, -, *, /, sqrt,
-// floor and imul (no sin/cos/exp/pow, whose last bits may differ between
-// engines), so node checks and every browser build the same bytes.
+// Shape comes from the named control data below. Hash-based value noise only roughens outlines.
 //
-// Coordinates: tile (x, y), index y * W + x. On screen x runs down-right and y
-// runs down-left, so low x + y is the back (top) of the view.
+// Determinism: no Math.random, no shared RNG state, and only +, -, *, /, sqrt, floor and imul (no
+// sin/cos/exp/pow, whose last bits may differ between engines), so node checks and every browser
+// build the same bytes.
 //
-// Scale (step 2 of docs/gameplay-spec.md): the island's shapes were authored on a 64 x 64 grid and
-// are drawn here SCALE times larger, so the island has room for towns of hundreds of villagers and
-// later for several rival towns. Two kinds of layout data:
-// - island-scale shapes (outline, headlands, cove, ridge, outcrops, hills, road, wild forests,
-//   beaches, boulder fields) keep their 64-grid numbers and are multiplied by SCALE (L());
-// - town-scale features (temples, the creature's start, village plateaus, the forests the
-//   villagers cut, the temple knoll) are tile offsets from their village centre, because the
-//   village sim measures its reach in tiles (workRadius, influenceR) and does not scale with the map.
-// Slopes and falloffs that were per tile on the 64 grid are divided by SCALE; noise that only
-// roughens edges and surfaces stays in tiles.
+// Coordinates: tile (x, y), index y * W + x. On screen x runs down-right and y runs down-left. The
+// data below is written in screen terms instead, [d, s]: d = x - y runs right (1 = 16 px), s = x + y
+// runs down (1 = 8 px), so a list of points reads like the picture. at(d, s) turns one into tiles.
+//
+// Heights. Lowland and highland are flat terraces with smooth outlines. Where a terrace (MESAS) ends
+// the ground drops several steps at once: a cliff, which nobody can walk. A RAMP opens a cliff: inside
+// its circle the ground slopes one step a tile. Everywhere else neighbouring tiles differ by one step
+// at most, and those steps are drawn as grass banks (src/terrain/cache.js).
+//
+// Ground: the codes below. Bridges and KEPT ground (under a landmark, drawn as what lies round it) are
+// walkable and never built on.
 
-export const SCALE = 3;
+export const SCALE = 3; // the map is 64 * SCALE tiles a side
 const W = 64 * SCALE;
 const H = 64 * SCALE;
 const N = W * H;
@@ -31,6 +33,9 @@ const MAX_H = 12;
 const BORDER = 4; // tiles with min(x, y, W - 1 - x, H - 1 - y) <= BORDER stay water
 const DEEP_H = 1;
 const SHALLOW_H = SEA;
+const LOW = 4; // the lowland
+const HIGH = 7; // the escarpment and the rival's mesa
+const TARN = 6; // water level of the lake on the escarpment
 
 const G_DEEP = 0;
 const G_SHALLOW = 1;
@@ -38,124 +43,198 @@ const G_SAND = 2;
 const G_GRASS = 3;
 const G_DIRT = 4;
 const G_ROCK = 5;
+const G_BRIDGE = 6;
+const G_KEPT = 7;
+
+/** What grows on a tile (map.cover): it colours the ground and decides the small plants there. */
+export const COVER = Object.freeze({ MEADOW: 0, WOOD: 1, DRY: 2, FLOWERS: 3, LUSH: 4, GOLD: 5, HEATH: 6 });
 
 // ---------------------------------------------------------------------------
 // Authored layout
 // ---------------------------------------------------------------------------
 
-/** Island-scale shape from 64-grid numbers: x, y and r (and any `keys`) times SCALE. */
-const L = (o, keys = []) => {
-  const out = { ...o, x: o.x * SCALE, y: o.y * SCALE };
-  if (o.r !== undefined) out.r = o.r * SCALE;
-  for (const k of keys) out[k] = o[k] * SCALE;
-  return out;
-};
-/** Polyline points [x, y, width?, ...rest]: x, y and the first `n` extras times SCALE. */
-const LP = (pts, n = 0) => pts.map((p) => p.map((v, k) => (k < 2 + n ? v * SCALE : v)));
+/** Screen terms to tiles. */
+const at = (d, s) => ({ x: (s + d) / 2, y: (s - d) / 2 });
+const spot = (d, s, rest) => ({ ...at(d, s), ...rest });
+const path = (pts) => pts.map(([d, s, ...rest]) => { const p = at(d, s); return [p.x, p.y, ...rest]; });
 
-// Player village on a broad plateau on the west side; temple on a knoll behind it.
-const VILLAGE = { x: 20 * SCALE, y: 40 * SCALE, r: 7, floor: 5 };
-const TEMPLE = { x: VILLAGE.x - 6, y: VILLAGE.y - 5, top: 7 };
+// Player village on the bay's west shore; the temple on a knoll behind it, under the escarpment.
+const VILLAGE = { x: 60, y: 120, r: 6, floor: LOW };
+const TEMPLE = { x: VILLAGE.x - 7, y: VILLAGE.y - 6, top: LOW + 2 };
 const CREATURE_START = { x: VILLAGE.x + 6, y: VILLAGE.y + 6 };
+// Where the opening view looks: right of the houses, so the shore, the bridge and the falls are in it.
+const VIEW = { x: 59, y: 115 };
 
-// Neutral rival village across the island on a higher eastern plateau.
-const RIVAL = { x: 45 * SCALE, y: 20 * SCALE, r: 7, floor: 6 };
+// Rival village on the mesa across the bay.
+const RIVAL = { x: 135, y: 60, r: 7, floor: HIGH };
 const RIVAL_TEMPLE = { x: RIVAL.x + 2, y: RIVAL.y - 2 };
 
 /** Town-scale feature `dx, dy` tiles from village `v`. */
 const near = (v, dx, dy, rest) => ({ x: v.x + dx, y: v.y + dy, ...rest });
 
-// Island outline: a round-cornered core, reshaped by named headlands and bays.
-const OUTLINE = { cx: 32 * SCALE, cy: 32 * SCALE, ax: 22.5 * SCALE, ay: 22.5 * SCALE };
-const SHORE_BLOBS = [
-  { name: 'Gull Head', x: 10, y: 10, r: 8, amp: 0.7 }, // north-west headland under the ridge
-  { name: 'Rookery Point', x: 40, y: 6, r: 7, amp: 0.5 }, // north shore
-  { name: 'Brackenside', x: 52, y: 13, r: 8, amp: 0.5 }, // behind the rival village
-  { name: 'Lantern Point', x: 58, y: 38, r: 7, amp: 0.8 }, // east cape
-  { name: 'Southrise Foreland', x: 30, y: 58, r: 8, amp: 0.6 }, // south shore, front of the view
-  { name: 'Hearth Bluff', x: 7, y: 42, r: 8, amp: 0.7 }, // west shore beside the player village
-  { name: 'Wester Bight', x: 3, y: 24, r: 8, amp: -0.9 }, // bay between the ridge and the village
-  { name: 'Reedmouth Bay', x: 6, y: 60, r: 12, amp: -1.2 }, // south-west corner bay
-  { name: 'North Reach', x: 62, y: 2, r: 10, amp: -1.0 }, // north-east corner cut
-  { name: 'Back Shoal', x: 26, y: 2, r: 6, amp: -0.6 }, // dent in the north shore
-  { name: 'Eastern Sound', x: 61, y: 25, r: 6, amp: -0.6 }, // between the rival lobe and the cape
-].map((b) => L(b));
+// The shore, clockwise from the west tip.
+const OUTLINE = path([
+  [-164, 198], [-148, 178], [-122, 160], [-116, 146], [-98, 130], [-82, 112], [-72, 90], // west shore, Wester Bight
+  [-46, 74], [-22, 60], [4, 64], [24, 52], [46, 60], [64, 82], [84, 100], [106, 120], [128, 142], // north shore
+  [138, 166], [128, 182], [136, 202], [124, 224], [104, 242], [82, 240], [66, 226], // Eastern Sound, east cape
+  [57, 211], [48, 197], [38, 187], [24, 182], [8, 185], [-4, 190], [-14, 193], [-20, 187], [-30, 180], // the bay's head
+  [-40, 177], [-47, 183], [-48, 198], [-55, 210], [-51, 226], [-54, 246], [-66, 266], [-84, 278], [-102, 270], // the bay's west shore
+  [-120, 254], [-138, 236], [-156, 214],
+]);
 
-// A narrow cove cut in from the south-east corner. [x, y, radius].
-const COVE = { name: 'Quiet Cove', pts: LP([[63, 63, 6.0], [55, 55, 4.0], [49, 50, 3.0], [44, 46, 2.2], [41, 45, 1.2]], 1) };
-
-// Rock ridge across the back of the island. [x, y, half-width, crest height].
-const RIDGES = [
-  { name: 'Greyspine', pts: LP([[12, 24, 2.0, 8], [17, 17, 3.4, 12], [24, 12, 3.0, 11], [31, 10, 2.0, 8]], 1) },
+// Terraces standing HIGH above the lowland. Their fronts are the island's cliffs.
+const MESAS = [
+  { name: 'The Longscar', level: HIGH, pts: path([
+    [-96, 146], [-84, 155], [-72, 159], [-60, 161], [-49, 160.5], [-40, 159], [-31, 153], [-20, 144], [-4, 137], [14, 134],
+    [34, 138], [52, 142], [68, 134], [76, 116], [60, 92], [30, 76], [0, 76], [-34, 88], [-62, 106], [-80, 124], [-96, 136]]) },
+  // In tiles: its fronts run along the tile rows, so the cliffs are long and straight.
+  { name: 'Copper Mesa', level: HIGH, pts: [[126, 69], [132, 72.5], [147, 72.5], [151, 69], [152, 48], [147, 43], [128, 43], [125, 50]] },
+];
+// Slopes through the cliffs.
+const RAMPS = [
+  { name: 'Shepherd\'s Stair', ...at(-88, 151), r: 6 },
+  { name: 'Middle Stair', ...at(-22, 146), r: 6 },
+  { name: 'Eastern Stair', ...at(44, 141), r: 6 },
 ];
 
-// Small rocky knolls: cliffs in the middle of the island and a near rock source.
-const OUTCROPS = [
-  { name: 'Watch Crag', x: 36, y: 41, r: 2.4, crest: 8 },
-  { name: 'Saltstone', x: 51, y: 31, r: 1.9, crest: 8 },
-].map((o) => L(o));
-
-// Rolling hills added to the walkable surface (amp in height units).
+// Gentle hills on top of the terraces (amp in height steps, r in tiles).
 const HILLS = [
-  ...[
-    { name: 'Midsummer Downs', x: 32, y: 27, r: 9, amp: 3.0 },
-    { name: 'Southrise', x: 33, y: 49, r: 7, amp: 2.0 },
-    { name: 'Eastfold', x: 53, y: 30, r: 6, amp: 2.0 },
-    { name: 'Gull Rise', x: 10, y: 15, r: 5, amp: 1.5 },
-    { name: 'Mill Hollow', x: 29, y: 39, r: 6, amp: -2.0 }, // low meadow between the village and the downs
-    { name: 'Fernbottom', x: 42, y: 33, r: 5, amp: -1.5 },
-  ].map((h) => L(h)),
-  { name: 'Hearth Knoll', x: TEMPLE.x, y: TEMPLE.y, r: 4.5, amp: 3.0 }, // the temple hill
+  spot(3, 153, { name: 'Oldtree Hill', r: 9, amp: 2.6 }),
+  spot(-112, 194, { name: 'West Down', r: 17, amp: 2.6 }),
+  spot(-80, 254, { name: 'Southrise', r: 11, amp: 1.9 }),
+  spot(114, 186, { name: 'Cape Hill', r: 12, amp: 2.6 }),
+  spot(100, 226, { name: 'Lantern Rise', r: 9, amp: 1.8 }),
+  spot(6, 108, { name: 'Greyspine Foot', r: 24, amp: 2.6 }),
 ];
 
-// Dirt road from the player village over the downs to the rival village.
-const ROAD = LP([[20, 40], [26, 37], [31, 32], [37, 27], [41, 23], [45, 20]]);
+// Rock ridge across the back of the island. [d, s, half-width, crest height].
+const RIDGE = path([[-40, 107, 2.5, 9], [-20, 99, 5, 11], [-2, 100, 7, 12], [14, 96, 8, 12], [32, 104, 6, 12], [50, 116, 3, 9]]);
 
-// Forests: density is the tree chance at the centre, falling to 0 at r.
-// pine = share of pines (more pines high up).
-// The villages' woods are town-scale (tile offsets from their village, within the foresters'
-// workRadius); the wild forests between them are island-scale.
+// The lake on the Longscar and the river it feeds. Water stands at TARN above the falls and at sea
+// level below them. [d, s, half-width]
+const LAKE = path([[-64, 143, 3.2], [-57, 142, 4.6], [-50, 147, 3]]);
+const FALLS = { x0: 55, x1: 57, y: 104 }; // the lip: water tiles at TARN in row y, the drop on the side toward +y
+const RIVER_UP = [[52, 99, 1.4], [56, 101, 1.6], [56, 104, 1.6]];
+const RIVER_DOWN = [[56, 106, 1.9], [59, 108, 1.7], [64, 108.5, 1.8], [68, 109.5, 2.4], [73, 112, 3.4]];
+const BRIDGE = { x0: 62, x1: 63 }; // tiles of the lower river in these columns carry the road
+
+// Dirt road from the player village over the bridge and along the valley to the rival village.
+const ROAD = [
+  [60, 120], [62, 115], [62.5, 111], [62.5, 104], [66, 101], [74, 95], [82, 84], [92, 75], [104, 69], ...path([[48, 180], [58, 180], [66, 186]]), [135, 60],
+];
+
+// Woods: density is the tree chance at the centre, falling to 0 at r. mix: share of each species.
+// The villages' woods are within the foresters' workRadius; the wild ones lie between them.
 const FORESTS = [
-  near(VILLAGE, -2, -11, { name: 'Hearthwood', r: 6, density: 0.85, pine: 0.2 }), // behind the player village
-  near(VILLAGE, -10, -9, { name: 'Templewood', r: 4, density: 0.8, pine: 0.3 }), // behind the temple knoll
-  near(VILLAGE, -11, 0, { name: 'Bluffwood', r: 4, density: 0.8, pine: 0.15 }), // west of the village
-  near(VILLAGE, 3, 11, { name: 'Meadow End', r: 4.5, density: 0.8, pine: 0.1 }), // below the village, front of the view
-  near(VILLAGE, 10, 6, { name: 'Kindling Copse', r: 4, density: 0.75, pine: 0.1 }),
-  near(RIVAL, -6, -10, { name: 'Rookery Wood', r: 4.5, density: 0.8, pine: 0.5 }), // north of the rival village
-  near(RIVAL, -11, -3, { name: 'Westerholt', r: 5, density: 0.8, pine: 0.3 }), // west of the rival village
-  near(RIVAL, 6, 7, { name: 'Brackenwood', r: 5.5, density: 0.85, pine: 0.35 }), // south-east of the rival village
-  ...[
-    { name: 'Ridgefoot Pines', x: 26, y: 21, r: 5.5, density: 0.75, pine: 0.85 },
-    { name: 'Lantern Grove', x: 50, y: 40, r: 4, density: 0.75, pine: 0.3 },
-    { name: 'Covewood', x: 36, y: 52, r: 5, density: 0.7, pine: 0.15 },
-  ].map((f) => L(f)),
+  near(VILLAGE, -13, 1, { name: 'Templewood', r: 5.5, density: 0.9, mix: { broad: 6, birch: 2, pine: 1 } }),
+  near(VILLAGE, -8, 10, { name: 'Bluffwood', r: 5, density: 0.85, mix: { broad: 5, birch: 1 } }),
+  near(VILLAGE, 2, 13, { name: 'Meadow End', r: 4.6, density: 0.85, mix: { broad: 3, birch: 2, blossom: 1 } }),
+  near(RIVAL, -7, -9, { name: 'Olive Yard', r: 5, density: 0.75, mix: { olive: 5, cypress: 2 } }),
+  near(RIVAL, 3, -12, { name: 'Rookery Wood', r: 5, density: 0.85, mix: { pine: 3, cypress: 2, olive: 1 } }),
+  near(RIVAL, 10, 3, { name: 'Brackenwood', r: 4, density: 0.75, mix: { cypress: 3, olive: 3 } }),
+  near(RIVAL, -10, 4, { name: 'Westerholt', r: 3.6, density: 0.7, mix: { olive: 4, cypress: 1 } }),
+  spot(-68, 150, { name: 'Scarwood', r: 7, density: 0.8, mix: { pine: 5, broad: 2, birch: 1 } }),
+  spot(-38, 146, { name: 'Tarnwood', r: 6.5, density: 0.8, mix: { pine: 4, birch: 2 } }),
+  spot(-20, 128, { name: 'Ridgefoot Pines', r: 9, density: 0.8, mix: { pine: 1 } }),
+  spot(26, 122, { name: 'Greywood', r: 9, density: 0.8, mix: { pine: 6, birch: 1 } }),
+  spot(-58, 120, { name: 'Farwood', r: 9, density: 0.75, mix: { pine: 4, broad: 2 } }),
+  spot(-14, 171, { name: 'Goldleaf Grove', r: 5.5, density: 0.85, mix: { gold: 5, birch: 2 } }),
+  spot(20, 160, { name: 'Stonewood', r: 5, density: 0.75, mix: { broad: 3, gold: 1, birch: 1 } }),
+  spot(38, 158, { name: 'Springwood', r: 5, density: 0.8, mix: { birch: 3, broad: 2 } }),
+  spot(-8, 183, { name: 'Shrine Blossoms', r: 3.6, density: 0.75, mix: { blossom: 1 } }),
+  spot(-34, 82, { name: 'Backwood', r: 9, density: 0.8, mix: { pine: 5, birch: 1 } }),
+  spot(-4, 78, { name: 'Shoalwood', r: 8, density: 0.75, mix: { pine: 4, birch: 2 } }),
+  spot(38, 78, { name: 'Highpines', r: 10, density: 0.8, mix: { pine: 5, broad: 1 } }),
+  spot(66, 112, { name: 'Ridge End', r: 8, density: 0.75, mix: { pine: 4, gold: 1 } }),
+  spot(-88, 132, { name: 'Overwood', r: 8, density: 0.8, mix: { pine: 3, broad: 3, birch: 1 } }),
+  spot(108, 142, { name: 'Bracken Edge', r: 6, density: 0.75, mix: { pine: 3, broad: 1 } }),
+  spot(-112, 164, { name: 'Bightwood', r: 8, density: 0.8, mix: { broad: 4, pine: 2 } }),
+  spot(-138, 204, { name: 'Westwood', r: 7, density: 0.8, mix: { broad: 4, birch: 1 } }),
+  spot(-108, 238, { name: 'Covewood', r: 7, density: 0.75, mix: { broad: 3, gold: 1, birch: 1 } }),
+  spot(-62, 246, { name: 'Point Blossoms', r: 4, density: 0.7, mix: { blossom: 2, broad: 1 } }),
+  spot(112, 166, { name: 'Sound Pines', r: 7, density: 0.8, mix: { pine: 3, olive: 1 } }),
+  spot(88, 138, { name: 'Northwood', r: 9, density: 0.75, mix: { pine: 4, broad: 1 } }),
+  spot(98, 224, { name: 'Lantern Grove', r: 6, density: 0.75, mix: { olive: 3, cypress: 2 } }),
+  spot(60, 218, { name: 'Bayfoot Olives', r: 3.5, density: 0.6, mix: { olive: 1 } }),
 ];
-const SCATTER_TREES = 0.03;
+const SCATTER_TREES = 0.012;
+/** Species of a lone tree away from the woods, by cover. */
+const LONE = { [COVER.DRY]: 'olive', [COVER.LUSH]: 'willow', [COVER.FLOWERS]: 'blossom', [COVER.HEATH]: 'pine' };
+const WILLOWS = 0.16; // chance of a willow on a river bank
 
-// Where the sand runs two tiles deep instead of one. Land within 2 tiles of
-// water inside these circles is also kept low, at SEA + 1 where the pins allow.
+// Ground that is not plain meadow. First match wins; woods, water banks and heath are worked out.
+const PATCHES = [
+  spot(26, 152, { name: 'Stone Meadow', r: 8, cover: COVER.FLOWERS }),
+  spot(-30, 168, { name: 'Bridge Meadow', r: 5.5, cover: COVER.FLOWERS }),
+  spot(3, 156, { name: 'Oldtree Hill', r: 7, cover: COVER.FLOWERS }),
+  spot(-112, 194, { name: 'West Down', r: 11, cover: COVER.FLOWERS }),
+  spot(-74, 206, { name: 'Bluff Meadow', r: 5, cover: COVER.FLOWERS }),
+  spot(8, 172, { name: 'Barley Flat', r: 7, cover: COVER.GOLD }),
+  spot(-98, 202, { name: 'Westfield', r: 8, cover: COVER.GOLD }),
+  spot(44, 168, { name: 'Roadside', r: 6, cover: COVER.GOLD }),
+  spot(-84, 256, { name: 'Southrise', r: 9, cover: COVER.GOLD }),
+  spot(79, 187, { name: 'Copper Mesa', r: 23, cover: COVER.DRY }),
+  spot(108, 200, { name: 'East Cape', r: 24, cover: COVER.DRY }),
+];
+
+// Where the sand runs up to three tiles deep instead of one.
 const WIDE_BEACHES = [
-  { name: 'Southrise Strand', x: 30, y: 56, r: 7 }, // south shore, front of the view
-  { name: 'Cove Strand', x: 44, y: 46, r: 5 }, // head of Quiet Cove
-  { name: 'Hearth Strand', x: 7, y: 45, r: 5 }, // west shore below the player village
-].map((b) => L(b));
+  spot(8, 182, { name: 'Wreck Strand', r: 10 }),
+  spot(-46, 190, { name: 'Village Strand', r: 7 }),
+  spot(-88, 274, { name: 'Southrise Strand', r: 11 }),
+  spot(-158, 206, { name: 'West Tip', r: 9 }),
+  spot(92, 238, { name: 'Lantern Strand', r: 10 }),
+  spot(50, 202, { name: 'Mesa Strand', r: 6 }),
+];
 
 // Loose rock objects: density is the chance at the centre, falling to 0 at r.
-// Tiles next to ridge or outcrop rock also get scree (ROCK_NEAR_CLIFF).
 const BOULDER_FIELDS = [
-  { name: 'Greyspine Scree', x: 19, y: 22, r: 3.5, density: 0.35 }, // front foot of the ridge
-  { name: 'Gull Head Stones', x: 12, y: 11, r: 3, density: 0.25 }, // north-west headland
-  { name: 'Crag Rubble', x: 39, y: 43, r: 3, density: 0.4 }, // between Watch Crag and the cove
-  { name: 'Saltstone Field', x: 53, y: 34, r: 3, density: 0.35 }, // below the east outcrop
-].map((b) => L(b));
-const ROCK_NEAR_CLIFF = 0.3;
+  spot(-78, 163, { name: 'Longscar Fall', r: 4.5, density: 0.3 }), // under the escarpment, near the village
+  spot(-34, 160, { name: 'Falls Rubble', r: 4, density: 0.3 }),
+  spot(-8, 144, { name: 'Middle Rubble', r: 5, density: 0.3 }),
+  spot(30, 143, { name: 'Eastern Rubble', r: 5, density: 0.3 }),
+  spot(76, 219, { name: 'Mesa Fall', r: 5, density: 0.35 }),
+  spot(98, 209, { name: 'Cape Stones', r: 4.5, density: 0.35 }),
+  spot(-24, 108, { name: 'Greyspine Scree', r: 6, density: 0.3 }),
+  spot(40, 116, { name: 'Greyspine Tail', r: 6, density: 0.3 }),
+  spot(-128, 186, { name: 'Bight Stones', r: 5, density: 0.25 }),
+];
+const ROCK_NEAR_CLIFF = 0.22;
 const SCATTER_ROCKS = 0.004; // lone stones anywhere else
+
+// Things worth finding, drawn by src/scenery/. r: tiles kept clear of trees and rocks; foot: half the
+// side of the square nobody builds on (KEPT), or -1 for none.
+const LANDMARKS = [
+  spot(3, 153, { kind: 'oldtree', r: 4, foot: 1 }),
+  spot(26, 152, { kind: 'stones', r: 4, foot: 2 }),
+  spot(48, 158, { kind: 'spring', r: 3, foot: 1 }),
+  spot(-10, 184, { kind: 'shrine', r: 3, foot: 1 }),
+  spot(12, 179, { kind: 'wreck', r: 3, foot: 1 }),
+  // Rocks standing in the bay.
+  spot(-33, 203, { kind: 'stack', variant: 0, r: 0, foot: -1 }),
+  spot(-30, 205, { kind: 'stack', variant: 1, r: 0, foot: -1 }),
+  spot(-34, 207, { kind: 'stack', variant: 2, r: 0, foot: -1 }),
+  spot(26, 203, { kind: 'stack', variant: 1, r: 0, foot: -1 }),
+  spot(30, 205, { kind: 'stack', variant: 0, r: 0, foot: -1 }),
+  spot(34, 210, { kind: 'stack', variant: 2, r: 0, foot: -1 }),
+  spot(-6, 216, { kind: 'stack', variant: 2, r: 0, foot: -1 }),
+  // Where animals graze and swim: n of them within r tiles.
+  spot(-28, 166, { kind: 'sheep', n: 6, r: 4, foot: -1 }),
+  spot(-10, 157, { kind: 'sheep', n: 7, r: 6, foot: -1 }),
+  spot(-112, 196, { kind: 'sheep', n: 9, r: 8, foot: -1 }),
+  spot(-78, 200, { kind: 'sheep', n: 5, r: 5, foot: -1 }),
+  spot(-53, 154, { kind: 'goats', n: 3, r: 3, foot: -1 }),
+  spot(112, 190, { kind: 'goats', n: 6, r: 7, foot: -1 }),
+  spot(84, 176, { kind: 'goats', n: 3, r: 4, foot: -1 }),
+  spot(-44, 174, { kind: 'ducks', n: 5, r: 3, foot: -1 }),
+  spot(-57, 143, { kind: 'ducks', n: 5, r: 4, foot: -1 }),
+];
 
 // Trees and rocks sit up to this far off their tile centre so the iso view
 // does not show them on a grid. Below 0.5, so each stays on its own tile.
-const JITTER = 0.2;
+const JITTER = 0.3;
 
-const MIN_TREES = 150 * SCALE * SCALE;
+const MIN_TREES = 210 * SCALE * SCALE;
 const MIN_TREES_NEAR = 18; // per village, within NEAR_R (check needs 15)
 const NEAR_R = 12;
 const MIN_ROCKS = 24 * SCALE * SCALE; // check needs 20 per 64 x 64 of map
@@ -165,15 +244,16 @@ const MIN_ROCKS = 24 * SCALE * SCALE; // check needs 20 per 64 x 64 of map
 // ---------------------------------------------------------------------------
 
 const SALT_COAST = 11;
-const SALT_HEIGHT = 23;
 const SALT_RIDGE = 37;
-const SALT_SCREE = 53;
 const SALT_JIT_X = 59;
 const SALT_JIT_Y = 61;
 const SALT_TREE = 67;
 const SALT_KIND = 71;
 const SALT_ROCK = 83;
 const SALT_SIZE = 97;
+const SALT_MESA = 103;
+const SALT_HILL = 107;
+const SALT_EDGE = 109;
 
 // Integer hash of (x, y, salt) -> [0, 1).
 function hash2(x, y, salt) {
@@ -211,8 +291,8 @@ function bump(x, y, cx, cy, r) {
   return t * t;
 }
 
-// Nearest point on a polyline of [x, y, ...extra] points. Returns the distance
-// and the extras linearly interpolated along the nearest segment.
+// Nearest point on a polyline of [x, y, ...extra] points. Returns the distance and the extras
+// linearly interpolated along the nearest segment.
 function nearestOnPolyline(x, y, pts) {
   let best = Infinity;
   let bi = 0;
@@ -242,6 +322,29 @@ function nearestOnPolyline(x, y, pts) {
   return { d: Math.sqrt(best), extra };
 }
 
+/** Even-odd test: is (x, y) inside the polygon? */
+function inPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[j];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+/** Is (x, y) in the band of [x, y, half-width] points? */
+function inBand(x, y, pts) {
+  const n = nearestOnPolyline(x, y, pts);
+  return n.d <= n.extra[0];
+}
+
+/** How deep in wood or patch f tile (x, y) lies: 1 at its middle, 0 at its edge, which wanders. */
+function within(x, y, f) {
+  const d2 = dist2(x, y, f);
+  if (d2 > 4 * f.r * f.r) return -1;
+  return 1 - (d2 / (f.r * f.r)) * (1 + 0.75 * valueNoise(x, y, 6, SALT_EDGE)) + 0.3 * valueNoise(x, y, 5, SALT_EDGE + 1);
+}
+
 function dist2(x, y, s) {
   return (x - s.x) * (x - s.x) + (y - s.y) * (y - s.y);
 }
@@ -254,6 +357,8 @@ function inCircle(x, y, s, extra = 0) {
 function cheb(x, y, s) {
   return Math.max(Math.abs(x - s.x), Math.abs(y - s.y));
 }
+
+const landmarkTile = (m) => ({ x: Math.floor(m.x), y: Math.floor(m.y) });
 
 function onWideBeach(x, y) {
   for (const b of WIDE_BEACHES) if (dist2(x, y, b) <= b.r * b.r) return true;
@@ -287,113 +392,112 @@ function isBorder(x, y) {
 export function buildIsland() {
   const idx = (x, y) => y * W + x;
   const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const each = (fn) => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) fn(x, y, idx(x, y)); };
 
-  // Tiles that must stay land: both village plateaus and the road corridor.
+  // 1. Fresh water: 1 = the lake and the river above the falls, 2 = the river below them.
+  const fresh = new Uint8Array(N);
+  each((x, y, i) => {
+    if (x >= FALLS.x0 - 3 && x <= FALLS.x1 + 3 && y > FALLS.y - 3 && y <= FALLS.y) { // straight into the lip
+      if (x >= FALLS.x0 && x <= FALLS.x1) fresh[i] = 1;
+      return;
+    }
+    if (y <= FALLS.y && (inBand(x, y, LAKE) || inBand(x, y, RIVER_UP))) fresh[i] = 1;
+    else if (y > FALLS.y && (inBand(x, y, RIVER_DOWN) || (y <= FALLS.y + 2 && x >= FALLS.x0 && x <= FALLS.x1))) fresh[i] = 2;
+  });
+
+  // 2. Land mask from the outline, its edge roughened by moving the point that is tested. Both
+  //    village plateaus and the road corridor always stay land; the river cuts through the road.
   const forced = new Uint8Array(N);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (isBorder(x, y)) continue;
-      if (inCircle(x, y, VILLAGE, 3) || inCircle(x, y, RIVAL, 3) || roadDist(x, y) <= 1.5) forced[idx(x, y)] = 1;
-    }
-  }
-
-  // 1. Land mask from the outline, shore blobs, cove and a little noise.
   const land = new Uint8Array(N);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (isBorder(x, y)) continue;
-      if (forced[i]) {
-        land[i] = 1;
-        continue;
-      }
-      const dx = (x - OUTLINE.cx) / OUTLINE.ax;
-      const dy = (y - OUTLINE.cy) / OUTLINE.ay;
-      const r2 = dx * dx + dy * dy;
-      const r4 = dx * dx * dx * dx + dy * dy * dy * dy;
-      let f = 1 - (0.45 * r2 + 0.55 * r4); // between a circle and a rounded square
-      for (const b of SHORE_BLOBS) f += b.amp * bump(x, y, b.x, b.y, b.r);
-      f += 0.16 * valueNoise(x, y, 7 * SCALE, SALT_COAST) + 0.07 * valueNoise(x, y, 3, SALT_COAST + 1);
-      const cove = nearestOnPolyline(x, y, COVE.pts);
-      if (cove.d < cove.extra[0]) f = -1;
-      if (f > 0) land[i] = 1;
-    }
-  }
+  each((x, y, i) => {
+    if (isBorder(x, y)) return;
+    if (!fresh[i] && (inCircle(x, y, VILLAGE, 2) || inCircle(x, y, RIVAL, 3) || roadDist(x, y) <= 1.5)) forced[i] = 1;
+    const wx = 3.2 * valueNoise(x, y, 11, SALT_COAST) + 1.1 * valueNoise(x, y, 4, SALT_COAST + 1);
+    const wy = 3.2 * valueNoise(x, y, 11, SALT_COAST + 2) + 1.1 * valueNoise(x, y, 4, SALT_COAST + 3);
+    if (forced[i] || (!fresh[i] && inPolygon(x + 0.5 + wx, y + 0.5 + wy, OUTLINE))) land[i] = 1;
+  });
   cleanLandMask(land, forced);
 
-  // 2. Chebyshev distance to water for every tile (0 on water).
+  // Chebyshev distance to any water, and to the sea alone (the river's banks are not a shore).
   const dW = chebyshevDistanceToWater(land);
+  const dry = land.slice();
+  for (let i = 0; i < N; i++) if (fresh[i]) dry[i] = 1;
+  const dSea = chebyshevDistanceToWater(dry);
+  const waterLevel = (i) => (fresh[i] === 1 ? TARN : SEA);
 
-  // 3. Rock: the ridge and outcrops, kept 3+ tiles from water so every coast
-  //    tile can be sand, and kept off plateaus, the road and the start sites.
+  // 3. Terraces: which one a tile stands on (0 = lowland), with a smoothed outline.
+  const mesa = new Uint8Array(N);
+  each((x, y, i) => {
+    if (dSea[i] < 3) return;
+    const wx = 1.8 * valueNoise(x, y, 10, SALT_MESA);
+    const wy = 1.8 * valueNoise(x, y, 10, SALT_MESA + 1);
+    MESAS.forEach((m, k) => { if (inPolygon(x + 0.5 + wx, y + 0.5 + wy, m.pts)) mesa[i] = k + 1; });
+    if (inCircle(x, y, VILLAGE, 3) || cheb(x, y, TEMPLE) <= 3) mesa[i] = 0;
+    if (x >= FALLS.x0 - 2 && x <= FALLS.x1 + 2 && y > FALLS.y - 6 && y < FALLS.y + 5) mesa[i] = y <= FALLS.y ? 1 : 0;
+    if (fresh[i]) mesa[i] = fresh[i] === 1 ? 1 : 0;
+  });
+  for (let pass = 0; pass < 8; pass++) {
+    const was = mesa.slice();
+    let changed = false;
+    each((x, y, i) => {
+      if (isBorder(x, y) || fresh[i] || (cheb(x, y, { x: FALLS.x0 + 1, y: FALLS.y }) <= 4)) return;
+      for (let k = 0; k < 4; k++) {
+        const v = was[idx(x + DX4[k], y + DY4[k])];
+        let n = 0;
+        for (let q = 0; q < 4; q++) if (was[idx(x + DX4[q], y + DY4[q])] === v) n++;
+        if (n >= 3 && v !== was[i]) { mesa[i] = v; changed = true; return; }
+      }
+    });
+    if (!changed) break;
+  }
+  const ramp = new Uint8Array(N);
+  each((x, y, i) => { if (RAMPS.some((r) => inCircle(x + 0.5, y + 0.5, r))) ramp[i] = 1; });
+  // Edge tiles of a terrace whose edge looks toward the viewer or sideways, found from where the
+  // terrace lies in the tiles around them.
+  const front = new Uint8Array(N);
+  each((x, y, i) => {
+    if (!mesa[i] || x < 5 || y < 5 || x > W - 6 || y > H - 6) return;
+    let gx = 0, gy = 0;
+    for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) if (mesa[idx(x + ox, y + oy)] !== mesa[i]) { gx += ox; gy += oy; }
+    if (gx + gy > -0.5 * Math.sqrt(gx * gx + gy * gy)) front[i] = 1;
+  });
+  /** May the ground drop several steps between neighbours i and j? Only at a terrace's front; its back
+   * slopes away, so hardly a walker is ever hidden behind a cliff. */
+  const cliff = (i, j) => {
+    if (mesa[i] === mesa[j] || (ramp[i] && ramp[j])) return false;
+    return !!(front[i] || front[j]);
+  };
+
+  // 4. Rock: the ridge, kept 3+ tiles from water.
   const rock = new Uint8Array(N);
   const rockTarget = new Float64Array(N);
-  const ridgeInfo = new Float64Array(N * 3); // per tile: distance, half-width, crest of nearest ridge
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      let bd = Infinity;
-      for (const r of RIDGES) {
-        const n = nearestOnPolyline(x, y, r.pts);
-        if (n.d < bd) {
-          bd = n.d;
-          ridgeInfo[i * 3] = n.d;
-          ridgeInfo[i * 3 + 1] = n.extra[0];
-          ridgeInfo[i * 3 + 2] = n.extra[1];
-        }
-      }
-      if (!land[i] || dW[i] < 3) continue;
-      if (inCircle(x, y, VILLAGE, 2.5) || inCircle(x, y, RIVAL, 2.5)) continue;
-      if (cheb(x, y, TEMPLE) <= 2 || cheb(x, y, CREATURE_START) <= 2 || roadDist(x, y) <= 2) continue;
-      const jag = valueNoise(x, y, 3, SALT_RIDGE);
-      const d = ridgeInfo[i * 3];
-      const w = ridgeInfo[i * 3 + 1] + 0.6 * jag;
-      if (d < w) {
-        rock[i] = 1;
-        rockTarget[i] = ridgeInfo[i * 3 + 2] - (d * 1.1) / SCALE + 0.4 * jag;
-        continue;
-      }
-      for (const o of OUTCROPS) {
-        const od = Math.sqrt(dist2(x, y, o));
-        if (od < o.r + 0.4 * jag) {
-          rock[i] = 1;
-          rockTarget[i] = o.crest - (od * 1.2) / SCALE;
-          break;
-        }
-      }
-    }
-  }
+  each((x, y, i) => {
+    if (!land[i] || dW[i] < 3) return;
+    const n = nearestOnPolyline(x, y, RIDGE);
+    const jag = valueNoise(x, y, 5, SALT_RIDGE);
+    const w = n.extra[0] + 1.2 * jag;
+    if (n.d >= w) return;
+    rock[i] = 1;
+    // Broad ledges, not a spike: the crest falls two steps at a time toward the edge.
+    rockTarget[i] = n.extra[1] - 2 * Math.floor((2.4 * n.d) / w + 0.4 * jag);
+  });
 
-  // 4. Walkable heights. Target = gentle rise inland + hills + ridge foothills
-  //    + plateaus. Then pins (village floors, temple top) and the coast bound the
-  //    result, and a lowering pass makes every non-rock step at most 1.
+  // 5. Walkable heights: flat terraces with gentle hills, then pins (village floors, temple top) and
+  //    the water bound the result, and a lowering pass makes every step at most 1 except down a cliff.
   const target = new Float64Array(N);
   const pin = new Int16Array(N).fill(-1);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (!land[i] || rock[i]) continue;
-      let t = 3 + (Math.min(dW[i] - 1, 6 * SCALE) * 0.4) / SCALE;
-      for (const h of HILLS) t += h.amp * bump(x, y, h.x, h.y, h.r);
-      const rd = ridgeInfo[i * 3];
-      const rw = ridgeInfo[i * 3 + 1];
-      const crest = ridgeInfo[i * 3 + 2];
-      const foot = crest * 0.55 - (Math.max(0, rd - rw) * 0.7) / SCALE;
-      if (foot > t) t = foot;
-      for (const o of OUTCROPS) {
-        const of = o.crest * 0.6 - (Math.max(0, Math.sqrt(dist2(x, y, o)) - o.r) * 0.8) / SCALE;
-        if (of > t) t = of;
-      }
-      t += 1.1 * valueNoise(x, y, 8, SALT_HEIGHT) + 0.3 * valueNoise(x, y, 4, SALT_HEIGHT + 1);
-      if (dW[i] <= 2 && onWideBeach(x, y) && t > SEA + 1) t = SEA + 1; // flat strand
-      if (inCircle(x, y, VILLAGE, 1)) t = VILLAGE.floor;
-      if (inCircle(x, y, RIVAL, 1)) t = RIVAL.floor;
-      target[i] = t;
-      if (inCircle(x, y, VILLAGE)) pin[i] = VILLAGE.floor;
-      if (inCircle(x, y, RIVAL)) pin[i] = RIVAL.floor;
-    }
-  }
-  pin[idx(TEMPLE.x, TEMPLE.y)] = TEMPLE.top;
+  each((x, y, i) => {
+    if (!land[i] || rock[i]) return;
+    let t = mesa[i] ? MESAS[mesa[i] - 1].level : LOW;
+    for (const h of HILLS) t += h.amp * bump(x, y, h.x, h.y, h.r);
+    t = Math.floor(t + 0.5 + 0.25 * valueNoise(x, y, 14, SALT_HILL));
+    if (dSea[i] <= 3 && onWideBeach(x, y)) t = SEA + 1; // flat strand
+    if (cheb(x, y, TEMPLE) <= 1) pin[i] = t = TEMPLE.top;
+    if (inCircle(x, y, VILLAGE)) pin[i] = t = VILLAGE.floor;
+    if (inCircle(x, y, RIVAL)) pin[i] = t = RIVAL.floor;
+    target[i] = t;
+  });
+  smoothTargets();
   for (const s of [VILLAGE, RIVAL, TEMPLE]) {
     const i = idx(s.x, s.y);
     if (!land[i] || rock[i]) throw new Error(`island: authored site (${s.x},${s.y}) is not walkable land`);
@@ -403,73 +507,71 @@ export function buildIsland() {
   solveWalkableHeights(land, rock, pin, target, height);
 
   // Rock heights: authored ridge profile, always above every walkable neighbour.
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (!rock[i]) continue;
-      let mx = SEA + 1;
-      for (let k = 0; k < 4; k++) {
-        const nx = x + DX4[k];
-        const ny = y + DY4[k];
-        const j = idx(nx, ny);
-        if (land[j] && !rock[j] && height[j] > mx) mx = height[j];
-      }
-      let h = Math.floor(rockTarget[i] + 0.5);
-      if (h < mx + 1) h = mx + 1;
-      if (h < 4) h = 4;
-      if (h > MAX_H) h = MAX_H;
-      height[i] = h;
+  each((x, y, i) => {
+    if (!rock[i]) return;
+    let mx = SEA + 1;
+    for (let k = 0; k < 4; k++) {
+      const j = idx(x + DX4[k], y + DY4[k]);
+      if (land[j] && !rock[j] && height[j] > mx) mx = height[j];
     }
-  }
+    height[i] = Math.min(MAX_H, Math.max(mx + 1, Math.floor(rockTarget[i] + 0.5)));
+  });
 
-  // 5. Ground.
+  // 6. Ground.
   const ground = new Uint8Array(N);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (!land[i]) {
-        const shallow = hasNeighbor8(land, x, y, 1);
-        ground[i] = shallow ? G_SHALLOW : G_DEEP;
-        height[i] = shallow ? SHALLOW_H : DEEP_H;
-        continue;
+  each((x, y, i) => {
+    if (!land[i]) {
+      if (fresh[i] === 2 && x >= BRIDGE.x0 && x <= BRIDGE.x1) {
+        ground[i] = G_BRIDGE;
+        height[i] = SEA + 1;
+        return;
       }
-      if (rock[i]) {
-        ground[i] = G_ROCK;
-        continue;
-      }
-      if (dW[i] === 1 || (dW[i] === 2 && onWideBeach(x, y))) {
-        ground[i] = G_SAND;
-        continue;
-      }
-      const square = dist2(x, y, VILLAGE) <= 3.3 * 3.3 || dist2(x, y, RIVAL) <= 3.3 * 3.3;
-      const onRoad = roadDist(x, y) <= 0.75;
-      const scree = hasRock4(rock, x, y) && hash2(x, y, SALT_SCREE) < 0.55;
-      const templeYard = x === TEMPLE.x && y === TEMPLE.y;
-      ground[i] = square || onRoad || scree || templeYard ? G_DIRT : G_GRASS;
+      const shallow = hasNeighbor8(land, x, y, 1);
+      ground[i] = shallow ? G_SHALLOW : G_DEEP;
+      height[i] = fresh[i] === 1 ? TARN : shallow ? SHALLOW_H : DEEP_H;
+      return;
+    }
+    if (rock[i]) {
+      ground[i] = G_ROCK;
+      return;
+    }
+    if (dSea[i] === 1 || (dW[i] === 1 && dSea[i] <= 4 && height[i] === SEA + 1) || (dSea[i] <= 3 && height[i] === SEA + 1 && !mesa[i] && onWideBeach(x, y))) {
+      ground[i] = G_SAND;
+      return;
+    }
+    const square = dist2(x, y, VILLAGE) <= 3.3 * 3.3 || dist2(x, y, RIVAL) <= 3.3 * 3.3;
+    ground[i] = square || roadDist(x, y) <= 0.85 ? G_DIRT : G_GRASS;
+  });
+  for (const m of LANDMARKS) {
+    const c = landmarkTile(m);
+    for (let y = c.y - m.foot; y <= c.y + m.foot; y++) for (let x = c.x - m.foot; x <= c.x + m.foot; x++) {
+      if (!land[idx(x, y)]) throw new Error(`island: the ${m.kind} stands in the water`);
+      ground[idx(x, y)] = G_KEPT;
     }
   }
 
-  // 6. Trees and rock objects.
+  // 7. Trees and rock objects.
   const blocked = new Uint8Array(N); // tiles no object may use
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = idx(x, y);
-      if (
-        inCircle(x, y, VILLAGE, 1) ||
-        inCircle(x, y, RIVAL, 1) ||
-        cheb(x, y, TEMPLE) <= 1 ||
-        cheb(x, y, RIVAL_TEMPLE) <= 1 ||
-        cheb(x, y, CREATURE_START) <= 1 ||
-        roadDist(x, y) <= 0.75
-      ) {
-        blocked[i] = 1;
-      }
+  each((x, y, i) => {
+    if (
+      inCircle(x, y, VILLAGE, 1) ||
+      inCircle(x, y, RIVAL, 1) ||
+      cheb(x, y, TEMPLE) <= 2 ||
+      cheb(x, y, RIVAL_TEMPLE) <= 1 ||
+      cheb(x, y, CREATURE_START) <= 1 ||
+      roadDist(x, y) <= 1.6 ||
+      ground[i] >= G_BRIDGE ||
+      LANDMARKS.some((m) => m.foot >= 0 && dist2(x + 0.5, y + 0.5, m) <= m.r * m.r) ||
+      onLedge(x, y, i)
+    ) {
+      blocked[i] = 1;
     }
-  }
+  });
 
   const occupied = new Uint8Array(N);
   const rocks = placeRocks(ground, rock, blocked, occupied, height);
-  const trees = placeTrees(ground, blocked, occupied, height);
+  const cover = coverOf();
+  const trees = placeTrees(ground, blocked, occupied, cover);
 
   return {
     w: W,
@@ -477,6 +579,7 @@ export function buildIsland() {
     seaLevel: SEA,
     height,
     ground,
+    cover,
     trees,
     rocks,
     sites: {
@@ -485,7 +588,9 @@ export function buildIsland() {
       rival: { x: RIVAL.x, y: RIVAL.y, r: RIVAL.r },
       rivalTemple: { x: RIVAL_TEMPLE.x, y: RIVAL_TEMPLE.y },
       creatureStart: { x: CREATURE_START.x, y: CREATURE_START.y },
+      view: { x: VIEW.x, y: VIEW.y },
     },
+    landmarks: LANDMARKS.map((m) => { const c = landmarkTile(m); const { kind, variant, n, r } = m; return { kind, x: c.x + 0.5, y: c.y + 0.5, ...(variant === undefined ? null : { variant }), ...(n ? { n, r } : null) }; }),
   };
 
   // --- local helpers (closures over idx) ---
@@ -509,6 +614,52 @@ export function buildIsland() {
       if (inMap(nx, ny) && mask[idx(nx, ny)]) return true;
     }
     return false;
+  }
+
+  /** Next to a drop of more than one step. Heights blend between tile centres, so anything standing off
+   * the centre there would hang in the air or sink into the edge. */
+  function onLedge(x, y, i) {
+    if (!land[i]) return false;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const j = idx(x + ox, y + oy);
+      if (Math.abs(height[i] - height[j]) > 1 && !rock[j]) return true;
+    }
+    return false;
+  }
+
+  /** Straightens the target heights: a tile that three neighbours on its terrace disagree with joins them. */
+  function smoothTargets() {
+    for (let pass = 0; pass < 6; pass++) {
+      const was = target.slice();
+      let changed = false;
+      each((x, y, i) => {
+        if (!land[i] || rock[i] || pin[i] >= 0) return;
+        for (let k = 0; k < 4; k++) {
+          const v = was[idx(x + DX4[k], y + DY4[k])];
+          if (!v || v === was[i]) continue;
+          let n = 0;
+          for (let q = 0; q < 4; q++) {
+            const j = idx(x + DX4[q], y + DY4[q]);
+            if (land[j] && !rock[j] && mesa[j] === mesa[i] && was[j] === v) n++;
+          }
+          if (n >= 3) { target[i] = v; changed = true; return; }
+        }
+      });
+      if (!changed) return;
+    }
+  }
+
+  /** What grows where (COVER). */
+  function coverOf() {
+    const out = new Uint8Array(N);
+    each((x, y, i) => {
+      if (!land[i]) return;
+      if (dW[i] <= 2 && dSea[i] > 4) { out[i] = COVER.LUSH; return; }
+      for (const f of FORESTS) if (f.density * within(x, y, f) > 0.12) { out[i] = COVER.WOOD; return; }
+      for (const p of PATCHES) if (within(x, y, p) > 0) { out[i] = p.cover; return; }
+      if (height[i] >= HIGH + 1 || hasRock4(rock, x, y)) out[i] = COVER.HEATH;
+    });
+    return out;
   }
 
   function cleanLandMask(mask, keep) {
@@ -625,21 +776,22 @@ export function buildIsland() {
     return d;
   }
 
-  // Heights for non-rock land. Graph = non-rock land tiles, 4-neighbours; water
-  // tiles border it at height SEA. U = coast and pin upper bound, L = pin lower
-  // bound; both change by at most 1 per step, so if L <= U everywhere the
-  // lowering pass ends with pins exact, coast tiles at SEA + 1 and every step <= 1.
+  // Heights for non-rock land. Graph = non-rock land tiles, 4-neighbours; water tiles border it at
+  // their surface. Pairs across a cliff do not bound each other. U = water and pin upper bound,
+  // L = pin lower bound; both change by at most 1 per step, so if L <= U everywhere the lowering pass
+  // ends with pins exact, shores one step above their water and every step <= 1.
   function solveWalkableHeights(isLand, isRock, pins, tgt, out) {
     const walk = (i) => isLand[i] && !isRock[i];
     const U = new Int16Array(N);
     const L = new Int16Array(N);
     for (let i = 0; i < N; i++) {
-      U[i] = !isLand[i] ? SEA : pins[i] >= 0 ? pins[i] : 99;
+      U[i] = !isLand[i] ? waterLevel(i) : pins[i] >= 0 ? pins[i] : 99;
+      if (dSea[i] === 1) U[i] = SEA + 1; // the whole shore is low, corners too
       L[i] = pins[i] >= 0 ? pins[i] : SEA + 1;
     }
     relax((i, j) => {
       // upper bound flows from water and pins
-      if (!walk(i) || !(walk(j) || !isLand[j])) return false;
+      if (!walk(i) || !(walk(j) || !isLand[j]) || cliff(i, j)) return false;
       if (U[j] + 1 < U[i]) {
         U[i] = U[j] + 1;
         return true;
@@ -647,7 +799,7 @@ export function buildIsland() {
       return false;
     });
     relax((i, j) => {
-      if (!walk(i) || !walk(j)) return false;
+      if (!walk(i) || !walk(j) || cliff(i, j)) return false;
       if (L[j] - 1 > L[i]) {
         L[i] = L[j] - 1;
         return true;
@@ -658,18 +810,14 @@ export function buildIsland() {
       if (!walk(i)) continue;
       if (L[i] > U[i]) {
         throw new Error(
-          `island: height pins unsatisfiable at (${i % W},${(i / W) | 0}): needs >= ${L[i]}, coast allows <= ${U[i]}`,
+          `island: height pins unsatisfiable at (${i % W},${(i / W) | 0}): needs >= ${L[i]}, water allows <= ${U[i]}`,
         );
       }
-      let h = Math.floor(tgt[i] + 0.5);
-      const hi = Math.min(U[i], MAX_H);
-      if (h > hi) h = hi;
-      if (h < L[i]) h = L[i];
-      out[i] = h;
+      out[i] = Math.max(L[i], Math.min(Math.floor(tgt[i] + 0.5), U[i], MAX_H));
     }
-    for (let i = 0; i < N; i++) if (!isLand[i]) out[i] = SEA;
+    for (let i = 0; i < N; i++) if (!isLand[i]) out[i] = waterLevel(i);
     relax((i, j) => {
-      if (!walk(i) || !(walk(j) || !isLand[j])) return false;
+      if (!walk(i) || !(walk(j) || !isLand[j]) || cliff(i, j)) return false;
       if (out[j] + 1 < out[i]) {
         out[i] = out[j] + 1;
         return true;
@@ -703,33 +851,30 @@ export function buildIsland() {
   function placeRocks(gr, isRock, block, occ, ht) {
     const out = [];
     const spare = [];
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = idx(x, y);
-        const g = gr[i];
-        if (block[i] || g < G_SAND || g === G_ROCK) continue;
-        const { px, py } = objectPos(x, y, 100);
-        if (inCircle(px, py, VILLAGE) || inCircle(px, py, RIVAL)) continue;
-        const nearRock = hasRock4(isRock, x, y);
-        let field = 0;
-        for (const b of BOULDER_FIELDS) {
-          const d = b.density * (1 - dist2(x, y, b) / (b.r * b.r));
-          if (d > field) field = d;
-        }
-        const chance = nearRock ? ROCK_NEAR_CLIFF : Math.max(field, SCATTER_ROCKS);
-        const roll = hash2(x, y, SALT_ROCK);
-        const s = hash2(x, y, SALT_SIZE);
-        const size = nearRock ? (s < 0.45 ? 3 : 2) : field > 0 ? (s < 0.15 ? 3 : s < 0.6 ? 2 : 1) : ht[i] >= 6 ? (s < 0.5 ? 2 : 1) : 1;
-        const cand = { x, y, px, py, size, score: (nearRock ? 1 : 0) + field + (1 - roll) };
-        if (roll < chance) {
-          out.push(cand);
-          occ[i] = 1;
-        } else {
-          spare.push(cand);
-        }
+    each((x, y, i) => {
+      const g = gr[i];
+      if (block[i] || g < G_SAND || g >= G_ROCK) return;
+      const { px, py } = objectPos(x, y, 100);
+      if (inCircle(px, py, VILLAGE) || inCircle(px, py, RIVAL)) return;
+      const nearRock = hasRock4(isRock, x, y);
+      let field = 0;
+      for (const b of BOULDER_FIELDS) {
+        const d = b.density * (1 - dist2(x, y, b) / (b.r * b.r));
+        if (d > field) field = d;
       }
-    }
-    // Top up deterministically if the authored chances fall short.
+      const chance = nearRock ? ROCK_NEAR_CLIFF : Math.max(field, SCATTER_ROCKS);
+      const roll = hash2(x, y, SALT_ROCK);
+      const s = hash2(x, y, SALT_SIZE);
+      const size = nearRock ? (s < 0.45 ? 3 : 2) : field > 0 ? (s < 0.2 ? 3 : s < 0.6 ? 2 : 1) : ht[i] >= HIGH ? (s < 0.5 ? 2 : 1) : 1;
+      const cand = { x, y, px, py, size, score: (nearRock ? 1 : 0) + 4 * field + (1 - roll) };
+      if (roll < chance) {
+        out.push(cand);
+        occ[i] = 1;
+      } else {
+        spare.push(cand);
+      }
+    });
+    // Top up deterministically if the authored chances fall short: in the boulder fields and by the rock first.
     spare.sort((a, b) => b.score - a.score || a.y - b.y || a.x - b.x);
     for (const c of spare) {
       if (out.length >= MIN_ROCKS) break;
@@ -741,33 +886,43 @@ export function buildIsland() {
     return out.map((c) => ({ x: c.px, y: c.py, size: c.size }));
   }
 
-  function placeTrees(gr, block, occ, ht) {
+  /** A species drawn from the shares in `mix` by a number u in [0, 1). */
+  function speciesOf(mix, u) {
+    let total = 0;
+    for (const k in mix) total += mix[k];
+    let left = u * total;
+    for (const k in mix) if ((left -= mix[k]) < 0) return k;
+    return 'broad';
+  }
+
+  function placeTrees(gr, block, occ, cov) {
     const picked = [];
     const spare = [];
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = idx(x, y);
-        const g = gr[i];
-        if (block[i] || occ[i] || (g !== G_GRASS && g !== G_DIRT)) continue;
-        const { px, py } = objectPos(x, y, 0);
-        if (inCircle(px, py, VILLAGE) || inCircle(px, py, RIVAL)) continue;
-        let density = SCATTER_TREES;
-        let pine = ht[i] >= 7 ? 0.7 : 0.25;
-        for (const f of FORESTS) {
-          const d = f.density * (1 - dist2(x, y, f) / (f.r * f.r));
-          if (d > density) {
-            density = d;
-            pine = Math.min(1, f.pine + (ht[i] >= 7 ? 0.3 : 0));
-          }
+    each((x, y, i) => {
+      const g = gr[i];
+      if (block[i] || occ[i] || (g !== G_GRASS && g !== G_DIRT)) return;
+      const { px, py } = objectPos(x, y, 0);
+      if (inCircle(px, py, VILLAGE) || inCircle(px, py, RIVAL)) return;
+      const u = hash2(x, y, SALT_KIND);
+      let density = SCATTER_TREES;
+      let kind = LONE[cov[i]] ?? (u < 0.25 ? 'birch' : 'broad');
+      if (cov[i] === COVER.LUSH) density = WILLOWS;
+      if (cov[i] === COVER.GOLD) density = 0;
+      for (const f of FORESTS) {
+        const fall = Math.min(1, within(x, y, f));
+        // Clumps with small clearings between them, thinning out at the edge.
+        const d = f.density * fall * (0.75 + 0.5 * valueNoise(x, y, 4, SALT_TREE + 1));
+        if (d > density) {
+          density = d;
+          kind = speciesOf(f.mix, u);
         }
-        if (g === G_DIRT) density *= 0.5; // keep road edges, squares and scree sparse
-        const kind = hash2(x, y, SALT_KIND) < pine ? 'pine' : 'broad';
-        const roll = hash2(x, y, SALT_TREE);
-        const cand = { x, y, px, py, kind, score: density - roll };
-        if (roll < density) picked.push(cand);
-        else spare.push(cand);
       }
-    }
+      if (g === G_DIRT) density = 0;
+      const roll = hash2(x, y, SALT_TREE);
+      const cand = { x, y, px, py, kind, score: density - roll };
+      if (roll < density) picked.push(cand);
+      else if (density > SCATTER_TREES) spare.push(cand); // only woods are topped up, never open ground
+    });
     spare.sort((a, b) => b.score - a.score || a.y - b.y || a.x - b.x);
     const take = (want) => {
       for (const c of spare) {
@@ -782,10 +937,10 @@ export function buildIsland() {
     // Guarantee wood near both villages, then the island-wide total.
     for (const v of [VILLAGE, RIVAL]) {
       // Measured from the tree's placed (jittered) position, as the check does.
-      const near = (c) => dist2(c.px, c.py, v) <= NEAR_R * NEAR_R;
-      for (const c of spare) c.ok = near;
-      take((p) => p.filter(near).length >= MIN_TREES_NEAR);
-      if (picked.filter(near).length < MIN_TREES_NEAR) throw new Error('island: not enough tree spots near a village');
+      const close = (c) => dist2(c.px, c.py, v) <= NEAR_R * NEAR_R;
+      for (const c of spare) c.ok = close;
+      take((p) => p.filter(close).length >= MIN_TREES_NEAR);
+      if (picked.filter(close).length < MIN_TREES_NEAR) throw new Error('island: not enough tree spots near a village');
     }
     for (const c of spare) c.ok = null;
     take((p) => p.length >= MIN_TREES);

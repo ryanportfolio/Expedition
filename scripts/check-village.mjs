@@ -20,7 +20,7 @@ import { HAND } from '../src/hand/tunables.js';
 import { CREATURE } from '../src/creature/tunables.js';
 import { buildIsland } from '../src/world/island.js';
 import { VILLAGE, KINDS } from '../src/village/config.js';
-import { check, MIN, W, newGame, villagers, buildings, stepSampler, spotNear, record, finish } from './lib/village-check.mjs';
+import { check, WALK, MIN, W, newGame, villagers, buildings, stepSampler, spotNear, record, finish } from './lib/village-check.mjs';
 
 // ---------------------------------------------------------------------------------------------
 // 1. Setup
@@ -331,7 +331,7 @@ function longRun(seed) {
     game.world.loadMap(map);
     return { world: game.world, paths: createPaths(game.world) };
   };
-  const walk = (g) => g >= 2 && g <= 4;
+  const walk = (g) => WALK.includes(g);
   const stepProblems = (world, path) => {
     const bad = [];
     for (let k = 1; k < path.length; k++) {
@@ -385,7 +385,7 @@ function longRun(seed) {
     return dist;
   };
   const N = world.w * world.h, walk = [];
-  for (let i = 0; i < N; i++) if (world.ground[i] >= 2 && world.ground[i] <= 4) walk.push(i);
+  for (let i = 0; i < N; i++) if (WALK.includes(world.ground[i])) walk.push(i);
   let seed = 11;
   const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
   const goals = Array.from({ length: 12 }, () => walk[(rnd() * walk.length) | 0]);

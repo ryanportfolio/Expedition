@@ -42,7 +42,7 @@ function installPlayBootstrap() {
   const frameHome = () => {
     const t = game.world.sites?.temple, v = game.world.sites?.village ?? t;
     if (!t) return;
-    const x = (t.x + v.x) / 2, y = (t.y + v.y) / 2;
+    const { x, y } = game.world.sites.view ?? { x: (t.x + v.x) / 2, y: (t.y + v.y) / 2 };
     game.camera.centerOn(x, y, game.world.heightAt(x, y));
   };
   game.systems.village?.setup?.();

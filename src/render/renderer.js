@@ -7,7 +7,7 @@
 //      projecting them all cost more than drawing the visible ones)
 //   5. shadows and pools of lamplight on the ground (light.js), then the fx back layer
 //   6. draw list, sorted by depth key (x + y, or an item's sortDepth; then z, then id)
-//   7. fx front layer, darker view edges
+//   7. cloud shadows (real-time loop only), fx front layer, darker view edges
 //   8. overlays (screen space, registration order), then present to the canvas
 import { createViewBuffer, rgba } from './buffer.js';
 import { CASTS, createLight } from './light.js';
@@ -88,6 +88,7 @@ export function createRenderer(game) {
       light.pools(ctx, motion ? game.scenery.lamps() : []);
       fx.draw(view, camX, camY, 'back');
       list.draw(ctx);
+      if (motion) light.clouds(ctx, motion.time);
       fx.draw(view, camX, camY, 'front');
       light.vignette(ctx);
       ctx.lut = renderer.lut; // the hand and the interface keep their own colours

@@ -9,12 +9,19 @@
 // (PROPS: half extents in tiles). The tiles under it must be land at one height with no building on
 // them, no tree or rock may stand within CLEAR of it, and no two props' rectangles overlap. Upright
 // props never cover a house door.
+//
+// The country round the towns (plants, landmarks, animals) is in wild.js and life.js; this module runs
+// them along with the props.
 import { getSprite } from '../art/registry.js';
 import { LAMP_FLAME } from '../art/painters/props.js';
 import { hash32 } from '../terrain/noise.js';
 import { GROUND } from '../terrain/cache.js';
 import { worldToScreen } from '../world/iso.js';
 import { liveRocks } from '../systems/terrain.js';
+import { createRng } from '../engine/rng.js';
+import { createMotes } from './motes.js';
+import { createWild } from './wild.js';
+import { createLife } from './life.js';
 
 /** Sim ticks between looks at the set of buildings (one second). */
 const CHECK_TICKS = 30;
@@ -87,6 +94,9 @@ const S_ORDER = 11, S_COUNT = 23, S_FENCE = 37, S_LOOK = 41, S_LAMP = 53;
 
 export function createScenery(game) {
   const items = [], lampList = []; // what stands now
+  const motes = createMotes();
+  motes.rng = createRng(0x11fe);
+  const wild = createWild(game, motes), life = createLife(game, motes, wild);
   // The layout being worked out, swapped in when it is whole. Its objects come from the pool the
   // standing props are not using.
   const next = [], nextLamps = [], pools = [[], []];
@@ -313,11 +323,15 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => (game.world.height === mapHeight ? lampList : []),
-    clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; },
+    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps()] : []),
+    wild, life, motes,
+    clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; wild.clear(); life.clear(); motes.clear(); },
     /** Once per sim tick. Lays the props out afresh when the buildings changed, looked at once a
      * second: at once on a new map, else over a few ticks while the old layout stays up. */
-    update() {
+    update(dt = 1 / 30) {
+      wild.update(dt);
+      life.update(dt);
+      motes.update(dt);
       const { world } = game, moved = world.height !== mapHeight;
       if (job && !moved) { if (job.next().done) job = null; return; }
       if (!moved && --wait > 0) return;
@@ -333,6 +347,10 @@ export function createScenery(game) {
      * into it. */
     draw(ctx) {
       if (game.world.height !== mapHeight) return;
+      const { alpha } = game.motion;
+      wild.draw(ctx);
+      life.draw(ctx, alpha);
+      motes.draw(ctx, alpha);
       const m = ctx.margin;
       for (const it of items) {
         const vx = (it.x - it.y) * 16 - ctx.camX, vy = (it.x + it.y - it.z) * 8 - ctx.camY;

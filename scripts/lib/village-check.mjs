@@ -25,6 +25,8 @@ export function check(cond, msg) {
   else { fails.push(msg); console.log(`FAIL ${msg}`); }
   return !!cond;
 }
+/** Ground a villager may stand on: sand, grass, dirt, a bridge, the ground round a landmark. */
+export const WALK = [2, 3, 4, 6, 7];
 export const MIN = 60 * 30; // ticks per sim minute
 export const W = 64 * SCALE;
 
@@ -56,7 +58,7 @@ export function stepSampler(game, skip = () => false) {
       const g = world.ground[t], gp = world.ground[p];
       const dh = Math.abs(world.height[t] - world.height[p]);
       const adj = Math.max(Math.abs(px - tx), Math.abs(py - ty)) === 1;
-      if (gp >= 2 && gp <= 4 && (g < 2 || g > 4 || dh > 1 || !adj)) {
+      if (WALK.includes(gp) && (!WALK.includes(g) || dh > 1 || !adj)) {
         s.bad++;
         s.first ||= `villager #${v.id} ${px},${py} -> ${tx},${ty} ground ${g} dh ${dh}`;
       }

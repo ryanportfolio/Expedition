@@ -2,22 +2,22 @@
 // when the game is created (the world starts with no map), spawns the rock entities and draws every
 // tile from its cached buffer; the village system then sets up both villages (trees become entities).
 // Screenshots: the boot view before village setup, overview at scale 2, village close-up at zoom 1,
-// rocky ridge, beach and cove, the village again through the evil (-1) and good (+1) LUTs, and a
+// escarpment and waterfall, the head of the bay, the village again through the evil (-1) and good (+1) LUTs, and a
 // second map loaded afterwards.
 // Asserts: the terrain pass alone covers every view pixel inside the map's screen diamond (no pixel
 // left at the clear color), land tiles in view are drawn, the median terrain pass time over 30
 // frames at the 640 x 360 view is under 3 ms with the camera moving a few px each frame, water
-// shimmers with sim time (land never changes, same time gives the same pixels), and loading another
+// shimmers with sim time (of the land only blades of grass change, same time gives the same pixels), and loading another
 // map rebuilds the cache once with no holes.
 import { makeLut } from '../../art/lut.js';
 import { screenToWorld } from '../../world/iso.js';
-import { WATER_LO, WATER_HI } from '../../terrain/cache.js';
+import { FALLING, CHURN, GRAIN_LO, GRASS_LO, WATER_LO, WATER_HI } from '../../terrain/cache.js';
 import { drawTerrain } from '../../terrain/pass.js';
 import { makeTestMap } from '../test-art.js';
 import { SCALE } from '../../world/island.js';
 
-const CLIFFS = { x: 18 * SCALE, y: 19 * SCALE }; // Greyspine ridge, front face
-const COVE = { x: 44 * SCALE, y: 47 * SCALE }; // Quiet Cove and its strand
+const CLIFFS = { x: 63, y: 97 }; // the Longscar beside the waterfall
+const COVE = { x: 95, y: 88 }; // the head of the bay and its strand
 
 /**
  * The 16 x 16 dev test map inside a one-tile border of deep water. The terrain draws no side faces
@@ -148,6 +148,7 @@ export default async function island(t, game) {
       return ctx.buf;
     };
     const a = at(10), b = at(11), c = at(10);
+    const moves = (v) => v === FALLING || v === CHURN || (v >= GRASS_LO && v < GRASS_LO + 8) || (v >= GRAIN_LO && v < GRAIN_LO + 8);
     let water = 0, changed = 0, landChanged = 0, same = true;
     for (let vy = 0; vy < h; vy++) for (let vx = 0; vx < w; vx++) {
       const i = vy * w + vx;
@@ -156,11 +157,11 @@ export default async function island(t, game) {
       if (isW) water++;
       if (a[i] !== c[i]) same = false;
       if (a[i] === b[i]) continue;
-      changed++;
-      if (!isW) landChanged++;
+      if (isW) changed++;
+      else if (!moves(v)) landChanged++;
     }
     t.log('water shimmer', { water, changed, landChanged, same });
-    t.assert(water > 1000 && changed > 50 && landChanged === 0 && same, `water shimmer: ${changed} of ${water} water px change over 1 s of sim time, ${landChanged} land px, deterministic ${same}`);
+    t.assert(water > 1000 && changed > 50 && landChanged === 0 && same, `water shimmer: ${changed} of ${water} water px change over 1 s of sim time, ${landChanged} px of bare land, deterministic ${same}`);
   }
 
   camera.centerOn(site.x, site.y, world.heightAt(site.x, site.y));

@@ -8,6 +8,7 @@ import { CREATURE } from './tunables.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
+import { isWalkGround } from '../village/path.js';
 
 /**
  * Movement sampler: feed it the creature's position each tick (sample(x, y)); it counts a stand on
@@ -25,7 +26,7 @@ export function moveSampler(world) {
     sample(x, y) {
       const t = Math.floor(y) * world.w + Math.floor(x);
       const g = world.ground[t];
-      if (!(g >= 2 && g <= 4)) { bad.water++; bad.first ||= `on ground ${g} at ${x.toFixed(2)},${y.toFixed(2)}`; }
+      if (!isWalkGround(g)) { bad.water++; bad.first ||= `on ground ${g} at ${x.toFixed(2)},${y.toFixed(2)}`; }
       if (last >= 0 && last !== t) {
         steps++;
         const dh = Math.abs(world.height[t] - world.height[last]);

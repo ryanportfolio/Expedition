@@ -81,9 +81,9 @@ export function makeTestMap() {
   };
 }
 
-const TOP = ['#10305c', '#2a6aa8', '#c9b27a', '#4f8a3a', '#7a5a3a', '#7d7a80'].map(rgba);
-const LEFT = ['#0a2244', '#1d4c7c', '#8a6f45', '#4a3a26', '#4a3a26', '#4c4a52'].map(rgba);
-const RIGHT = ['#0d2850', '#235a92', '#a8905c', '#6a5434', '#6a5434', '#625f68'].map(rgba);
+const TOP = ['#10305c', '#2a6aa8', '#c9b27a', '#4f8a3a', '#7a5a3a', '#7d7a80', '#a8834f', '#7fae5a'].map(rgba);
+const LEFT = ['#0a2244', '#1d4c7c', '#8a6f45', '#4a3a26', '#4a3a26', '#4c4a52', '#5a4228', '#4a3a26'].map(rgba);
+const RIGHT = ['#0d2850', '#235a92', '#a8905c', '#6a5434', '#6a5434', '#625f68', '#7a5c38', '#6a5434'].map(rgba);
 
 /**
  * Debug terrain pass: each tile as a flat diamond at its stored height with side walls down to 0,
