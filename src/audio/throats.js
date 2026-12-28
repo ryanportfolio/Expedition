@@ -65,14 +65,14 @@ export function* speak(words, { size = 1, breath = 0.12, rough = 0.02, seed = 1,
       if (i % YIELD === 0) yield;
     }
   }
-  let top = 0;
-  for (const v of out) top = Math.max(top, Math.abs(v));
+  let top = 0, low = 0;
+  for (let i = 0; i < n; i++) { low += 0.42 * (out[i] - low); out[i] = low * 0.8 + out[i] * 0.2; top = Math.max(top, Math.abs(out[i])); } // a warm throat: no edge on top
   for (let i = 0; i < n; i++) out[i] *= 0.8 / (top || 1);
   return { rate: RATE, chans: [out] };
 }
 
-/** Five of the villagers: a child, two women, two men, all small. */
-const PEOPLE = [{ f: 400, size: 1.42, breath: 0.16 }, { f: 300, size: 1.26, breath: 0.12 }, { f: 262, size: 1.22, breath: 0.2 }, { f: 188, size: 1.12, breath: 0.1 }, { f: 160, size: 1.08, breath: 0.14 }];
+/** Five of the villagers: a child, two women, two men, on the small side. */
+const PEOPLE = [{ f: 335, size: 1.3, breath: 0.2 }, { f: 262, size: 1.2, breath: 0.17 }, { f: 228, size: 1.17, breath: 0.22 }, { f: 158, size: 1.06, breath: 0.15 }, { f: 134, size: 1.02, breath: 0.18 }];
 export const SPEAKERS = PEOPLE.length;
 
 const WORDS = {
@@ -90,6 +90,25 @@ const WORDS = {
   eek: (f, i) => [{ at: 0, len: 0.26 + 0.04 * i, f: [f * 1.35, f * 1.7, f * 1.55, f * 1.15], v: i % 2 ? ['ah', 'ah', 'eh'] : ['eh', 'ah', 'ah'], soft: 0.012 }],
   /** "Ta-daa", said thankfully. */
   thanks: (f) => [{ at: 0, len: 0.11, f: [f * 1.1, f * 1.15], v: ['ah'], on: 't', k: 0.8 }, { at: 0.16, len: 0.27, f: [f * 1.5, f * 1.42, f * 1.18], v: ['ah', 'oh'], on: 't' }],
+  /** A bit of talk by a fire: words nobody can make out, with the tune of a real sentence. */
+  chat: (f, i) => {
+    const r = createRng(i * 71 + 5), vowels = ['ah', 'eh', 'oh', 'er', 'ee', 'oo'], out = [], n = 5 + (i % 3);
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      const len = 0.09 + 0.1 * r.next() + (k === n - 1 ? 0.12 : 0), tune = f * (1.12 - (0.22 * k) / n + 0.2 * (r.next() - 0.5) + (k === n - 1 && i % 2 ? 0.22 : 0));
+      out.push({ at, len, f: [tune, tune * (0.94 + 0.14 * r.next())], v: [r.pick(vowels), r.pick(vowels)], on: r.pick(['h', 't', 'k', null, null]), k: 0.6 + 0.4 * r.next(), soft: 0.018 });
+      at += len + 0.015 + (r.next() < 0.2 ? 0.12 : 0.03 * r.next());
+    }
+    return out;
+  },
+  /** "Ha-ha-ha", running down. */
+  laugh: (f, i) => Array.from({ length: 4 + (i % 2) }, (_, k) => ({ at: k * 0.15, len: 0.1, f: [f * (1.32 - k * 0.08), f * (1.16 - k * 0.08)], v: [i % 2 ? 'eh' : 'ah'], on: 'h', k: 1 - k * 0.15, soft: 0.014 })),
+  /** A new child: a hiccup of a giggle. */
+  giggle: (f, i) => Array.from({ length: 4 }, (_, k) => ({ at: k * 0.105 + (k > 1 ? 0.06 : 0), len: 0.07, f: [430 + 14 * i + [0, 60, 30, 95][k], 470 + [0, 60, 30, 60][k]], v: ['ee', 'eh'], on: 'h', k: 0.75 + 0.08 * k, soft: 0.012 })),
+  /** "Heeeave... ho!" */
+  heave: (f) => [{ at: 0, len: 0.5, f: [f * 0.95, f * 1.05, f * 1.12], v: ['ee', 'eh'], on: 'h', soft: 0.06, k: 0.8 }, { at: 0.62, len: 0.26, f: [f * 1.35, f * 0.95], v: ['oh', 'oo'], on: 'h', soft: 0.02 }],
+  /** On their knees: one low note, held, that opens and shuts. 110 Hz and its fifth, whoever sings. */
+  chant: (f, i) => [{ at: 0, len: 2.1, f: [i % 2 ? 165 : 110], v: ['mm', 'oh', 'ah', 'oh', 'mm'], soft: 0.45 }],
   /** Not a person at all: a sheep. The shiver is in the pitch and the breath. */
   baa: (f) => [{ at: 0, len: 0.75, f: Array.from({ length: 15 }, (_, i) => (190 + f * 0.25) * (i % 2 ? 1.07 : 0.96) * (1 - i * 0.008)), v: ['mm', 'eh', 'eh', 'ah'], soft: 0.05 }],
   /** "Oh... well." */
@@ -98,7 +117,8 @@ const WORDS = {
 /** Villager `i` says `word`. */
 export function person(word, i) {
   const p = PEOPLE[i % PEOPLE.length];
-  return speak(WORDS[word](p.f, i), { size: p.size, breath: p.breath, rough: 0.012 + 0.004 * i, seed: i * 17 + word.length });
+  const chant = word === 'chant', child = word === 'giggle';
+  return speak(WORDS[word](p.f, i), { size: chant ? 0.98 : child ? 1.42 : p.size, breath: p.breath, rough: 0.012 + 0.004 * i, seed: i * 17 + word.length, vibrato: chant ? 0.3 : 0.6 });
 }
 export const PEOPLE_WORDS = Object.keys(WORDS);
 

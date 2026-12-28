@@ -139,6 +139,7 @@ export function createSprouts(game, { isWet = () => false } = {}) {
       for (const c of craters) { // for good: rain makes a pond of one
         c.t += dt;
         if (c.water < 3 && isWet(c.x, c.y)) {
+          if (c.water < 1 && c.water + dt / 2.5 >= 1 && !c.big) game.systems.audio?.hit?.('pond', c.x, c.y, c.z, 0.5);
           c.water += dt / 2.5;
           if (c.water >= 3) for (let i = 0; i < 9; i++) this.flower(c.x + Math.cos(i * 0.7) * 1.75, c.y + Math.sin(i * 0.7) * 1.75, i * 0.15, { kind: 1, life: 400, earth: true });
         }

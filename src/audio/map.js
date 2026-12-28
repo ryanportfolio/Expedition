@@ -6,12 +6,15 @@
 // sound is about (a pile's grain, wood or ore; an orb's miracle). delay = s until it starts.
 import { AUDIO } from './config.js';
 import { SOUNDS } from './sounds.js';
+import { FLIGHT } from '../ui/show.js';
 
 /** Event types the audio system listens to. Some come from parts of the game that may not be there yet. */
 export const AUDIO_EVENTS = [
   'grab', 'release', 'landed', 'shake', 'tether', 'pour', 'stroke', 'slap', 'miracle-cast', 'miracle-fizzle', 'heal',
   'building-placed', 'building-complete', 'building-destroyed', 'tree-felled', 'mine-empty', 'villager-died', 'village-converted',
   'tale-open', 'tale-done', 'tale-honk', 'tale-pin',
+  'belief-gain', 'child-coming', 'child-born', 'child-grown', 'bucket', 'villager-saved', 'giant-grow',
+  'feast', 'firework', 'nature', 'ship-begin', 'ship-stage', 'ship-ready', 'ship-call', 'aboard', 'ship-sail', 'island-reached', 'landed-ashore',
   'reaction', 'migrants-leave', 'migrants-arrive', 'town-want',
 ];
 
@@ -73,6 +76,10 @@ export function mapEvent(type, p = {}, world) {
       if (k < 0.04) return null; // settling bumps stay quiet
       const pos = where(world, p, p.entityId);
       const wet = typeof p.water === 'boolean' ? p.water : !!pos && isWater(world, pos.x, pos.y);
+      if (p.by === 'nature') return req('lava-bomb', 0.6, k, pos, type);
+      if (p.by === 'ship') return req('giant-lands', 0.6, k, pos, type);
+      // `soft`: put down, not thrown (src/systems/audio.js). It falls from the hand all the same, so its speed says nothing
+      if (p.soft && !wet) return req(LAND[kind] ?? 'landed', 0.3, 0.12, pos, type, { kind });
       return req(wet ? 'splash' : LAND[kind] ?? 'landed', 0.28 + 0.5 * k, k, pos, type, { kind });
     }
     case 'shake': return req(type, 0.5, 0.5, null, type);
@@ -93,8 +100,8 @@ export function mapEvent(type, p = {}, world) {
     }
     case 'miracle-fizzle': return req(type, 0.7, 0.5, where(world, p), type);
     case 'heal': return req('voice-thanks', 0.45, 0.5, where(world, p), type, { delay: 0.5 });
+    case 'building-destroyed': if (kind === 'temple') return req('temple-falls', 0.9, 1, where(world, p, p.buildingId), type); // falls through
     case 'building-placed':
-    case 'building-destroyed':
       return req(type, 0.75, 0.5, where(world, p, p.buildingId), type);
     case 'building-complete': {
       const pos = where(world, p, p.buildingId);
@@ -103,7 +110,7 @@ export function mapEvent(type, p = {}, world) {
     case 'tree-felled': return req(type, 0.32, 0.5, where(world, p), type);
     case 'mine-empty': return req(type, 0.6, 0.5, where(world, p, p.buildingId), type);
     case 'villager-died': return req(type, 0.55, 0.5, where(world, p, p.id), type);
-    case 'village-converted': return req(type, 0.9, 1, null, type);
+    case 'village-converted': return req(p.how === 'scare' ? 'village-cowed' : type, 0.8, 1, null, type);
     case 'tale-open':
     case 'tale-honk':
     case 'tale-pin': return req(type, 0.65, 0.5, where(world, p), type);
@@ -112,6 +119,28 @@ export function mapEvent(type, p = {}, world) {
     case 'reaction': return req(p.mood === 'fear' ? 'voice-fear' : 'voice-awe', 0.65, 0.5, where(world, p), type);
     case 'migrants-leave': return req('voice-leave', 0.6, 0.5, where(world, p), type);
     case 'migrants-arrive': return req('voice-cheer', 0.7, 1, where(world, p), type, { delay: 0.35 });
+    // what they felt flies to the goal bar and arrives FLIGHT later (src/ui/show.js, src/systems/ui.js)
+    case 'belief-gain': {
+      const n = Math.min(16, Math.max(5, Math.round((p.amount ?? 0) * 130)));
+      return (p.amount ?? 0) > 0.004 ? req(p.how === 'scare' ? 'belief-skulls' : 'belief-hearts', 0.42, (n - 4) / 12, null, type, { delay: 0.25 + FLIGHT }) : null;
+    }
+    case 'child-coming': return p.owner === 'rival' ? null : req(type, 0.5, 0.5, where(world, p, p.buildingId), type, { delay: Math.max(0, (p.in ?? 3) - 3.2) });
+    case 'child-born': return p.owner === 'rival' ? null : req(type, 0.55, 0.5, where(world, p, p.id), type);
+    case 'child-grown': return p.owner === 'rival' ? null : req(type, 0.35, 0.5, where(world, p, p.id), type);
+    case 'bucket': return req(type, 0.4, 0.5, { x: p.tx ?? p.x ?? 0, y: p.ty ?? p.y ?? 0, z: p.z ?? 0 }, type, { delay: 0.3 });
+    case 'villager-saved': return req('voice-thanks', 0.5, 0.5, where(world, p, p.id), type, { delay: 0.4 });
+    case 'giant-grow': return req(type, 0.7, 0.5, null, type);
+    case 'feast': return p.how === 'fear' ? req('voice-chant', 0.6, 0.5, where(world, p), type) : req(type, 0.7, 0.5, where(world, p), type);
+    case 'firework': return req(type, 0.38, 0.5, where(world, p), type, { delay: 0.32 }); // light first
+    case 'nature': {
+      const sound = p.phase === 'over' ? 'storm-over' : p.phase === 'warn' ? { blizzard: 'blizzard', dryWind: 'dryWind', eruption: 'volcano-warn' }[p.kind] : p.kind === 'eruption' ? 'volcano-roar' : null;
+      return sound ? req(sound, sound === 'storm-over' ? 0.4 : 0.75, 0.5, null, type) : null;
+    }
+    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-call': return req(type, 0.65, 0.5, where(world, p), type);
+    case 'aboard': return req(type, 0.4, 0.5, where(world, p), type);
+    case 'ship-sail': return req(type, 0.8, 0.5, null, type);
+    case 'island-reached': return req(type, 0.5, 0.5, null, type, { delay: 8 });
+    case 'landed-ashore': return req(type, 0.6, 0.5, null, type);
     case 'town-want': return req('want', 0.45, 0.5, null, type);
     default:
       return null;

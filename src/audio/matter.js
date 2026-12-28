@@ -57,6 +57,16 @@ function* rustle(out, r, { lo, hi, flutter, shape, loud = 1, depth = 0.45 }) {
 }
 const puff = (rise, fall) => (u) => (u < rise ? (u / rise) ** 1.5 : ((1 - u) / (1 - rise)) ** fall);
 
+/** Runs a sound through a few resonances [[Hz, how long, how much]]. */
+function* tint(out, list) {
+  const dry = Float32Array.from(out);
+  for (const [f, q, k] of list) {
+    const c = 2 * q * Math.cos((TAU * f) / RATE), d = -q * q;
+    let y1 = 0, y2 = 0;
+    for (let i = 0; i < out.length; i++) { const y = dry[i] * (1 - q) * 4 + c * y1 + d * y2; y2 = y1; y1 = y; out[i] += y * k; if (i % YIELD === 0) yield; }
+  }
+}
+
 const M = {
   /** A log set against another: a dry clack with a second, smaller touch. */
   *wood(r) {
@@ -174,7 +184,81 @@ const M = {
     yield;
     return finish(out);
   },
+  /** A big wing beating once. */
+  *flap(r) {
+    const out = room(0.2);
+    yield* rustle(out, r, { lo: 160, hi: 1300, flutter: 260, depth: 0.5, shape: (u) => Math.sin(Math.PI * Math.min(1, u * 1.15)) ** 2.4 });
+    return finish(out, 0.7);
+  },
+  /** A saw in a plank: there, and back. */
+  *saw(r) {
+    const out = room(0.95), teeth = 74 + 14 * r.next();
+    let a = 0, b = 0, ph = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / RATE, u = (t % 0.47) / 0.47, there = t < 0.47, push = u < 0.86 ? Math.sin((Math.PI * u) / 0.86) ** 0.7 : 0, f = teeth * (0.55 + 0.9 * push) * (there ? 1.12 : 0.92);
+      ph += f / RATE; if (ph >= 1) ph--;
+      const w = (r.next() * 2 - 1) * (0.35 + 0.65 * (1 - ph) ** 3);
+      a += 0.42 * (w - a); b += 0.1 * (a - b);
+      out[i] = (a - b) * push * (there ? 1 : 0.62);
+      if (i % YIELD === 0) yield;
+    }
+    // the plank hums along with the blade
+    yield* tint(out, [[410, 0.986, 0.5], [930, 0.98, 0.35]]);
+    return finish(out, 0.7);
+  },
+  /** A heavy timber let down on others. */
+  *beam(r) {
+    const out = room(0.55);
+    blow(out, r, 0, { hz: 420, ms: 14, loud: 0.7 });
+    yield* body(out, r, 0, { lo: 92 + 18 * r.next(), hi: 1500, n: 15, ring: 0.17, loud: 1.2, fall: 0.6 });
+    yield* body(out, r, 0.13 + 0.05 * r.next(), { lo: 130, hi: 1700, n: 11, ring: 0.1, loud: 0.5, fall: 0.6 });
+    return finish(out);
+  },
+  /** A hull or a rope that takes the strain: wood rubbing on wood, slow and high, never two alike. */
+  *strain(r) {
+    const out = room(1.1);
+    let t = 0.02;
+    const a = 480 + 180 * r.next(), bend = 0.8 + 0.5 * r.next();
+    while (t < 0.98) {
+      const u = t, k = Math.sin(Math.PI * u) ** 0.8;
+      blow(out, r, t, { hz: 1500, ms: 1.6, loud: 0.12 * k });
+      const f = a * (1 + (bend - 1) * u) * (0.97 + 0.06 * r.next());
+      yield* body(out, r, t, { lo: f, hi: f * 4.2, n: 5, ring: 0.03, loud: k * (0.4 + 0.6 * r.next()), fall: 0.4 });
+      t += (0.016 + 0.03 * r.next()) * (1.4 - k * 0.7);
+    }
+    return finish(out, 0.6);
+  },
+  /** Canvas that fills: a slack flutter, then the thump as it goes taut. */
+  *sail(r) {
+    const out = room(1.25);
+    yield* rustle(out, r, { lo: 130, hi: 1100, flutter: 17, depth: 0.85, shape: (u) => (u < 0.42 ? (u / 0.42) ** 1.4 : u < 0.5 ? 1 : ((1 - u) / 0.5) ** 2.6 * 0.6) });
+    blow(out, r, 0.56, { hz: 210, ms: 60, loud: 1.6 });
+    yield* body(out, r, 0.565, { lo: 74, hi: 520, n: 9, ring: 0.2, loud: 1.1, fall: 0.8 });
+    return finish(out);
+  },
+  /** A rocket bursting far up: the crack, softened by the way down, and the hills behind it. */
+  *burst(r) {
+    const out = room(1.5);
+    blow(out, r, 0, { hz: 620, ms: 12, loud: 1.7 });
+    blow(out, r, 0.004, { hz: 170, ms: 60, loud: 1.5 });
+    yield* body(out, r, 0, { lo: 62, hi: 420, n: 8, ring: 0.26, loud: 0.8 });
+    for (const [at, k] of [[0.19, 0.24], [0.34, 0.16], [0.55, 0.1]]) blow(out, r, at + 0.05 * r.next(), { hz: 230, ms: 70, loud: k });
+    return finish(out);
+  },
+  /** Sparks going out one by one. */
+  *sparks(r) {
+    const out = room(1.2);
+    for (let i = 0; i < 90; i++) { const u = r.next() ** 1.25; blow(out, r, 0.02 + 1.1 * u, { hz: 2300 + 2200 * r.next(), ms: 1.2 + 1.6 * r.next(), loud: (0.15 + 0.85 * r.next() ** 4) * (1 - u) ** 0.8 }); if (i % 15 === 0) yield; }
+    return finish(out, 0.5);
+  },
+  /** Stone walls coming down: blocks, each with its own weight, over ground that shakes. */
+  *collapse(r) {
+    const out = room(2.4);
+    yield* rustle(out, r, { lo: 45, hi: 300, flutter: 60, depth: 0.6, shape: (u) => (u < 0.1 ? u / 0.1 : ((1 - u) / 0.9) ** 1.7) });
+    for (let i = 0; i < 26; i++) { const u = r.next() ** 1.4, big = r.next() < 0.35; yield* body(out, r, 0.05 + 1.95 * u, { lo: big ? 80 + 50 * r.next() : 230 + 260 * r.next(), hi: big ? 900 : 2100, n: big ? 11 : 7, ring: big ? 0.14 : 0.06, loud: (big ? 1.1 : 0.55) * (0.5 + 0.7 * r.next()) * (1 - 0.6 * u), fall: 0.6 }); }
+    return finish(out);
+  },
 };
 /** Takes of each. */
-export const TAKES = { wood: 5, chop: 5, hammer: 6, pick: 4, ore: 4, grain: 4, leaves: 2, tear: 3, creak: 2, rubble: 2, water: 3, drop: 4, spit: 3, clap: 6 };
+export const TAKES = { wood: 5, chop: 5, hammer: 6, pick: 4, ore: 4, grain: 4, leaves: 2, tear: 3, creak: 2, rubble: 2, water: 3, drop: 4, spit: 3, clap: 6, flap: 3, saw: 3, beam: 3, strain: 4, sail: 2, burst: 4, sparks: 3, collapse: 2 };
 export const matter = (id, i) => M[id](createRng(id.charCodeAt(0) * 91 + id.length * 13 + i * 7 + 1));

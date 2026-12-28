@@ -22,11 +22,17 @@ function takesOf(name) {
 }
 
 /** What every sound is made with. t = its start, v = its own slight pitch (about +-4%). */
-export function kit(ctx, dest, t, seed) {
+export function kit(ctx, dest, t, seed, tones = null) {
   const r = createRng(seed * 7919 + 13);
   const s = {
     ctx, dest, t, r,
     v: 1 + (r.next() - 0.5) * 0.08,
+    /** f moved to the nearest note that agrees with the music, when there is some. */
+    hz(f) {
+      if (!tones) return f;
+      const m = Math.round(69 + 12 * Math.log2(f / 440)), d = [0, 1, -1, 2, -2, 3, -3].find((k) => tones.includes((((m + k) % 12) + 12) % 12)) ?? 0;
+      return 440 * 2 ** ((m + d - 69) / 12);
+    },
     /** A tone from f, gliding through `glide` = [[freq, at], ...]. */
     tone(type, f, { at = 0, a = 0.003, peak, end, hold = 0, glide = [], to = dest }) {
       return osc(ctx, env(ctx, to, t + at, { attack: a, peak, end, hold }), t + at, end, type, f, glide);
@@ -63,6 +69,7 @@ export function kit(ctx, dest, t, seed) {
     knock(f, level = 1, at = 0) { s.take('wood', 0.75 * level, at, 0.55 + f / 460); },
     /** A clear struck tone, like a small glass or metal bar. */
     ting(f, level, end, at = 0, a = 0.004) {
+      f = s.hz(f);
       s.tone('sine', f, { at, a, peak: level, end });
       s.tone('sine', f * 2.01, { at, a, peak: level * 0.2, end: end * 0.6 });
     },
@@ -72,13 +79,13 @@ export function kit(ctx, dest, t, seed) {
 
 /** Several small people say `word`, a moment apart, each a little higher or lower. */
 function crowd(s, word, n, spread, level) {
-  for (let i = 0; i < n; i++) s.take(`say:${word}`, level * (0.55 + 0.6 * s.r.next()), i ? spread * ((i - 0.8 * s.r.next()) / n) : 0, 0.86 + 0.32 * s.r.next());
+  for (let i = 0; i < n; i++) s.take(`say:${word}`, level * (0.55 + 0.6 * s.r.next()), i ? spread * ((i - 0.8 * s.r.next()) / n) : 0, 0.84 + 0.24 * s.r.next());
 }
 /** The colour of each miracle's orb: notes, and what it is made of. */
 const ORB = {
   rain: [[523, 698], (s) => { for (let i = 0; i < 5; i++) s.take('drop', 0.36 - i * 0.05, 0.08 + i * 0.12 + 0.08 * s.r.next(), 0.6 + 0.6 * s.r.next()); }],
   fire: [[277, 330], (s) => { s.breath(['lowpass', 750, 0.6, [[350, 1.1]]], { rise: 0.18, peak: 0.9, end: 1.1, kind: 'brown' }); s.take('spit', 0.3, 0.1); }],
-  heal: [[392, 494, 587, 880], (s) => s.tone('triangle', 196, { a: 0.3, peak: 0.14, end: 1.2 })],
+  heal: [[392, 494, 587, 880], (s) => s.tone('triangle', s.hz(196), { a: 0.3, peak: 0.14, end: 1.2 })],
   lightning: [[415, 622], (s) => { for (let i = 0; i < 6; i++) s.hiss(['highpass', 1800, 0.7], { at: 0.02 + i * 0.045 + 0.03 * s.r.next(), a: 0.001, peak: 0.34 - i * 0.045, end: 0.018 }); }],
   bounty: [[349, 440, 523], (s) => s.take('leaves', 0.28, 0, 0.9)],
   meteor: [[147, 175], (s) => { s.tone('sine', 58, { a: 0.15, peak: 0.45, end: 1.2 }); s.breath(['lowpass', 320, 0.6], { rise: 0.4, peak: 0.8, end: 1.2, kind: 'brown' }); }],
@@ -127,7 +134,7 @@ const D = {
   'set-down': [0.3, (s) => { s.hiss(['lowpass', 360, 0.5], { a: 0.02, peak: 0.95, end: 0.2, kind: 'brown' }); s.tone('sine', 104 * s.v, { a: 0.018, peak: 0.24, end: 0.15 }); }],
   shake: [0.6, (s) => { for (let i = 0; i < 4; i++) s.hiss(['bandpass', i % 2 ? 1100 : 760, 1.1], { at: i * 0.12, a: 0.03, peak: 0.5 - i * 0.08, end: 0.13 }); }],
   /** Go there: two soft whistled notes. */
-  tether: [0.6, (s) => { for (const [at, f] of [[0, 587], [0.17, 784]]) { s.tone('sine', f * 0.97, { at, a: 0.025, peak: 0.24, end: 0.32, glide: [[f, 0.05]] }); s.hiss(['bandpass', f * 2, 2], { at, a: 0.02, peak: 0.14, end: 0.22 }); } }, 0.3],
+  tether: [0.6, (s) => { for (const [at, g] of [[0, 587], [0.17, 784]]) { const f = s.hz(g); s.tone('sine', f * 0.97, { at, a: 0.025, peak: 0.24, end: 0.32, glide: [[f, 0.05]] }); s.hiss(['bandpass', f * 2, 2], { at, a: 0.02, peak: 0.14, end: 0.22 }); } }, 0.3],
 
   // ---------------------------------------------------------------- landings
   /** Ground thud: falling body plus a dull earthy impact; harder landings drop deeper. */
@@ -188,7 +195,7 @@ const D = {
   /** Heal: a chord that climbs and hangs, over warm breath. */
   'miracle-heal': [2.6, (s) => {
     [392, 523, 659, 784, 1046].forEach((f, i) => s.ting(f, 0.17 - i * 0.022, 2.4 - i * 0.26, i * 0.085, 0.012));
-    s.tone('triangle', 196, { a: 0.3, peak: 0.12, end: 2.2, hold: 0.4 });
+    s.tone('triangle', s.hz(196), { a: 0.3, peak: 0.12, end: 2.2, hold: 0.4 });
     s.breath(['bandpass', 800, 0.8, [[2100, 0.9]]], { rise: 0.7, peak: 0.16, end: 1.9 });
   }, 0.55],
   /** Lightning: the crack, its echo off the hills, a long roll. */
@@ -203,7 +210,7 @@ const D = {
   'miracle-bounty': [2.4, (s) => {
     s.take('leaves', 0.31, 0, 0.75); s.take('leaves', 0.25, 0.5, 1.1);
     for (let i = 0; i < 5; i++) s.take('drop', 0.4 - i * 0.03, 0.08 + i * 0.13, 0.35 + i * 0.09); // shoots popping out of the ground
-    [294, 392, 494, 587].forEach((f, i) => { s.tone('triangle', f, { at: 0.35 + i * 0.13, a: 0.03, peak: 0.17, end: 1.5 - i * 0.15 }); s.tone('sine', f * 2, { at: 0.35 + i * 0.13, a: 0.01, peak: 0.05, end: 0.9 }); });
+    [294, 392, 494, 587].map(s.hz).forEach((f, i) => { s.tone('triangle', f, { at: 0.35 + i * 0.13, a: 0.03, peak: 0.17, end: 1.5 - i * 0.15 }); s.tone('sine', f * 2, { at: 0.35 + i * 0.13, a: 0.01, peak: 0.05, end: 0.9 }); });
     s.tone('sine', 98, { at: 0.1, a: 0.2, peak: 0.3, end: 1.4 });
   }, 0.4],
   /** Meteor: a howl that falls, the blow, the ground answering. */
@@ -227,7 +234,8 @@ const D = {
   /** Done: three knocks of the last peg, then four notes on wooden bars and a little bell. */
   'building-complete': [2.0, (s) => {
     s.knock(260, 0.6); s.knock(260, 0.7, 0.12);
-    [[0.26, 392], [0.38, 494], [0.5, 587], [0.68, 784]].forEach(([at, f], i) => {
+    [[0.26, 392], [0.38, 494], [0.5, 587], [0.68, 784]].forEach(([at, g], i) => {
+      const f = s.hz(g);
       s.tone('sine', f, { at, a: 0.003, peak: 0.27, end: i === 3 ? 1.1 : 0.5 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.04, end: 0.09 }); s.tone('triangle', f / 2, { at, a: 0.008, peak: 0.11, end: i === 3 ? 0.9 : 0.4 });
     });
     s.ting(1568, 0.05, 1.2, 0.7);
@@ -268,7 +276,7 @@ const D = {
     for (let i = 0; i < 9; i++) s.hiss(['lowpass', 460 + 200 * s.r.next(), 0.6], { at: 0.6 + i * 0.2 + 0.05 * s.r.next(), a: 0.008, peak: 0.6 * (1 - i / 12), end: 0.09, kind: 'brown' });
   }, 0.08],
   /** The town asks for something: two notes on wooden bars, the second left open. */
-  want: [1.0, (s) => { for (const [at, f] of [[0, 440], [0.18, 587]]) { s.tone('sine', f, { at, a: 0.003, peak: 0.34, end: 0.7 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.05, end: 0.08 }); } }, 0.35],
+  want: [1.0, (s) => { for (const [at, g] of [[0, 440], [0.18, 587]]) { const f = s.hz(g); s.tone('sine', f, { at, a: 0.003, peak: 0.34, end: 0.7 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.05, end: 0.08 }); } }, 0.35],
   /** Someone died: one muted low note that sags as it fades. */
   /** A scroll appears: two soft bells, the second higher. */
   'tale-open': [1.5, (s) => { s.ting(587, 0.24, 1.2); s.ting(880, 0.26, 1.2, 0.17); }, 0.3],
@@ -297,6 +305,96 @@ const D = {
     for (const [f, det] of [[147, -4], [220, 4], [294, 0], [370, -3], [440, 3]]) osc(s.ctx, gain(s.ctx, chord, 0.22), s.t, 2.8, 'sawtooth', f).detune.setValueAtTime(det, s.t);
     crowd(s, 'hey', 8, 1.5, 0.24);
   }, 0.4],
+
+  /** Won over by fear: they go down on their knees, and a horn that does not rejoice. */
+  'village-cowed': [3.0, (s) => {
+    for (const [f, p] of [[73.4, 0.3], [110, 0.2], [146.8, 0.1]]) { const e = filter(s.ctx, env(s.ctx, s.dest, s.t, { attack: 0.5, peak: p, end: 2.9, hold: 0.9 }), s.t, 'lowpass', 260, 0.6, [[620, 1], [240, 2.7]]); osc(s.ctx, e, s.t, 2.9, 'sawtooth', f); }
+    crowd(s, 'bye', 4, 1.2, 0.2);
+    s.hiss(['lowpass', 300, 0.6], { at: 0.5, a: 0.02, peak: 0.6, end: 0.5, kind: 'brown' });
+  }, 0.4],
+  /** Rising ticks as hearts reach the bar (k = how many, of 16); dull ones for skulls. */
+  'belief-hearts': [2.3, (s, k) => { const n = Math.round(4 + 12 * k); for (let i = 0; i < n; i++) s.ting(523 * 2 ** ([0, 2, 4, 7, 9][i % 5] / 12 + (i >= 10 ? 1 : i >= 5 ? 0.5 : 0) * (i >= 10 ? 1 : 0) + (i >= 5 && i < 10 ? 1 / 12 : 0)), 0.13 + 0.004 * i, 0.4, i * 0.07, 0.004); }, 0.25],
+  'belief-skulls': [2.0, (s, k) => { const n = Math.round(4 + 12 * k); for (let i = 0; i < n; i++) s.knock(200 - 5 * i, 0.5, i * 0.07); s.tone('sine', 82, { a: 0.1, peak: 0.24, end: 0.3 + n * 0.07 }); }, 0.15],
+
+  // ---------------------------------------------------------------- families
+  /** A goose on its way with a bundle: wings come nearer, two honks, wings again. */
+  'child-coming': [3.0, (s) => {
+    for (let i = 0; i < 12; i++) s.take('flap', 0.75 * Math.sin((Math.PI * (i + 1)) / 13) ** 0.7, i * 0.225 + 0.02 * s.r.next(), 0.95);
+    for (const [at, f, end] of [[1.0, 300, 0.17], [1.22, 350, 0.28], [2.2, 320, 0.2]]) for (const [g, q, k] of [[820, 3, 0.4], [1500, 4, 0.16]]) osc(s.ctx, filter(s.ctx, env(s.ctx, s.dest, s.t + at, { attack: 0.018, peak: k, end }), s.t + at, 'bandpass', g, q), s.t + at, end, 'sawtooth', f * s.v, [[f * 1.16, 0.05], [f * 0.92, end]]);
+  }, 0.25],
+  /** The bundle laughs. */
+  'child-born': [1.75, (s) => { s.take('say:giggle', 0.6, 0.12, 1.03); [659, 784, 1046].forEach((f, i) => s.ting(f, 0.09, 0.9, 0.5 + i * 0.09, 0.01)); }, 0.2],
+  'child-grown': [0.9, (s) => s.take('say:hey', 0.5, 0, 0.98), 0.12],
+  /** A bucket of water on a fire. */
+  bucket: [1.5, (s) => { s.take('water', 0.55, 0, 1.25); s.hiss(['bandpass', 2600, 0.5], { at: 0.14, a: 0.05, peak: 0.24, end: 0.8 }); }, 0.1],
+
+  // ---------------------------------------------------------------- the feast
+  firework: [2.4, (s) => { s.take('burst', 0.8, 0, 0.9 + 0.25 * s.r.next()); if (s.r.next() < 0.75) s.take('sparks', 0.3 + 0.25 * s.r.next(), 0.22, 0.8 + 0.4 * s.r.next()); }, 0.55],
+  /** Everybody has found a place: a shout, and here we go. */
+  feast: [1.8, (s) => { crowd(s, 'hey', 7, 0.5, 0.26); for (let i = 0; i < 10; i++) s.take('clap', 0.14 + 0.08 * s.r.next(), 0.9 * Math.floor(i / 5) + 0.05 * s.r.next(), 0.8 + 0.4 * s.r.next()); }, 0.14],
+  /** Laughter and shouts out of a dancing crowd. */
+  revel: [2.0, (s) => { for (let i = 0; i < 3; i++) s.take(s.r.next() < 0.6 ? 'say:laugh' : 'say:hey', 0.26 + 0.12 * s.r.next(), i ? i * 0.4 + 0.3 * s.r.next() : 0, 0.86 + 0.2 * s.r.next()); }, 0.12],
+  /** Low voices of people who dare not look up. */
+  'voice-chant': [3.0, (s) => { const f = s.hz(110) / 110; for (let i = 0; i < 4; i++) s.take('say:chant', 0.34, 0.14 * i, f / s.v); }, 0.4],
+
+  // ---------------------------------------------------------------- the ship
+  /** The keel: a great timber let down, and hammers. */
+  'ship-begin': [2.4, (s) => { s.take('beam', 0.9, 0, 0.8); s.take('say:heave', 0.3, 0.5, 0.95); s.take('beam', 0.55, 1.3, 1); for (const at of [1.6, 1.82, 2.04]) s.take('hammer', 0.5, at); }, 0.2],
+  /** Another part stands. */
+  'ship-stage': [2.7, (s) => { crowd(s, 'heave', 3, 0.12, 0.34); s.take('strain', 0.4, 0.5); s.take('beam', 0.8, 0.78, 0.9); for (const at of [1.3, 1.5, 1.7, 1.9]) s.take('hammer', 0.45, at + 0.03 * s.r.next()); }, 0.2],
+  /** Down the slip: it groans, it slides, it is afloat. */
+  'ship-ready': [3.0, (s) => {
+    s.take('strain', 0.55, 0); s.take('strain', 0.4, 0.32, 0.85);
+    s.breath(['lowpass', 420, 0.6, [[900, 0.9]]], { rise: 0.85, peak: 0.6, end: 1.15, kind: 'brown' });
+    s.take('water', 0.9, 0.95, 0.62); s.tone('sine', 70, { at: 0.95, a: 0.02, peak: 0.5, end: 0.6, glide: [[44, 0.4]] });
+    for (let i = 0; i < 5; i++) s.take('say:hey', 0.22, 1.5 + i * 0.12 + 0.08 * s.r.next(), 0.88 + 0.2 * s.r.next());
+  }, 0.25],
+  /** All aboard: a ship's bell, twice two. */
+  'ship-call': [2.6, (s) => { for (const at of [0, 0.24, 0.9, 1.14]) { const f = s.hz(784); for (const [m, k, e] of [[1, 0.2, 1.3], [2.01, 0.1, 0.9], [2.76, 0.09, 0.6], [5.4, 0.03, 0.25]]) s.tone('sine', f * m, { at, a: 0.002, peak: k, end: e }); s.hiss(['bandpass', 2600, 1], { at, a: 0.001, peak: 0.12, end: 0.02 }); } }, 0.35],
+  /** Feet on the deck. */
+  aboard: [0.5, (s) => { s.take('wood', 0.5, 0, 0.55); s.take('wood', 0.36, 0.17, 0.62); }, 0.12],
+  /** Ropes off, canvas out, and the water takes hold of it. */
+  'ship-sail': [3.0, (s) => {
+    s.take('strain', 0.35, 0, 1.1); s.take('sail', 0.9, 0.35, 0.95); s.take('strain', 0.4, 1.35, 0.8);
+    s.breath(['bandpass', 520, 0.5, [[900, 1.6]]], { at: 0.9, rise: 1, peak: 0.34, end: 2.0 });
+    s.breath(['lowpass', 300, 0.6], { at: 0.9, rise: 0.8, peak: 0.6, end: 2.0, kind: 'brown' });
+  }, 0.2],
+  /** Out of the haze: land. */
+  'island-reached': [2.8, (s) => { [294, 440, 587, 740, 880].forEach((f, i) => s.ting(f, 0.15 - i * 0.012, 2.3 - i * 0.2, i * 0.15, 0.03)); s.breath(['bandpass', 700, 0.5], { rise: 0.9, peak: 0.24, end: 2.6 }); }, 0.55],
+  'landed-ashore': [2.0, (s) => { s.take('beam', 0.5, 0, 0.9); for (let i = 0; i < 5; i++) s.take('say:hey', 0.24, 0.35 + i * 0.13 + 0.08 * s.r.next(), 0.88 + 0.2 * s.r.next()); }, 0.16],
+  /** The giant drops from the deck, or onto it. */
+  'giant-lands': [1.85, (s) => { s.tone('sine', 62, { a: 0.008, peak: 0.7, end: 0.5, glide: [[38, 0.3]] }); s.hiss(['lowpass', 260, 0.6], { a: 0.008, peak: 0.8, end: 0.35, kind: 'brown' }); s.take('beam', 0.5, 0.01, 0.75); s.take('strain', 0.3, 0.22, 0.75); }, 0.16],
+
+  // ---------------------------------------------------------------- what an island does by itself
+  /** A blizzard is on its way: the air draws breath and howls. */
+  blizzard: [3.0, (s) => { s.breath(['bandpass', 300, 2.5, [[620, 1.4], [420, 2.9]]], { rise: 1.5, peak: 0.75, end: 2.95 }); s.breath(['bandpass', 520, 6, [[940, 1.5], [600, 2.9]]], { rise: 1.6, peak: 0.45, end: 2.9 }); s.breath(['lowpass', 240, 0.6], { rise: 1.2, peak: 0.6, end: 2.9, kind: 'brown' }); }, 0.35],
+  /** A hot wind: a dry breath with sand in it. */
+  dryWind: [3.0, (s) => { s.breath(['bandpass', 260, 0.8, [[480, 1.5], [300, 2.9]]], { rise: 1.4, peak: 0.7, end: 2.95 }); s.breath(['bandpass', 3000, 0.6], { at: 0.3, rise: 1.3, peak: 0.16, end: 2.6 }); }, 0.2],
+  /** The mountain clears its throat. */
+  'volcano-warn': [3.0, (s) => { s.breath(['lowpass', 110, 0.7], { rise: 1.2, peak: 1.1, end: 2.95, kind: 'brown' }); s.tone('sine', 41, { a: 0.9, peak: 0.45, end: 2.9, hold: 0.6 }); for (let i = 0; i < 6; i++) s.take('rubble', 0.14 + 0.05 * i * (i < 4), 0.35 * i, 1.1 + 0.3 * s.r.next()); }, 0.25],
+  /** And speaks. */
+  'volcano-roar': [3.0, (s) => {
+    s.take('burst', 0.7, 0, 0.42); s.tone('sine', 96, { a: 0.004, peak: 0.6, end: 1.4, glide: [[29, 0.8]] });
+    s.breath(['lowpass', 700, 0.6, [[190, 2.7]]], { rise: 0.12, peak: 0.95, end: 2.95, kind: 'brown' });
+    s.breath(['bandpass', 520, 0.5, [[260, 2.4]]], { at: 0.05, rise: 0.25, peak: 0.24, end: 2.4 });
+  }, 0.4],
+  /** A glowing rock comes down. */
+  'lava-bomb': [2.3, (s) => {
+    s.tone('sine', 98 * s.v, { a: 0.003, peak: 0.7, end: 0.6, glide: [[36, 0.35]] });
+    s.hiss(['lowpass', 520, 0.6, [[170, 0.6]]], { a: 0.003, peak: 0.8, end: 0.7, kind: 'brown' });
+    s.take('rubble', 0.4, 0.04, 0.85); s.hiss(['bandpass', 2700, 0.6], { at: 0.12, a: 0.08, peak: 0.16, end: 1.6 });
+  }, 0.25],
+  'storm-over': [2.4, (s) => { [392, 587].forEach((f, i) => s.ting(f, 0.12, 1.8, 0.2 + i * 0.3, 0.04)); s.breath(['bandpass', 420, 0.8, [[240, 2]]], { rise: 0.2, peak: 0.24, end: 2.1 }); }, 0.5],
+  /** A temple comes down: it cracks, it hangs, it goes. */
+  'temple-falls': [3.0, (s) => {
+    s.take('tear', 0.7, 0, 0.7); s.take('collapse', 0.95, 0.28, 0.92);
+    s.tone('sine', 74, { at: 0.34, a: 0.01, peak: 0.6, end: 1.5, glide: [[31, 0.9]] });
+    s.tone('triangle', 220, { at: 0.5, a: 0.004, peak: 0.14, end: 2.2, glide: [[207, 2]] }); // its bell, once
+  }, 0.4],
+  /** The first rain in a crater: it stays. */
+  pond: [2.0, (s) => { for (let i = 0; i < 6; i++) s.take('drop', 0.42 - i * 0.05, i * 0.19 + 0.08 * s.r.next(), 0.38 + 0.06 * i); s.take('water', 0.2, 0.05, 0.8); }, 0.35],
+  /** The giant has grown: a stretch, a deep happy hum. */
+  'giant-grow': [2.8, (s) => { s.tone('sine', 98, { a: 0.06, peak: 0.2, end: 1.2 }); s.take('strain', 0.22, 0, 0.6); s.take('giant:ask', 0.75, 0.35, 0.82); [196, 247, 294, 392].forEach((f, i) => { const g = s.hz(f); s.tone('triangle', g, { at: 0.8 + i * 0.16, a: 0.05, peak: 0.13, end: 1.7 - i * 0.12 }); }); }, 0.4],
 
   // ---------------------------------------------------------------- the giant
   /** Stroked: a purr like a millstone turning, with a hum that lifts at the end. */
@@ -333,8 +431,8 @@ const build = ([duration, make, wet = 0]) => {
   return {
     duration: dur,
     wet,
-    play(ctx, dest, { intensity = 0.5, seed = 1, at = ctx.currentTime, kind = null } = {}) {
-      make(kit(ctx, dest, at, seed), clamp01(intensity), { kind });
+    play(ctx, dest, { intensity = 0.5, seed = 1, at = ctx.currentTime, kind = null, tones = null } = {}) {
+      make(kit(ctx, dest, at, seed, tones), clamp01(intensity), { kind });
     },
   };
 };

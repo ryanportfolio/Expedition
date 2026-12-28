@@ -63,7 +63,40 @@ export const LIMITS = {
   'tale-done': lim(0.5, 1),
   'tale-honk': lim(0.4, 2),
   'tale-pin': lim(0.05, 4),
+  'village-cowed': lim(1, 1),
+  'belief-hearts': lim(0.8, 2),
+  'belief-skulls': lim(0.8, 2),
+  // families
+  'child-coming': lim(1, 1, near),
+  'child-born': lim(0.6, 1, small),
+  'child-grown': lim(0.6, 1, near),
+  bucket: lim(0.25, 2, near),
+  // the feast
+  firework: lim(0.12, 5),
+  feast: lim(2, 1),
+  revel: lim(2, 1, small),
+  'voice-chant': lim(2, 2, small),
+  // the ship
+  'ship-begin': lim(1, 1),
+  'ship-stage': lim(1, 1),
+  'ship-ready': lim(1, 1),
+  'ship-call': lim(1, 1),
+  aboard: lim(0.12, 3, small),
+  'ship-sail': lim(1, 1),
+  'island-reached': lim(1, 1),
+  'landed-ashore': lim(1, 1),
+  'giant-lands': lim(0.5, 1),
+  // what an island does by itself
+  blizzard: lim(1, 1),
+  dryWind: lim(1, 1),
+  'volcano-warn': lim(1, 1),
+  'volcano-roar': lim(1, 1),
+  'lava-bomb': lim(0.2, 3),
+  'storm-over': lim(1, 1),
+  'temple-falls': lim(1, 1),
+  pond: lim(0.5, 1),
   // the giant
+  'giant-grow': lim(1, 1),
   stroke: lim(0.7, 2),
   slap: lim(0.12, 2),
   'giant-step': lim(0.14, 3, small),
@@ -109,7 +142,8 @@ export const MIX = {
   music: 1.36,
   songRoom: 0.55,
   worldRoom: 0.5,
+  tavern: 0.62,
   afterLimiter: 0.72,
 };
 /** Loudest each of the island's own loops gets (src/audio/ambience.js). */
-export const LOOP_LEVEL = { sea: 0.24, wind: 0.12, leaves: 0.055, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13 };
+export const LOOP_LEVEL = { sea: 0.24, wind: 0.12, leaves: 0.055, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13, gale: 0.42, hot: 0.34, rumble: 0.5, cicadas: 0.07 };

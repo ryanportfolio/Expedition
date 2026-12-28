@@ -19,11 +19,11 @@ export function muteFlag(search) {
 }
 
 /** Plays queued request `r` on a desk. Shared with the scripts that render to a file. */
-export function playRequest(mixer, r, at = mixer.ctx.currentTime) {
+export function playRequest(mixer, r, at = mixer.ctx.currentTime, tones = null) {
   const def = SOUNDS[r.sound];
   if (!def) return false;
   const v = mixer.voice(mixer.sfx, { gain: r.gain, pan: r.pan || 0, wet: def.wet, dull: r.dull || 0 });
-  def.play(mixer.ctx, v, { intensity: r.intensity, seed: r.seed, kind: r.kind, at: at + (r.delay || 0) });
+  def.play(mixer.ctx, v, { intensity: r.intensity, seed: r.seed, kind: r.kind, tones, at: at + (r.delay || 0) });
   return true;
 }
 
@@ -39,7 +39,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
     /** The AudioContext, or null before the first gesture (or without Web Audio). */
     ctx: null,
     /** The desk, the music and the island's sound, made with the context. */
-    mixer: null, music: null, ambience: null,
+    mixer: null, music: null, tavern: null, ambience: null,
     attached: false,
     unavailable: false,
     muted: false,
@@ -76,7 +76,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
     play(r) {
       if (player.muted || !player.ready) return false;
       try {
-        if (!playRequest(player.mixer, r)) return false;
+        if (!playRequest(player.mixer, r, player.ctx.currentTime, player.music.tones(player.ctx.currentTime + (r.delay || 0)))) return false;
         player.played++;
         return true;
       } catch (err) {
@@ -89,7 +89,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
       if (player.muted || !player.ready) return false;
       try {
         const v = player.mixer.voice(player.mixer.ui, { gain });
-        UI_SOUNDS[id].play(player.ctx, v, { seed: ++uiSeed });
+        UI_SOUNDS[id].play(player.ctx, v, { seed: ++uiSeed, tones: player.music.tones(player.ctx.currentTime) });
         return true;
       } catch (err) {
         warn(`could not play ${id}`, err);
@@ -115,6 +115,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
         const ac = new AC({ sampleRate: 48000 });
         player.mixer = createMixer(ac, { volume: player.muted ? 0 : player.volume, music: player.musicVolume });
         player.music = createMusic(player.mixer, { seed });
+        player.tavern = createMusic(player.mixer, { seed: seed + 2, firstAt: 0, group: 'tavern', out: { dry: player.mixer.band, room: player.mixer.bandRoom } });
         player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
         player.ctx = ac;
       }

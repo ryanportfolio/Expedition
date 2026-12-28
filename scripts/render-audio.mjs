@@ -4,8 +4,9 @@
 //
 //   node scripts/render-audio.mjs [--out <dir>] [--only music-day,effects] [--port 5386] [--seed 3]
 //
-// Takes: music-<dawn|day|evening|night|kind|cruel|rival|win>, ambience-<day|night|shore|far|storm>,
-// effects (every effect in order, at one level; times in effects.json) and ui. On request only:
+// Takes: music-<dawn|day|evening|night|kind|cruel|rival|win|feast|kneel|sea|tavern|snow|dust|ash>,
+// ambience-<day|night|shore|far|storm|blizzard|redisles|volcano|shipyard|crossing|evening>, effects (the
+// daily ones in order, at one level; times in effects.json), effects-far (voyage, feast, storms, families) and ui. On request only:
 // theme-<id>, one tune of src/audio/themes.js from its start.
 // Music is rendered at full music volume, 60 s from the start of a piece.
 import fs from 'node:fs';
@@ -18,7 +19,8 @@ const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); retur
 const out = arg('out', 'D:/CoreWise/_artifacts/Expedition/happy-loop-audio'), seed = +arg('seed', 3), port = +arg('port', 5386);
 const music = {
   dawn: { seconds: 235 }, day: { seconds: 300 }, evening: {}, night: { seconds: 140 },
-  kind: { alignment: 0.6 }, cruel: { alignment: -0.7 }, rival: { rival: true }, win: {},
+  kind: { alignment: 0.6 }, cruel: { alignment: -0.7 }, rival: { rival: true }, win: {}, feast: {}, kneel: {}, sea: {}, tavern: {},
+  snow: { seconds: 300, sky: 'snow' }, dust: { seconds: 300, sky: 'dust' }, ash: { seconds: 300, sky: 'ash' },
 };
 const at = (level, pan = 0) => ({ level, pan }), off = at(0);
 const scene = (o) => ({ close: 0.6, night: 0, dawn: 0, wood: 0, sheep: [], sea: off, wind: at(0.3), leaves: off, murmur: off, crickets: off, fire: off, rain: off, ...o });
@@ -27,9 +29,15 @@ const ambience = {
   night: scene({ night: 1, wood: 0.5, leaves: at(0.3, -0.4), murmur: at(0.15), crickets: at(0.8) }),
   shore: scene({ sea: at(0.75, -0.5), leaves: at(0.1, 0.5) }),
   far: scene({ close: 0, sea: at(0.45), wind: at(0.82), leaves: at(0.1) }),
+  blizzard: scene({ gale: at(1), wind: at(0.1), sky: 'snow', storm: 1 }),
+  redisles: scene({ hot: at(0.4), cicadas: at(0.7), murmur: at(0.3), sky: 'dust', talk: [{ k: 1, pan: 0.3 }] }),
+  volcano: scene({ rumble: at(0.8), sky: 'ash' }),
+  shipyard: scene({ sea: at(0.6, 0.3), yard: { k: 1, pan: 0.2, phase: 'building' } }),
+  crossing: scene({ night: 1, sea: at(0.8), wind: at(0.55), yard: { k: 0.8, pan: 0, phase: 'sea' } }),
+  evening: scene({ close: 0.9, murmur: at(0.4), crickets: at(0.3), talk: [{ k: 1, pan: -0.4 }, { k: 0.8, pan: 0.5 }] }),
   storm: scene({ close: 0.8, rain: at(1, 0.2), fire: at(0.7, -0.5), murmur: at(0.4) }),
 };
-const takes = [...Object.keys(music).map((k) => `music-${k}`), ...Object.keys(ambience).map((k) => `ambience-${k}`), 'effects', 'ui'];
+const takes = [...Object.keys(music).map((k) => `music-${k}`), ...Object.keys(ambience).map((k) => `ambience-${k}`), 'effects', 'effects-far', 'ui'];
 const only = arg('only', null)?.split(',') ?? takes;
 for (const t of only) if (!takes.includes(t) && !t.startsWith('theme-')) throw new Error(`unknown take ${t}; there are ${takes.join(', ')}`);
 
@@ -43,7 +51,8 @@ async function inPage({ take, seed, mood, scene }) {
   if (what === 'effects' || what === 'ui') {
     const list = [];
     let t = 0.3;
-    for (const [id, def] of Object.entries(what === 'ui' ? UI_SOUNDS : SOUNDS)) {
+    const all = Object.entries(what === 'ui' ? UI_SOUNDS : SOUNDS), from = all.findIndex(([id]) => id === 'village-cowed'), to = all.findIndex(([id]) => id === 'giant-grow') + 1;
+    for (const [id, def] of what === 'ui' ? all : name === 'far' ? all.slice(from, to) : [...all.slice(0, from), ...all.slice(to)]) {
       const heap = ['gather', 'pour', 'landed-pile'].includes(id), kinds = id === 'orb-pick' ? ['rain', 'fire', 'heal', 'lightning', 'bounty', 'meteor'] : heap ? ['grain', 'wood', 'ore'] : [null];
       const small = def.duration(0.7) < 0.35;
       for (const kind of kinds) for (let i = 0; i < (small ? 3 : 1); i++) {
@@ -70,10 +79,11 @@ async function inPage({ take, seed, mood, scene }) {
     } else if (what === 'music') {
       const m = createMusic(mixer, { seed, firstAt: 0.2 });
       if (name === 'win') m.win(0, moodOf({}));
+      if (['feast', 'kneel', 'sea', 'tavern'].includes(name)) m.play(name, 0, moodOf({}));
       for (let t = 0; t < seconds; t += 0.4) m.step(t, moodOf(mood));
       marks.push({ id: m.piece?.id, length: m.piece?.length });
     } else {
-      for (const id of ['sea', 'wind', 'leaves', 'murmur', 'crickets', 'fire', 'rain']) if (scene[id].level) bank.get(id);
+      for (const id of ['sea', 'wind', 'leaves', 'murmur', 'crickets', 'fire', 'rain', 'gale', 'hot', 'rumble', 'cicadas']) if (scene[id]?.level) bank.get(id);
       const a = createAmbience(mixer, { seed });
       for (let t = 0; t < seconds; t += 0.4) a.step(t, scene);
     }

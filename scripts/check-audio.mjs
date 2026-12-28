@@ -18,7 +18,7 @@ import { AUDIO_EVENTS, mapEvent } from '../src/audio/map.js';
 import { attenuate, createSoundQueue } from '../src/audio/queue.js';
 import { muteFlag } from '../src/audio/player.js';
 import { MODES, THEMES } from '../src/audio/themes.js';
-import { compose, createScore, moodOf, pitch, REST } from '../src/audio/score.js';
+import { compose, createScore, friendly, moodOf, pitch, REST } from '../src/audio/score.js';
 import { survey } from '../src/audio/ambience.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,6 +118,31 @@ section('event map', () => {
     ['migrants-leave', { count: 3, from: 'rival', x: 4, y: 4 }, ['voice-leave']],
     ['migrants-arrive', { count: 3, x: 4, y: 4 }, ['voice-cheer']],
     ['town-want', { need: 'food' }, ['want']],
+    ['landed', { entityId: house.id, speed: 7, kind: 'creature', x: 4, y: 4, by: 'ship' }, ['giant-lands']],
+    ['landed', { entityId: -1, speed: 14, kind: 'rock', x: 4, y: 4, water: false, by: 'nature' }, ['lava-bomb']],
+    ['building-destroyed', { kind: 'temple', x: 4, y: 4 }, ['temple-falls']],
+    ['village-converted', { village: 'rival', how: 'scare' }, ['village-cowed']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.05, how: 'impress' }, ['belief-hearts']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.05, how: 'scare' }, ['belief-skulls']],
+    ['belief-gain', { x: 4, y: 4, amount: 0.001, how: 'scare' }, []],
+    ['child-coming', { buildingId: house.id, owner: 'player', x: 4, y: 4, in: 4.6 }, ['child-coming']],
+    ['child-coming', { buildingId: house.id, owner: 'rival', x: 4, y: 4, in: 4.6 }, []],
+    ['child-born', { id: villager.id, owner: 'player', x: 4, y: 4 }, ['child-born']],
+    ['child-grown', { id: villager.id, owner: 'player', x: 4, y: 4 }, ['child-grown']],
+    ['bucket', { buildingId: house.id, x: 3, y: 3, z: 4, tx: 4, ty: 4 }, ['bucket']],
+    ['villager-saved', { id: villager.id, x: 4, y: 4 }, ['voice-thanks']],
+    ['giant-grow', { size: 1 }, ['giant-grow']],
+    ['feast', { x: 4, y: 4, how: 'awe' }, ['feast']],
+    ['feast', { x: 4, y: 4, how: 'fear' }, ['voice-chant']],
+    ['firework', { x: 4, y: 4, z: 9 }, ['firework']],
+    ['nature', { kind: 'blizzard', phase: 'warn' }, ['blizzard']],
+    ['nature', { kind: 'dryWind', phase: 'warn' }, ['dryWind']],
+    ['nature', { kind: 'eruption', phase: 'warn' }, ['volcano-warn']],
+    ['nature', { kind: 'eruption', phase: 'on' }, ['volcano-roar']],
+    ['nature', { kind: 'blizzard', phase: 'on' }, []],
+    ['nature', { kind: 'blizzard', phase: 'over' }, ['storm-over']],
+    ...['ship-begin', 'ship-stage', 'ship-ready', 'ship-call', 'aboard'].map((n) => [n, { x: 4, y: 4, stage: 1, count: 1 }, [n]]),
+    ...['ship-sail', 'island-reached', 'landed-ashore'].map((n) => [n, { x: 4, y: 4, island: 1 }, [n]]),
     ['miracle-fizzle', { miracle: 'rain', x: 6, y: 6, cost: 15, power: 3 }, ['miracle-fizzle']],
     ['building-destroyed', { buildingId: house.id, kind: 'house' }, ['building-destroyed']],
     ['building-placed', { buildingId: house.id, kind: 'house' }, ['building-placed']],
@@ -135,13 +160,13 @@ section('event map', () => {
   ];
   const seen = new Set();
   for (const [type, payload, want] of cases) {
-    game.tick(1); // one long tick: every rate limit and voice from earlier cases has cleared
+    game.tick(6); // one long tick: every rate limit and voice from earlier cases has cleared
     const got = emitTick(game, [[type, payload]]);
     ok(JSON.stringify(got) === JSON.stringify(want), `${type} ${JSON.stringify(payload)} -> ${JSON.stringify(want)} (got ${JSON.stringify(got)})`);
     for (const s of got) seen.add(s);
   }
   // no event: the motion layer and the giant's footfalls call hit(), the system watches the hand and the giant
-  const byHand = ['hover', 'swing', 'giant-snore'], drawn = ['chop', 'hammer', 'pick', 'giant-step'];
+  const byHand = ['hover', 'swing', 'giant-snore', 'revel'], drawn = ['chop', 'hammer', 'pick', 'giant-step', 'pond'];
   for (const id of drawn) { game.tick(1); audioOf(game).hit(id, 4, 4); game.tick(STEP); ok(audioOf(game).history.at(-1).sound === id, `hit('${id}') is heard`); }
   for (const id of SOUND_IDS) ok(seen.has(id) || drawn.includes(id) || byHand.includes(id), `sound ${id} is reachable from some event`);
   for (const type of AUDIO_EVENTS) ok(cases.some(([t, , w]) => t === type && w.length), `event ${type} has a sound`);
@@ -155,6 +180,8 @@ section('event map', () => {
   ok(mapEvent('landed', null, world) === null && mapEvent('release', undefined, world) === null, 'null payloads make no sound and do not throw');
 
   // speed scaling
+  const softly = mapEvent('landed', { x: 4, y: 4, kind: 'villager', speed: 10.4, soft: true }, world), hard1 = mapEvent('landed', { x: 4, y: 4, kind: 'villager', speed: 10.4 }, world);
+  ok(softly.intensity < 0.2 && hard1.intensity > 0.8, 'somebody put down gently does not land like somebody thrown');
   const slow = mapEvent('release', { x: 4, y: 4, vx: 2, vy: 0, vz: 0 }, world);
   const fast = mapEvent('release', { x: 4, y: 4, vx: 30, vy: 0, vz: 0 }, world);
   ok(slow.gain < fast.gain && slow.intensity < fast.intensity && fast.intensity === 1, `whoosh scales with speed (gain ${slow.gain.toFixed(2)} < ${fast.gain.toFixed(2)}, intensity capped at 1)`);
@@ -267,22 +294,34 @@ section('music: the score', () => {
     const bars = T[part].tune.split('|').map((b) => b.trim().split(/\s+/).reduce((n, w) => n + +w.split(':')[1], 0));
     ok(bars.length === 8 && T[part].chords.length === 8 && bars.every((n) => n === T.bar), `${id} ${part}: 8 bars of ${T.bar} beats with 8 chords (${bars})`);
   }
-  const groups = { evening: 2, day: 3, dawn: 2, night: 2, cruel: 2, rival: 2 };
+  { // the feast is danced to: a step is 0.9 s, and every bar of the tune falls on one
+    const steps = compose('reel', 3).chords.slice(0, 40).map((c) => c.t);
+    ok(steps.every((t, i) => Math.abs(t - steps[0] - i * 0.9) < 0.002), `40 bars of the reel keep the crowd's step (${(steps[39] - steps[0]).toFixed(3)} s for 39)`);
+  }
+  const groups = { 'snow-day': 1, 'snow-calm': 1, 'dust-day': 1, 'dust-calm': 1, 'ash-day': 1, 'ash-calm': 1, feast: 1, kneel: 1, sea: 1, tavern: 2, evening: 2, day: 3, dawn: 2, night: 2, cruel: 2, rival: 2 };
   for (const [g, n] of Object.entries(groups)) ok(Object.values(THEMES).filter((T) => T.hour === g).length >= n, `${g} has at least ${n} themes`);
   for (const id of Object.keys(THEMES)) {
     const a = compose(id, 11, { tone: 'kind' }), b = compose(id, 12, { tone: 'kind' }), again = compose(id, 11, { tone: 'kind' });
     ok(JSON.stringify(a) === JSON.stringify(again), `${id}: a seed gives the same piece`);
     ok(JSON.stringify(a.notes) !== JSON.stringify(b.notes), `${id}: another seed plays it differently`);
     const scale = new Set(MODES[a.mode].map((s) => (a.home + s) % 12)), pitched = a.notes.filter((n) => n.midi > 0);
-    ok(pitched.length > 60 && pitched.every((n) => scale.has(n.midi % 12)), `${id}: every one of ${pitched.length} notes is in its scale`);
+    ok(pitched.length > (THEMES[id].form ? 40 : 60) && pitched.every((n) => scale.has(n.midi % 12)), `${id}: every one of ${pitched.length} notes is in its scale`);
     ok(pitched.every((n) => n.midi >= 33 && n.midi <= 96), `${id}: nothing too low or shrill (${Math.min(...pitched.map((n) => n.midi))} to ${Math.max(...pitched.map((n) => n.midi))})`);
     ok(a.notes.every((n, i) => n.t >= 0 && n.len > 0 && n.vel > 0 && n.vel <= 1 && (i === 0 || n.t >= a.notes[i - 1].t)) && a.length > a.notes.at(-1).t, `${id}: notes in order, inside the piece`);
-    ok(a.length > 40 && a.length < 160 && a.rest >= REST.min && a.rest <= REST.max, `${id}: ${a.length.toFixed(0)} s, then ${a.rest.toFixed(0)} s of rest`);
+    ok(a.length > (THEMES[id].hour === 'sea' ? 15 : 40) && a.length < 200 && a.rest >= REST.min && a.rest <= REST.max, `${id}: ${a.length.toFixed(0)} s, then ${a.rest.toFixed(0)} s of rest`);
   }
   ok(pitch(60, 'major', 7) === 72 && pitch(60, 'major', -1) === 59, 'degrees wrap by octaves');
   const score = createScore(4), day = moodOf({ seconds: 300 }), ids = Array.from({ length: 12 }, () => score.next(day).id);
   ok(ids.every((id, i) => i === 0 || id !== ids[i - 1]) && new Set(ids).size >= 3, `a theme never follows itself (${ids.join(' ')})`);
   ok(moodOf({ seconds: 0 }).hour === 'evening' && moodOf({ seconds: 140 }).hour === 'night' && moodOf({ seconds: 235 }).hour === 'dawn' && day.hour === 'day' && moodOf({ seconds: 470 }).hour === 'evening', 'the music follows the hours');
+  for (const sky of ['snow', 'dust', 'ash']) {
+    const got = Array.from({ length: 6 }, () => score.next(moodOf({ seconds: 300, sky }))), own = got.filter((p) => THEMES[p.id].hour === `${sky}-day`);
+    ok(own.length === 3 && got.every((p, i) => !i || p.id !== got[i - 1].id), `under ${sky}: every other piece is the island's own (${got.map((p) => p.id).join(' ')})`);
+  }
+  { // an effect is moved to a note the music agrees with
+    const p = compose('lamps', 2), five = friendly(p), scale = MODES[p.mode].map((s) => (p.home + s) % 12);
+    ok(five.length === 5 && five.every((n) => scale.includes(n)), 'bright effects are tuned to five notes of the scale');
+  }
   ok(THEMES[score.next(moodOf({ seconds: 300, alignment: -0.8 })).id].hour === 'cruel' && THEMES[score.next(moodOf({ seconds: 300, rival: true })).id].hour === 'rival', 'a cruel god and the other village have their own themes');
   ok(moodOf({ alignment: 0 }).key === moodOf({ alignment: 0.9, seconds: 140 }).key && moodOf({ alignment: -0.9 }).key !== moodOf({}).key, 'kindness and the hour do not cut a piece short; cruelty does');
 });
@@ -297,6 +336,14 @@ section('what the camera hears', () => {
   ok(busy.murmur.level > 0.3 && busy.leaves.level > 0.1 && busy.murmur.pan > 0, `people and trees are heard, people to the right (${busy.murmur.pan.toFixed(2)})`);
   ok(late.murmur.level < busy.murmur.level && late.crickets.level > 0.3 && busy.crickets.level === 0, 'at night people quiet down and crickets start');
   ok(high.murmur.level < busy.murmur.level && high.wind.level > busy.wind.level, 'from high up: less village, more wind');
+  w.spawn('building', { x: 4, y: 8, type: 'tavern', stage: 'done', hp: 1 });
+  ok(survey(game, view(3, 8), 0).inn.level === 0, 'an empty tavern has no music');
+  for (let i = 0; i < 3; i++) w.spawn('villager', { x: 4, y: 9, pose: i ? 'sip' : 'chat' });
+  const inn = survey(game, view(3, 8), 0), innFar = survey(game, view(3, 8, 480), 0);
+  ok(inn.inn.level > 0.5 && innFar.inn.level < inn.inn.level / 3 && inn.talk.length === 1, `its band is loud close by (${inn.inn.level.toFixed(2)}, ${innFar.inn.level.toFixed(2)} from high up)`);
+  w.sky = 'snow';
+  ok(survey(game, view(3, 8), 0.3).crickets.level === 0 && survey(game, view(3, 8), 0.7).gale.level > 0, 'no crickets in the snow, a thin wind instead');
+  w.sky = null;
   w.spawn('building', { x: 3, y: 8, burning: 1 });
   ok(survey(game, view(3, 8), 0.7).fire.level > 0.3, 'a burning house crackles');
 });
@@ -470,7 +517,7 @@ section('draw without Web Audio never throws', () => {
     // every event once, the good news over the music, an hour of notes in every mood
     const said = [], warn = console.warn;
     console.warn = (m) => said.push(m);
-    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
+    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal', 'feast', 'crossing', 'nature', 'ship-ready']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
     for (const [i, alignment] of [0, 0.8, -0.8].entries()) for (let t = 0; t < 400; t += 0.5) {
       g.state.alignment = alignment;
       a.player.ctx.currentTime = i * 400 + t;

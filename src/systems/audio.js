@@ -18,22 +18,24 @@ import { AUDIO } from '../audio/config.js';
 import { screenToWorld } from '../world/iso.js';
 import { DAY } from '../render/daylight.js';
 
+const BEAT = 0.9; // s: a step of the dance (src/voyage/feast.js)
 const LOOK_EVERY = 0.4; // s between two looks at what the camera sees
 const RIVAL_NEAR = 20; // tiles from the middle of the view to the other village: its music plays
 const SWING = 14; // tiles/s: a load moved faster than this is heard in the air
 const WARM_MS = 1.5; // ms of a frame spent building the bank until it is done
 const HURRY = [2, 5]; // for the first s after the click that starts the game: this many ms
-const BIG = new Set(['miracle-lightning', 'miracle-meteor', 'miracle-fire']); // the music makes way
+const BIG = new Set(['miracle-lightning', 'miracle-meteor', 'miracle-fire', 'temple-falls', 'volcano-roar', 'lava-bomb']); // the music makes way
 
 export function create(game) {
   const q = createSoundQueue();
   let player = null;
   let errors = 0; // one bad moment is only skipped; after a few the game goes on without sound
   // sim side: what was so on the last tick
-  let hoverId = null, amount = 0, grabbedAt = -1, lastSpeed = 0, snoreT = 0;
+  let hoverId = null, amount = 0, grabbedAt = -1, lastSpeed = 0, snoreT = 0, revelAt = 0;
+  const thrown = new Map(); // entity id -> whether it left the hand at speed
   // frame side
   let lookAt = 0, seen = null, hot = null, menu = false, warm = false, pressed = false;
-  const cues = []; // 'win' | 'arrive', for the music
+  const cues = []; // what the music is to do: [what, sim time]
 
   const sys = {
     muted: false,
@@ -60,11 +62,11 @@ export function create(game) {
       const st = game.state ?? {}, r = game.world.sites?.rival, v = sys.view();
       const at = r && v && !st.won ? screenToWorld(v.cx, v.cy, game.world.heightAt(r.x, r.y)) : null;
       const rival = !!at && Math.hypot(at.x - r.x, at.y - r.y) < RIVAL_NEAR;
-      return moodOf({ seconds: game.motion?.dayTime?.() ?? 0, alignment: st.alignment ?? 0, rival });
+      return moodOf({ seconds: game.motion?.dayTime?.() ?? 0, alignment: st.alignment ?? 0, rival, sky: game.world.sky ?? null });
     },
 
     update(dt) {
-      if (dt > 0) { hand(dt); giant(dt); }
+      if (dt > 0) { hand(dt); giant(dt); feast(); }
       q.update(dt, sys.view());
     },
 
@@ -94,8 +96,13 @@ export function create(game) {
           }
         }
         const mood = sys.mood();
-        for (const c of cues.splice(0)) if (c === 'win') player.music.win(now, mood); else player.music.arrive(now);
+        for (const [what, when] of cues.splice(0)) {
+          if (what === 'arrive') player.music.arrive(now);
+          else if (what === 'win') player.music.win(now, mood);
+          else player.music.play(what, now, mood, Math.max(0.02, BEAT - (q.time - when) - 0.05)); // from the next step of the dance
+        }
         player.music.step(now, mood);
+        if (seen?.inn?.level > 0.02 && !seen.feast) player.tavern.step(now, mood); else if (player.tavern.piece) player.tavern.hush(now, 1);
         if (now >= lookAt || now < lookAt - 5) {
           lookAt = now + LOOK_EVERY;
           const v = sys.view();
@@ -126,6 +133,13 @@ export function create(game) {
     if (held && q.time - grabbedAt > 0.35 && speed > SWING && lastSpeed <= SWING) q.push(req('swing', 0.3, Math.min(1, speed / 45), h, 'swing'));
     lastSpeed = speed;
   }
+  /** While they dance somebody laughs or shouts; while they kneel they chant. */
+  function feast() {
+    const f = game.systems.voyage?.feast?.state;
+    if (f?.phase !== 'feast' || f.t < 4 || f.t > 32 || q.time < revelAt) return;
+    revelAt = q.time + (f.how === 'awe' ? 3.6 : 3.6 * (1 + (Math.floor(f.t / 3.6) % 2)));
+    if (f.spot) q.push(req(f.how === 'awe' ? 'revel' : 'voice-chant', f.how === 'awe' ? 0.45 : 0.5, 0.5, { ...f.spot, z: game.world.heightAt(f.spot.x, f.spot.y) }, 'feast'));
+  }
   /** The giant snores when it sleeps. */
   function giant(dt) {
     if ((snoreT -= dt) > 0) return;
@@ -145,12 +159,19 @@ export function create(game) {
   }
 
   for (const type of AUDIO_EVENTS) {
-    game.events.on(type, (payload) => q.push(mapEvent(type, payload, game.world)));
+    game.events.on(type, (payload) => {
+      if (type === 'release' && payload) thrown.set(payload.entityId, !!payload.thrown || !!payload.shaken || payload.by === 'creature');
+      if (type === 'landed' && thrown.has(payload?.entityId)) { const hard = thrown.get(payload.entityId); thrown.delete(payload.entityId); payload = { ...payload, soft: !hard }; }
+      q.push(mapEvent(type, payload, game.world));
+    });
   }
   game.events.on('key-down', (e) => { if (e?.code === 'KeyM') sys.toggleMute(); });
   game.events.on('pointer-down', (e) => { if (!e?.button) pressed = true; });
-  game.events.on('village-converted', () => cues.push('win'));
-  game.events.on('migrants-arrive', () => cues.push('arrive'));
+  const cue = (what) => { if (cues.length < 8) cues.push([what, q.time]); };
+  game.events.on('village-converted', (p) => cue(p?.how === 'scare' ? 'cruel' : 'win'));
+  game.events.on('migrants-arrive', () => cue('arrive'));
+  game.events.on('feast', (p) => cue(p?.how === 'fear' ? 'kneel' : 'feast'));
+  game.events.on('crossing', () => cue('sea'));
   // the giant says something about what it has just done
   game.events.on('act', (p) => {
     if (p?.actor === 'creature' && Number.isFinite(p.x)) q.push(req('giant-grunt', 0.45, 0.5, { x: p.x, y: p.y, z: game.world.heightAt(p.x, p.y) }, 'act'));
