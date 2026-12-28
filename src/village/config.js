@@ -22,12 +22,12 @@ export const VILLAGE = {
   buildStep: 2, // seconds of work per build visit before re-checking
   workRadius: 16, // foresters look for trees this far from the village centre
   looseItemRadius: 6, // villagers pick up dropped wood or grain this close
-  fieldGrowTime: 26, // seconds from 0 to 1 growth, untended, no rain
+  fieldGrowTime: 45, // seconds from 0 to 1 growth, untended, no rain
   tendFactor: 2, // growth multiplier while a farmer works the field
   rainFactor: 2, // growth multiplier while a recent rain boost lasts
   rainBoostTime: 30, // seconds a rain event keeps the boost
-  fieldYield: 100, // grain per harvest
-  worshipPower: 0.125, // power per praying worshipper per second
+  fieldYield: 160, // grain per harvest
+  worshipPower: 0.14, // power per praying worshipper per second
   startPower: 20, // worship a new game starts with: enough for a first rain, heal or fire
   powerCap: 100,
   worshipShare: 0.25, // share of player adults sent to the temple by auto-assignment
@@ -39,6 +39,7 @@ export const VILLAGE = {
   // purpose: with 1500, a town with nothing to build sat on a heap of 1,700 wood after a minute.
   woodTarget: 600,
   woodPerHead: 8, // and this much more for each person: a bigger town builds bigger
+  woodPlenty: 1000, // wood per store beyond which nobody fells another tree while nothing is planned
   forestShare: 0.34, // at most this share of adults cut wood while no site is short of it; the rest have time off
   haulLoad: 150, // wood a builder carries from a store to its site per trip (no more than the site still needs)
   // One store holds all three resources (step 3 of docs/gameplay-spec.md), up to storeCap of each, so
@@ -75,13 +76,17 @@ export const VILLAGE = {
   dropRadius: 2, // hand drop within this distance of a target reassigns
   // Families (lives.js): seconds a couple with a free bed waits for a child, on average, in a town with a
   // pace of 1 (town.js birthPace: from 0.6 when glum to 1.3 when happy); then its years as a child.
-  familyEvery: { player: 34, rival: 130 },
+  familyEvery: { player: 30, rival: 130 },
   childhood: 200,
-  startKids: { player: 3, rival: 3 }, // of startPop
+  startKids: { player: 2, rival: 3 }, // of startPop
   handAwake: 45, // seconds someone the hand set down works on, whatever the hour
-  bucketSpeed: 1.6, // speed factor of people carrying water to a fire
+  // Buckets: how much faster people run with one, how long before anybody thinks of it, and the heat a
+  // second that comes out of a soaked building (a fire gains 0.5). A house hit by a fire miracle is past
+  // saving by the time the water comes; the ones it spreads to are not.
+  bucketSpeed: 1.6, alarm: 3, bucketPower: 0.75,
   mendRate: 0.05, // hp a second one builder puts back into a chipped or scorched building
-  patience: 80, // seconds without beds or food before the player's people stake out a house or field themselves
+  patience: 35, // seconds the player's town goes short of beds, food or store room before its people build for themselves
+  staking: 5, // seconds they take to pace the plot out
   birthCost: 60, // grain per new villager
   birthReserve: 120, // grain kept back before births
   rivalPlanInterval: 70, // rival places a new blueprint at most this often
@@ -107,7 +112,7 @@ export const VILLAGE = {
   templeMinHp: 0.2,
   settlerMinPop: 3, // below this many villagers, settlers arrive at a standing or ruined temple
   settlerInterval: 15, // seconds between settlers while the village is that small
-  startPop: { player: 15, rival: 20 },
+  startPop: { player: 14, rival: 20 },
   startWood: { player: 450, rival: 500 }, // the player can put one thing up at once, whichever it is
   startGrain: { player: 400, rival: 500 },
   startOre: { player: 200, rival: 300 },

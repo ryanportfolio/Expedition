@@ -19,7 +19,7 @@ import { COLORS } from '../miracles/motes.js';
 
 /** Mood from which a town puts up pennants and dances. */
 export const HAPPY = 0.75;
-const MAX_STRINGS = 12, MAX_THINKERS = 4, THINK = 6; // seconds a thought lasts, with a pause at its end
+const MAX_STRINGS = 12, MAX_THINKERS = 2, THINK = 6; // seconds a thought lasts, with a pause at its end
 const LAYOUT_EVERY = 1; // seconds between looks at the buildings
 const TALL = new Set(['temple', 'villa', 'tavern', 'shrine']);
 const ROOFED = new Set(['house', 'villa', 'tavern']);

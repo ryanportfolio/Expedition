@@ -717,6 +717,7 @@ section('the hand in bulk', () => {
   const vx = store.x + 3, vy = store.y + 3;
   const group = [0, 1, 2].map((i) => sp('villager', vx + i * 0.8, vy, { hp: 1, sprite: fig, grabbable: true, owner: 'player' }));
   step(1 / 30);
+  for (const v of group) Object.assign(v, { path: null, work: null, plan: null, wait: 60 }); // they have a will of their own otherwise
   for (const v of group) world.move(v, vx + group.indexOf(v) * 0.8, vy, world.heightAt(vx + group.indexOf(v) * 0.8, vy));
   moveTo(middle(group[0])); s.down(0); step(1 / 30);
   for (const v of group.slice(1)) { moveTo(middle(v)); step(1 / 30); }
@@ -766,6 +767,7 @@ section('the hand in bulk', () => {
   // Villagers are made ungrabbable meanwhile, so one standing by the store is not picked instead, and
   // stand still, so no farmer brings a harvest into the count.
   for (const v of world.query({ kind: 'villager' })) { v.grabbable = false; v.path = null; v.work = null; v.wait = 60; }
+  VILLAGE.familyEvery.player = Infinity; // a birth would take grain out of the count
   store.grain = 1000; store.ore = 1000;
   for (const [pt, kind] of [[over(store), 'grain'], [oreSide(store), 'ore']]) {
     const before = store[kind];
@@ -908,13 +910,15 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
   };
   const rock = sp('rock', f.site.x + 0.5, f.site.y + 0.5, { sprite: getSprite('test-figure') });
   camera.centerOn(rock.x, rock.y, rock.z);
+  for (const v of world.query({ kind: 'villager' })) v.grabbable = false; // nobody passing by is picked instead
+  for (const kind of ['wood', 'grain', 'ore']) for (const it of world.query({ kind, x: rock.x, y: rock.y, r: 4 })) world.remove(it.id);
   step(1 / 30);
   moveTo(middle(rock)); step(1 / 30);
   const target = hs.state.hoverId;
   const open = drawn();
   panel = true;
   const hidden = drawn();
-  ok(target !== null && open.items === 1 && open.overlays === 2 && open.target === rock.id, `over the world: shadow, outlines and hand are drawn (${JSON.stringify(open)})`);
+  ok(target !== null && open.items === 1 && open.overlays === 2 && open.target === rock.id, `over the world: shadow, outlines and hand are drawn (${JSON.stringify(open)}, a ${world.get(open.target)?.kind} ${world.get(open.target)?.job ?? ''})`);
   ok(hidden.items === 0 && hidden.overlays === 1 && hidden.target === null, `over a panel no shadow, no outline and no hand (${JSON.stringify(hidden)})`);
   panel = false;
   s.down(0); step(0.3);

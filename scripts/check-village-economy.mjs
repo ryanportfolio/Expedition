@@ -124,12 +124,16 @@ import { check, MIN, W, newGame, villagers, buildings, finish } from './lib/vill
   const game = newGame(3);
   const vs = game.systems.village, { world } = game;
   const store = buildings(game, 'player', 'store')[0];
+  for (const v of villagers(game, 'player')) v.hunger = -10; // a meal would make room for more
+  VILLAGE.familyEvery.player *= 1e9; // and so would a birth
+  VILLAGE.patience *= 1e9; // nor do they build themselves a second store
   store.grain = VILLAGE.storeCap - 30;
   let most = 0;
   for (let i = 0; i < 3 * MIN; i++) { game.tick(1 / 30); most = Math.max(most, store.grain); }
+  VILLAGE.familyEvery.player /= 1e9; VILLAGE.patience /= 1e9;
   const s = vs.stats().player;
   check(most <= VILLAGE.storeCap && store.grain >= VILLAGE.storeCap - 30 - 400 && s.jobs.farmer === 0,
-    `a store never holds more than storeCap grain (most ${most}, cap ${VILLAGE.storeCap}), and a full store sends no one to farm (${s.jobs.farmer} farmers)`);
+    `a store never holds more than storeCap grain (most ${most}, cap ${VILLAGE.storeCap}), and a full store sends no one to farm (${s.jobs.farmer} farmers, ${store.grain} grain)`);
 }
 {
   // Foresters replant: every tree felled outside town land has a sapling of its kind where it stood;
@@ -281,7 +285,7 @@ function forestRun(seed) {
 
 // ---------------------------------------------------------------------------------------------
 // Step 4: jobs by hand on top of automatic. A slow drop sets a job for good; a shake clears it; a
-// throw sets none; a job whose place is gone goes back to automatic; breeders bring births sooner.
+// throw sets none; a job whose place is gone goes back to automatic; set down at a home's door they move in.
 {
   const game = newGame(1);
   const vs = game.systems.village, { world } = game;
@@ -302,9 +306,11 @@ function forestRun(seed) {
   check(four.every((v) => v.job === 'farmer' && v.byHand) && farmers >= 4 && farmers > autoFarmers,
     `a job set by hand outlasts the old 90 s lock and automatic assignment (after 3 min: ${farmers} farmers, automatic deals ${autoFarmers}; ${four.map((v) => v.job).join(', ')})`);
   // The villagers show it: the village draws a hand-set villager with the glow, and only those.
+  vs.sim.setDay(0.6); // by day: nobody is drawn who is at home in bed
+  game.clock.run(5 * 30, game.tick);
   game.systems.village.draw({});
-  const looks = (v, glow) => getSprite('villager', { job: v.job, pose: v.pose, frame: v.frame, facing: v.facing, owner: v.owner, glow });
-  const plain = villagers(game, 'player').find((v) => !v.byHand);
+  const looks = (v, glow) => getSprite('villager', { job: v.job, pose: v.pose, frame: v.frame, facing: v.facing, owner: v.owner, glow, off: v.rest || undefined, hue: v.job === 'child' ? v.id % 3 : undefined });
+  const plain = villagers(game, 'player').find((v) => !v.byHand && !v.inside);
   check(four[0].sprite === looks(four[0], true) && looks(four[0], true) !== looks(four[0], false) && plain.sprite === looks(plain, false),
     'the village draws a hand-set villager with its glow and the others without');
 
@@ -333,84 +339,30 @@ function forestRun(seed) {
   check(!thrown.byHand, `a hand-set miner goes back to automatic once the mine is worked out (job ${thrown.job}, by hand ${thrown.byHand})`);
 }
 {
-  // Breeders: dropped on a house, or next to another adult away from any building; births come sooner.
-  const births = (breed) => {
-    const game = newGame(1);
-    const { world } = game;
-    const store = buildings(game, 'player', 'store')[0];
-    store.grain = 20000;
-    const houses = buildings(game, 'player', 'house');
-    const list = villagers(game, 'player').slice(0, breed);
-    list.forEach((v, i) => {
-      const h = houses[i % houses.length];
-      world.move(v, h.x, h.y, world.heightAt(h.x, h.y));
-      game.events.emit('release', { entityId: v.id, kind: 'villager', x: h.x, y: h.y, z: v.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    });
-    const ok = list.every((v) => v.job === 'breeder' && v.byHand);
-    const n0 = villagers(game, 'player').length;
-    game.clock.run(MIN, game.tick);
-    return { ok, born: villagers(game, 'player').length - n0, game };
-  };
-  const cap = KINDS.house.cap;
-  KINDS.house.cap = 20; // room in the houses, so births are paced by the timer alone
-  let base, bred;
-  try { base = births(0); bred = births(4); } finally { KINDS.house.cap = cap; }
-  check(bred.ok, 'villagers dropped on houses become breeders by hand');
-  check(bred.born >= 2 * base.born + 2, `breeders bring births sooner (1 minute: ${bred.born} born with 4 breeders, ${base.born} with none)`);
-  // Next to another adult, clear of every building and tree: a breeder too.
-  const game = bred.game, { world } = game;
-  const vs = game.systems.village;
-  const all = villagers(game, 'player');
-  const R = VILLAGE.dropRadius + 1;
-  const clear = (x, y) => world.query({ kind: 'building' }).every((b) => Math.hypot(b.x - x, b.y - y) > R + 3) &&
-    !world.query({ kind: 'tree', x, y, r: R + 1 }).length && vs.sim.paths.walkable(Math.floor(x), Math.floor(y));
-  const st = buildings(game, 'player', 'temple')[0];
-  let spot = null;
-  for (let r = 4; r < 30 && !spot; r++) for (let a = 0; a < 16 && !spot; a++) {
-    const x = st.x + Math.cos(a * Math.PI / 8) * r, y = st.y + Math.sin(a * Math.PI / 8) * r;
-    if (clear(x, y) && clear(x + 0.6, y)) spot = { x, y };
+  // A home's door is no workplace: set down there, with no workplace in reach, they move in and keep their
+  // job, as long as there is a bed; their other half comes along.
+  const game = newGame(1);
+  const { world } = game, vs = game.systems.village;
+  const drop = (v, x, y) => { world.move(v, x, y, world.heightAt(x, y)); game.events.emit('release', { entityId: v.id, kind: 'villager', x, y, z: v.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false }); };
+  game.clock.run(60, game.tick);
+  const folk = () => villagers(game, 'player');
+  const homes = buildings(game, 'player', 'house'), into = homes.find((b) => b.folk < KINDS.house.cap && vs.sim.dropPlace(folk().find((v) => v.job !== 'child' && v.home !== b.id), b.x, b.y)?.job === 'home');
+  const v = folk().find((o) => o.job !== 'child' && into && o.home !== into.id);
+  if (check(into && v, 'a home with a bed free takes whoever is set down at its door')) {
+    const job = v.job;
+    drop(v, into.x, into.y);
+    check(v.home === into.id && v.job === job && !v.byHand, `set down at a home: they live there now and keep their job (${v.home} / ${into.id}, ${job} -> ${v.job})`);
+    into.folk = KINDS.house.cap;
+    const o = folk().find((q) => q.job !== 'child' && q.home !== into.id);
+    check(vs.sim.dropPlace(o, into.x, into.y)?.job !== 'home', 'a full home takes nobody more');
   }
-  const host = all.find((v) => !v.byHand), guest = all.find((v) => v !== host && !v.byHand);
-  if (check(spot && host && guest, 'found open ground clear of buildings and trees, and two villagers')) {
-    world.move(host, spot.x, spot.y, world.heightAt(spot.x, spot.y));
-    world.move(guest, spot.x + 0.6, spot.y, world.heightAt(spot.x + 0.6, spot.y));
-    game.events.emit('release', { entityId: guest.id, kind: 'villager', x: guest.x, y: guest.y, z: guest.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(guest.job === 'breeder' && guest.byHand, `dropped next to another adult: a breeder (${guest.job})`);
-    // An adult still in the air (a group put out of the hand lands side by side) does not count.
-    const third = all.find((v) => v !== host && v !== guest && !v.byHand);
-    host.airborne = true;
-    const before = third.job;
-    world.move(third, spot.x - 0.6, spot.y, world.heightAt(spot.x - 0.6, spot.y));
-    game.events.emit('release', { entityId: third.id, kind: 'villager', x: third.x, y: third.y, z: third.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    host.airborne = false;
-    check(third.job === before && !third.byHand, `dropped next to an adult still in the air: no breeder (${before} -> ${third.job})`);
-  }
-  // A workplace in reach beats an adult standing closer: dropped 1.3 tiles off a field beside
-  // another villager, a farmer.
-  {
-    const field = buildings(game, 'player', 'field').find((b) => b.hp > 0);
-    const [x, y] = [field.tx + field.fw + 1.3, field.ty + 1.5];
-    const [stand, drop] = all.filter((v) => !v.byHand && !v.dying).slice(-2);
-    world.move(stand, x, y + 0.05, world.heightAt(x, y + 0.05));
-    world.move(drop, x, y, world.heightAt(x, y));
-    game.events.emit('release', { entityId: drop.id, kind: 'villager', x, y, z: drop.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(drop.job === 'farmer', `dropped by a field next to another adult: a farmer (${drop.job})`);
-  }
-  // A rival villager dropped by its temple takes the job, but under the rival's own automatic
-  // assignment: the player's hand never freezes the rival's jobs.
-  {
-    const rt = buildings(game, 'rival', 'temple')[0];
-    const rv = villagers(game, 'rival').find((v) => !v.dying && v.job !== 'worshipper');
-    const [x, y] = [rt.tx + rt.fw + 0.5, rt.ty + 1.5];
-    world.move(rv, x, y, world.heightAt(x, y));
-    game.events.emit('release', { entityId: rv.id, kind: 'villager', x, y, z: rv.z, vx: 0, vy: 0, vz: 0, thrown: false, shaken: false });
-    check(rv.job === 'worshipper' && !rv.byHand, `a rival villager dropped by its temple prays, not set by hand (${rv.job}, by hand ${rv.byHand})`);
-  }
-  // With no house left standing, breeders go back to automatic assignment.
-  for (const h of buildings(game, 'player', 'house')) h.hp = 0;
-  game.clock.run(3 * 30, game.tick);
-  const left = villagers(game, 'player').filter((v) => v.job === 'breeder');
-  check(left.length === 0, `breeders go back to automatic once no house stands (${left.length} breeders left)`);
+  const kid = folk().find((o) => o.job === 'child'), field = buildings(game, 'player', 'field')[0];
+  drop(kid, field.x, field.y);
+  check(kid.job === 'child' && !kid.byHand, `a child set down on a field stays a child (${kid.job})`);
+  // The player's hand never freezes the rival's jobs.
+  const rt = buildings(game, 'rival', 'temple')[0], rv = villagers(game, 'rival').find((o) => o.job !== 'worshipper' && o.job !== 'child');
+  drop(rv, rt.tx + rt.fw + 0.5, rt.ty + 1.5);
+  check(rv.job === 'worshipper' && !rv.byHand, `a rival villager dropped by its temple prays, not set by hand (${rv.job}, by hand ${rv.byHand})`);
 }
 
 finish('check-village-economy');

@@ -107,6 +107,7 @@ export function createVillageSim(game) {
     village: (owner) => villages[owner],
     familyPace: (vill) => birthPace(vill.town) / (vill.owner === 'rival' ? 1 + T.doubtBirths * (game.state.belief ?? 0) : 1),
     treeRoom: () => world.query({ kind: 'tree' }).length < treeCap,
+    raise: (...a) => raise(...a), chooseWreck: (v) => chooseWreck(v), clearWreck: (v, w) => clearWreck(v, w),
     turn: (v, x, y) => setFacing(v, x - v.x, y - v.y), gate: (vill) => (vill.gate ??= gateOf(vill)),
     tileOf: (e) => tileOf(e), tileAt: (x, y) => tileAt(x, y), own: (...a) => own(...a), homesOf: (o) => homesOf(o), grainOf: (o) => grainOf(o), takeGrain: (o, n) => takeGrain(o, n),
     goto: (...a) => goto(...a), walk: (v, dt) => walk(v, dt), moveToward: (...a) => moveToward(...a), speed: (v) => speed(v), scare: (v, x, y) => scare(v, x, y),
@@ -506,7 +507,7 @@ export function createVillageSim(game) {
       const v = villages[owner] = {
         owner, cx: site.x + 0.5, cy: site.y + 0.5, temple: null, phase: game.rng.int(17),
         assignT: 0, planT: 0, planI: 0, woodDelivered: 0, woodSpent: 0, grainHarvested: 0, oreMined: 0, godWood: 0, spots: null,
-        lost: [], lostSeq: 0, rebuildT: 0, settleT: 0, town: newTown(), camp: -1, hearth: -1, wantT: 0,
+        lost: [], lostSeq: 0, rebuildT: 0, settleT: 0, town: newTown(), camp: -1, hearth: -1, wantT: 0, staking: null,
       };
       const place = (type, tx, ty) => {
         const r = validate(type, tx, ty, owner, { setup: true, margin: 1 });
@@ -749,6 +750,7 @@ export function createVillageSim(game) {
     if (na !== nb) return na < nb;
     const ra = a.stage === 'building' ? 0 : 1, rb = b.stage === 'building' ? 0 : 1;
     if (ra !== rb) return ra < rb;
+    if (!!a.self !== !!b.self) return !!b.self; // the player's plans before what the people started themselves
     if (!!a.auto !== !!b.auto) return !!a.auto;
     if (a.auto && rank(a.type) !== rank(b.type)) return rank(a.type) < rank(b.type);
     const full = (c) => (c.woodHave + c.oreHave) / (c.woodCost + c.oreCost || 1), fa = full(a), fb = full(b);
@@ -834,6 +836,8 @@ export function createVillageSim(game) {
     switch (v.job) {
       case 'forester': {
         if (it) return deliver(v, it);
+        // Plenty in store and nothing planned: even one the hand made a woodcutter finds something better to do.
+        if (!vill.busy && stockOf(v.owner, 'wood') >= T.woodPlenty * Math.max(1, storesFor(v.owner, 'wood').length)) { v.target = null; return lives.spare(v); }
         const loose = canTake(v.owner, 'wood') && looseNear(v, 'wood');
         if (loose) { if (goto(v, tileOf(loose), loose.id)) pickUp(v, loose); return; }
         let tree = v.target && world.get(v.target);
@@ -1164,7 +1168,7 @@ export function createVillageSim(game) {
     const wood = own(vill.owner, 'store').reduce((s, b) => s + (usable(b) ? b.wood : 0), 0);
     const grain = grainOf(vill.owner);
     // Who works on into the night (duty() in lives.js).
-    vill.busy = open.length > 0; vill.shortWood = wood < shortWood; vill.shortOre = shortOre > stockOf(vill.owner, 'ore'); vill.starving = grain < T.mealGrain;
+    vill.busy = open.length + wrecks > 0; vill.shortWood = wood < shortWood; vill.shortOre = shortOre > stockOf(vill.owner, 'ore'); vill.starving = grain < T.mealGrain;
     const store = canTake(vill.owner, 'grain');
     // Miners dig while a mine still holds ore, a store has room for it and the stock is under oreTarget
     // on top of what the open sites want: a small share, more while a site waits for ore. Loose ore
@@ -1197,7 +1201,7 @@ export function createVillageSim(game) {
     }
     // A starving village sends no one to pray.
     tiers.push(['worshipper', usable(vill.temple) && !starving ? Math.round(n * share) : 0], ['builder', builders], ['farmer', farmers],
-      ['miner', miners], ['forester', !woodRoom ? 0 : wood < shortWood ? n : wood < T.woodTarget + T.woodPerHead * n + shortWood ? Math.max(1, Math.round(n * T.forestShare)) : 1],
+      ['miner', miners], ['forester', !woodRoom ? 0 : wood < shortWood ? n : wood < T.woodTarget + T.woodPerHead * n + shortWood ? Math.max(1, Math.round(n * T.forestShare)) : 0],
       ['worshipper', usable(vill.temple) && !starving && vill.owner === 'player' && share > 0 ? Math.round(n * T.freeWorshipShare) : 0]);
     const want = { worshipper: 0, builder: 0, farmer: 0, miner: 0, forester: 0 };
     const order = [];
@@ -1300,17 +1304,64 @@ export function createVillageSim(game) {
     game.state.powerCap = T.powerCap + TOWN.shrineCap * (p.shrines ?? 0);
   }
 
-  /** People who have gone without a roof or a meal for a long while put up a house or a field themselves,
-   * when the timber is there and nothing else is being built. */
+  /** What the player's people will not go on doing without: a plain building they can put up themselves, or
+   * null. Beds first, then food, then room in the stores. Whatever is already planned for it is left to
+   * be finished; the fine buildings are the player's to give. */
+  function lack(vill) {
+    const mine = own(vill.owner), n = (type) => mine.filter((b) => b.type === type && b.hp > 0 && b.stage === 'done').length;
+    const going = (...types) => mine.some((b) => isSite(b) && types.includes(b.type)), t = vill.town;
+    const back = (...types) => vill.lost.some((r) => types.includes(r.type)); // burnt down, and coming back anyway
+    if (t.pop >= t.beds && !going(...HOMES) && !back(...HOMES)) return 'house';
+    if (!n('store') && !going('store') && !back('store')) return 'store';
+    if (t.ask.food > 0.45 && n('field') * 10 < t.pop + 6 && !going('field') && !back('field')) return 'field';
+    if (n('store') && !going('store') && STOCK_KINDS.some((k) => !storesFor(vill.owner, k).length)) return 'store';
+    return null;
+  }
+  /** Lets the player's people build for themselves once they have gone short for a while and the timber is
+   * there on top of what the player's own plans still need: one building at a time, by a street. */
   function fend(vill, dt) {
-    const w = vill.town.want;
-    vill.wantT = w && (w.need === 'homes' || w.need === 'food') && w.urgency > 0.5 && !own(vill.owner).some(isSite) ? vill.wantT + dt : 0;
-    if (vill.wantT < T.patience || !holdsTemple(vill)) return;
+    const type = lack(vill);
+    vill.wantT = type && !vill.staking ? vill.wantT + dt : 0;
+    if (vill.wantT < T.patience || !holdsTemple(vill) || own(vill.owner).some((b) => b.self && isSite(b))) return;
+    const promised = own(vill.owner).reduce((sum, b) => sum + (isSite(b) ? lacking(b, 'wood') : 0), 0);
+    if (stockOf(vill.owner, 'wood') < KINDS[type].cost + promised) return;
+    const at = streetSpot(vill, type);
+    if (!at) { vill.wantT = T.patience - 10; return; }
     vill.wantT = 0;
-    const type = w.need === 'homes' ? 'house' : w.build;
-    if (stockOf(vill.owner, 'wood') < KINDS[type].cost) return;
-    const ring = (type === 'field' ? 7 : 4) + own(vill.owner).length * 0.3, c = findSpot(type, vill.owner, ring, { margin: 1 });
-    if (c) placeBlueprint(type, c.tx, c.ty, vill.owner);
+    if (!lives.stake(vill, type, at)) raise(vill, type, at);
+  }
+  /** The paced-out plot becomes a plan, unless the player has built there or met the need meanwhile. */
+  function raise(vill, type, at) {
+    if (lack(vill) !== type || !validate(type, at.tx, at.ty, vill.owner, { margin: 1 }).ok) return false;
+    const id = placeBlueprint(type, at.tx, at.ty, vill.owner);
+    if (id === null) return false;
+    world.get(id).self = true;
+    vill.assignT = T.assignInterval;
+    return true;
+  }
+  /** Room for a `type` beside a street and as near the middle as it goes, fields further out. */
+  function streetSpot(vill, type) {
+    const pref = type === 'field' ? 6 : 0, seen = new Set(), cands = [];
+    for (const i of streets.tiles) {
+      const x = i % world.w, y = Math.floor(i / world.w);
+      if (Math.hypot(x + 0.5 - vill.cx, y + 0.5 - vill.cy) > 24) continue;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const j = tileAt(x + dx, y + dy);
+        if (seen.has(j)) continue;
+        seen.add(j);
+        cands.push({ tx: x + dx, ty: y + dy, s: Math.abs(Math.hypot(x + dx + 0.5 - vill.cx, y + dy + 0.5 - vill.cy) - pref) });
+      }
+    }
+    cands.sort((a, b) => a.s - b.s || a.ty - b.ty || a.tx - b.tx);
+    const k = KINDS[type];
+    for (const c of cands) {
+      const r = validate(type, c.tx, c.ty, vill.owner, { margin: 1 });
+      if (!r.ok) continue;
+      let onStreet = false; // it goes beside the street, never across it
+      for (let y = r.oy; y < r.oy + k.fh; y++) for (let x = r.ox; x < r.ox + k.fw; x++) onStreet ||= streets.on(tileAt(x, y));
+      if (!onStreet) return { ...c, ox: r.ox, oy: r.oy, fw: k.fw, fh: k.fh };
+    }
+    return null;
   }
 
   /** Where a village has its evening fire: the free tile nearest the middle with free tiles all round, off

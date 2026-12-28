@@ -407,6 +407,8 @@ export function createLives(game, S) {
     const vill = S.village(v.owner);
     v.rest = true;
     if (vill.town.homeless > 0 && !v.home && rng.next() < 0.4 && sit(v, vill.ring, 'sit', 8)) return;
+    const wreck = S.chooseWreck(v);
+    if (wreck) { v.rest = false; S.clearWreck(v, wreck); return; } // nobody leaves a ruin standing in the street
     const r = rng.next();
     // Something lying about that a store could use.
     if (vill.loose?.length) {
@@ -421,7 +423,7 @@ export function createLives(game, S) {
     if (r < 0.1 && vill.plant && v.owner) {
       const p = vill.plant;
       vill.plant = null;
-      send(v, { tile: S.tileAt(Math.floor(p.x), Math.floor(p.y)), fx: p.x, fy: p.y, pose: 'plant', t: 3.2, done: () => { if (S.seedable(p.x, p.y)) S.plantSapling(p.x, p.y, p.species); } });
+      send(v, { tile: S.tileAt(Math.floor(p.x), Math.floor(p.y)), fx: p.x, fy: p.y, pose: 'plant', t: 3.2, done: () => { if (S.treeRoom() && S.seedable(p.x, p.y)) S.plantSapling(p.x, p.y, p.species); } });
       return;
     }
     if (r < 0.34 && vill.lanes?.length) {
@@ -553,6 +555,21 @@ export function createLives(game, S) {
       } else if (!v.path) v.task = null;
       return true;
     }
+    if (t.kind === 'stake') {
+      const [x, y] = t.corners[t.k % 4], tile = S.tileAt(Math.floor(x), Math.floor(y)), b = t.at;
+      const cx = b.ox + b.fw / 2, cy = b.oy + b.fh / 2;
+      if (t.k < 4) {
+        if (S.goto(v, tile)) { v.work = { t: T.staking / 4 - 0.5, pose: 'plant', x, y, fx: cx, fy: cy }; t.k++; } else if (!v.path) v.task = null;
+      } else {
+        v.task = null;
+        if (S.raise(vill, t.type, t.at)) {
+          feelings.feel(v, vill.cx, vill.cy, [['wave', 2, 'note']]);
+          for (const o of call(vill.owner, cx, cy, 9, 4, (q) => q !== v && !q.byHand)) feelings.feel(o, cx, cy, [['cheer', 1.2, null]], 0.5 + pick(o.id, 3) * 0.5);
+        }
+      }
+      if (!v.task) vill.staking = null;
+      return true;
+    }
     if (t.kind === 'party') {
       v.task = null;
       if (S.time() < t.until) return send(v, { ...t.seat, pose: 'dance', t: Math.min(10, t.until - S.time()), sign: pick(v.id, 7) < 0.5 ? 'note' : 'spark' });
@@ -569,12 +586,12 @@ export function createLives(game, S) {
     events.emit('bucket', { buildingId: b.id, x: v.x, y: v.y, z: v.z, tx: b.x, ty: b.y });
   }
   function fires(burning, dt) {
-    for (const b of burning) if (b.soaked > S.time()) b.burning = Math.max(0, b.burning - 0.95 * dt);
+    for (const b of burning) if (b.soaked > S.time()) b.burning = Math.max(0, b.burning - T.bucketPower * dt);
     if ((fireT -= dt) > 0) return;
     fireT = 0.4;
     for (const [id, set] of brigade) {
       const b = world.get(id);
-      if (!b || !(b.burning > 0)) { brigade.delete(id); continue; }
+      if (!b || !(b.burning > 0)) { brigade.delete(id); if (b) b.alightAt = 0; continue; }
       for (const v of set) if (world.get(v)?.task?.b !== id) set.delete(v);
     }
     for (const b of burning) {
@@ -582,7 +599,8 @@ export function createLives(game, S) {
       const vill = S.village(b.owner);
       if (!vill?.water?.length) continue;
       const set = brigade.get(b.id) ?? new Set();
-      brigade.set(b.id, set);
+      if (!brigade.has(b.id)) { brigade.set(b.id, set); b.alightAt = S.time(); }
+      if (S.time() - b.alightAt < T.alarm) continue; // it takes a moment before anybody thinks of water
       const want = Math.min(7, 3 + Math.floor((vill.pop ?? 0) / 12)) - set.size;
       if (want <= 0) continue;
       let well = null;
@@ -595,16 +613,16 @@ export function createLives(game, S) {
     const vill = S.village(v.owner);
     if (!vill) return;
     const list = (vill.graves ??= []);
-    // The yard: open ground a little way out, behind the temple, a tile between two stones.
+    // The yard: open ground to one side of the temple, where no roof hides it, a tile between two stones.
     if (vill.yard === undefined) {
-      const t = vill.temple ?? { x: vill.cx, y: vill.cy }, d = Math.hypot(t.x - vill.cx, t.y - vill.cy) || 1;
-      vill.yard = { x: t.x + ((t.x - vill.cx) / d) * 3.5, y: t.y + ((t.y - vill.cy) / d) * 3.5 };
+      const t = vill.temple ?? { x: vill.cx, y: vill.cy };
+      vill.yard = { x: t.x + 4, y: t.y - 3.5 };
     }
     let at = null, bd = Infinity;
     const { x: yx, y: yy } = vill.yard;
     for (let y = Math.floor(yy) - 7; y <= yy + 7; y++) for (let x = Math.floor(yx) - 7; x <= yx + 7; x++) {
       const d = Math.hypot(x + 0.5 - yx, y + 0.5 - yy);
-      if (d >= bd || !open(x, y) || streets.on(S.tileAt(x, y)) || !open(x, y + 1) || list.some((g) => Math.abs(g.x - x - 0.5) < 1.5 && Math.abs(g.y - y - 0.5) < 1.5) || !clearOfTrees(x, y, 1.2)) continue;
+      if (d >= bd || !open(x, y) || streets.on(S.tileAt(x, y)) || !open(x, y + 1) || !open(x + 1, y) || !open(x + 1, y + 1) || !open(x + 2, y + 2) || streets.field(S.tileAt(x, y)) || list.some((g) => Math.abs(g.x - x - 0.5) < 1.5 && Math.abs(g.y - y - 0.5) < 1.5) || !clearOfTrees(x, y, 1.2)) continue;
       bd = d; at = { x: x + 0.5, y: y + 0.5 };
     }
     if (!at) return;
@@ -613,7 +631,7 @@ export function createLives(game, S) {
     if (list.length > MAX_GRAVES) list.shift();
     const near = [v.mate, v.mum, v.dad].map((id) => (id ? world.get(id) : null)).filter((o) => o && grown(o) && free(o) && !o.task && o.owner === v.owner);
     for (const o of call(v.owner, v.x, v.y, 16, 6, (q) => q.home === v.home || q.mum === v.id || q.dad === v.id || q.job !== 'builder')) if (near.length < 3 && !near.includes(o)) near.push(o);
-    const seats = [[0, 0.75], [0.7, 0.55], [-0.6, 0.7]];
+    const seats = [[-0.62, 0.5], [0.6, -0.42], [0.85, 0.2]];
     near.forEach((o, k) => {
       const x = g.x + seats[k][0], y = g.y + seats[k][1];
       if (!paths.walkable(Math.floor(x), Math.floor(y))) return;
@@ -635,6 +653,15 @@ export function createLives(game, S) {
     });
   }
 
+  /** Somebody goes and paces out the plot `at` for a `type`, waves the others over, and up go the stakes. */
+  function stake(vill, type, at) {
+    const v = call(vill.owner, at.tx, at.ty, 40, 1, (o) => !o.byHand && !o.inside)[0];
+    if (!v) return false;
+    const corners = [[0, 0], [at.fw, 0], [at.fw, at.fh], [0, at.fh]].map(([x, y]) => [at.ox + x * 0.94 + 0.03, at.oy + y * 0.94 + 0.03]);
+    vill.staking = { type, at, until: S.time() + 40 };
+    give(v, { kind: 'stake', corners, k: 0, at, type });
+    return true;
+  }
   function party(b) {
     const seats = [];
     frontSeats(b, seats);
@@ -647,6 +674,7 @@ export function createLives(game, S) {
   function tend(vill, folk, dt) {
     const { owner } = vill, now = S.time();
     vill.pop = folk.length;
+    if (vill.staking && now > vill.staking.until) vill.staking = null; // whoever it was never got there
     findPlaces(vill);
     households(vill, folk);
     if (S.holdsTemple(vill)) families(vill, dt);
@@ -694,7 +722,7 @@ export function createLives(game, S) {
   });
 
   return {
-    dayNumber: S.dayNumber, think, spare, play, sleep, leave, enter, fires, tend, greet, child, growUp, duty, partOf, households,
+    dayNumber: S.dayNumber, think, spare, play, sleep, leave, enter, fires, tend, greet, stake, child, growUp, duty, partOf, households,
     clear() { coming = []; brigade.clear(); fireT = 0; },
     /** Children on their way, for the picture of it. */
     get coming() { return coming; },

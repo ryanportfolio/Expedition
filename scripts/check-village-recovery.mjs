@@ -6,6 +6,9 @@ import { liveRocks } from '../src/systems/terrain.js';
 import { VILLAGE } from '../src/village/config.js';
 import { check, MIN, newGame, villagers, buildings, spotNear, runChaos, finish } from './lib/village-check.mjs';
 
+// Recovery alone: people who also build for themselves (check-village-lives.mjs) would muddle the counts.
+VILLAGE.patience = Infinity;
+
 // ---------------------------------------------------------------------------------------------
 // 11. Chaos: 10 sim minutes of what the hand and miracles may do, from a seeded stand-in for the
 // player (the procedure above). Throws villagers anywhere (water sinks them, as the hand does), some
