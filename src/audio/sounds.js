@@ -567,7 +567,7 @@ const D = {
     s.hiss(['bandpass', 1500, 0.8, [[800, 1.6]]], { a: 0.01, peak: 0.24, end: 1.6 });
   }, 0],
   /** Its own small lightning: more spite than thunder. */
-  'rival-zap': [0.8, (s) => { // more spite than thunder: a fat thump, a spring, a few sparks
+  'rival-zap': [1.7, (s) => { // more spite than thunder: a fat thump, a spring, a few sparks
     s.tone('sine', 128 * s.v, { a: 0.006, peak: 0.6, end: 0.32, glide: [[56, 0.2]] }); s.hiss(['lowpass', 480, 0.6], { a: 0.006, peak: 0.6, end: 0.16, kind: 'brown' }); s.take('beam', 0.45, 0, 1);
     s.tone('triangle', 170 * s.v, { at: 0.07, a: 0.01, peak: 0.26, end: 0.55, glide: [[350, 0.09], [210, 0.18], [300, 0.28], [220, 0.38], [250, 0.5]] });
     s.take('sparks', 0.1, 0.06, 0.8);
