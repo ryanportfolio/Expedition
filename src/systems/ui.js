@@ -56,7 +56,8 @@ const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its ti
 const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
 /** Why the goal bar went down, by what their god did (src/rival/answer.js). */
-const LOST = { storm: () => 'Their storm shook our people', left: (n) => (n > 1 ? `${n} went to live with them` : 'One went to live with them'), dare: () => 'Their god won the tug of war' };
+const LOST = { storm: () => 'Their storm shook our people', left: (n) => (n > 1 ? `${n} went to live with them` : 'One went to live with them'), dare: () => 'Their god won the tug of war', flame: () => 'Their god has your flame', big: () => 'Squashed! Hearts are flying off' };
+const GREAT = { dare: { won: ['Heave!', 'You won the tug of war.'] }, flame: { begins: ['Their god wants your flame', ''], won: ['The flame is home!', 'Everybody saw who brought it back.'] }, big: { begins: ['Their god is full of hot air', ''], won: ['Pop!', 'Their god has run out of air.'] } };
 /** What is different about an island, in a line under its name, by what it does by itself (src/voyage/nature.js). */
 const ISLAND_LINE = { blizzard: 'Nothing grows in a blizzard. Nothing burns, either.', dryWind: 'A hot wind dries the fields. Bring rain.', eruption: 'The mountain throws rocks. There is ore in them.' };
 const BANNER_TIME = 5; // sim seconds a banner stays up
@@ -429,6 +430,7 @@ export function create(game) {
     for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: 'flame', x: p.x + ((i * 37) % 41) - 20, y: p.y + ((i * 23) % 25) - 16, at: time + 0.35 + i * 0.09, side: ((i * 53) % 21) / 10 - 1 });
   });
   // What their god wins back flies off the bar again, to where it was won.
+  events.on('rival-great', ({ what, how }) => { const w = GREAT[what]?.[how]; if (w && how === 'won') proclaim(...w); else if (w) tell(...w, true); });
   events.on('rival-lure', ({ count }) => tell(count > 1 ? `${count} of yours are walking off!` : 'One of yours is walking off!', 'Pick them up.', true));
   events.on('belief-lost', ({ x, y, amount, why, count }) => {
     tell(LOST[why]?.(count) ?? 'Their god won some hearts back', '', true);

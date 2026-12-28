@@ -119,12 +119,12 @@ export function create(game) {
         const t = game.systems.village.sim.village('player')?.temple;
         if (now && t) { show.kindle(t); game.events.emit('mighty', { x: t.x, y: t.y }); }
       }
-      if (now && game.motion.enabled) { const t = game.systems.village.sim.village('player')?.temple; if (t) show.crackle(t); }
+      if (now && game.motion.enabled && !game.systems.rival?.flameless) { const t = game.systems.village.sim.village('player')?.temple; if (t) show.crackle(t); }
       show.update(dt);
     },
     draw(ctx) {
       show.draw(ctx, effects.twisters);
-      if (isMighty()) show.blazeUp(ctx, game.systems.village.sim.village('player')?.temple, orbs.pedestals);
+      if (isMighty() && !game.systems.rival?.flameless) show.blazeUp(ctx, game.systems.village.sim.village('player')?.temple, orbs.pedestals);
       orbs.draw(ctx);
       const k = effects.flash();
       if (k <= 0 || !game.settings.effects || game.motion.reduced) return;

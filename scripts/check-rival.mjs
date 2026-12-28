@@ -3,7 +3,8 @@
 // never kills, that it keeps away from tales and feasts, bows at the win and turns up on the next island, that
 // it survives a save in the middle of anything; and that kind and cruel deeds weigh alike, tire alike, count
 // only when somebody sees them, and count by night. Exits 1 and prints each failing check.
-// Also its shield (every miracle caught, feints, waiting, might) and its three answers, won and lost.
+// Also its shield (every miracle caught, feints, waiting, might), its three answers and its two great moves
+// (the stolen fire, the last stand), won and lost.
 //
 //   node scripts/check-rival.mjs
 import { createGame } from '../src/game.js';
@@ -28,7 +29,7 @@ function newGame({ seed = 1, giant = false, play = true } = {}) {
   if (play) game.state.screen = 'play';
   game.camera.edgePan = false;
   game.seen = [];
-  for (const type of ['rival-come', 'rival-beaten', 'rival-away', 'unseen', 'villager-died']) game.events.on(type, (p) => game.seen.push({ type, at: game.clock.time, ...p }));
+  for (const type of ['rival-come', 'rival-beaten', 'rival-away', 'rival-great', 'belief-lost', 'unseen', 'villager-died']) game.events.on(type, (p) => game.seen.push({ type, at: game.clock.time, ...p }));
   return game;
 }
 const run = (game, s, until = null) => { for (let i = 0; i < s * 30; i++) { if (until?.()) return true; game.clock.run(1, game.tick); } return !!until?.(); };
@@ -73,7 +74,7 @@ function prank(id, opts = {}) {
 
 // ---- every prank, with nobody to stop it
 const TAKES = new Set(['sack', 'tile', 'sheep', 'tempt']);
-for (const id of R(newGame()).god.pranks) {
+for (const id of R(newGame()).god.pranks.filter((k) => k !== 'flame')) {
   const game = prank(id), people = folk(game, 'player').length;
   let frogs = 0, dark = 0;
   check(run(game, 110, () => { frogs = Math.max(frogs, game.world.query({ kind: 'beast' }).length); dark = Math.max(dark, S(game).dark.length); return atHome(game); }), `${id}: it goes home again`);
@@ -288,15 +289,35 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
   run(taken, 0.2);
   check(S(taken).mode === 'shy' && !S(taken).leavers, 'take the hamper away and nobody goes');
 
-  for (const [pull, won] of [[6, true], [0.5, false]]) {
+  for (const how of ['careful', 'slack', 'mad', 'dropped']) {
+    const won = how === 'careful';
     const dare = answer('dare');
     run(dare, 60, () => S(dare).rope !== null);
-    check(seenAt(dare, S(dare).x, S(dare).y, 3) && seenAt(dare, dare.world.get(S(dare).rope).x, dare.world.get(S(dare).rope).y, 3), 'the marker is on the rope between them');
+    check(seenAt(dare, S(dare).x, S(dare).y, 4) && seenAt(dare, dare.world.get(S(dare).rope).x, dare.world.get(S(dare).rope).y, 4), 'the marker is on the rope between them');
     const p = S(dare).prank, e = dare.world.get(S(dare).rope), hand = dare.systems.hand.state;
     e.held = true; hand.held = [e.id];
     dare.systems.hand.update = () => {};
-    for (let i = 0; i < 600 && S(dare).rope !== null; i++) { dare.world.move(e, S(dare).x + p.dx * pull, S(dare).y + p.dy * pull, e.z); run(dare, 1 / 30); }
-    check(S(dare).rope === null && (won ? S(dare).mode === 'stun' && dare.state.belief > 0.4 : dare.state.belief < 0.4), `a tug of war with ${won ? 'a good pull is won' : 'a slack rope is lost'} (${dare.state.belief.toFixed(3)})`);
+    const before = dare.state.belief;
+    let strain = 0, least = 0, t = 0;
+    for (; t < 1800 && S(dare).prank?.id === 'dare' && p.phase !== 2; t++) {
+      strain = Math.max(strain, p.strain); least = Math.min(least, p.f);
+      const end = dare.world.get(S(dare).rope);
+      if (end && !end.held && how !== 'dropped') { end.held = true; hand.held = [end.id]; }
+      if (end && how === 'dropped' && t === 60) { end.held = false; hand.held = []; }
+      const pull = how === 'slack' ? 4.6 : how === 'mad' || !p.heave ? 11 : 7;
+      if (end?.held) dare.world.move(end, S(dare).x + p.dx * pull, S(dare).y + p.dy * pull, end.z);
+      run(dare, 1 / 30);
+    }
+    if (won) {
+      check(S(dare).mode === 'stun' && dare.state.belief > before && t < 600, `a tug of war: ease off when it heaves, pull when it rests, and it is won in ${(t / 30).toFixed(0)} s (strain ${strain.toFixed(2)})`);
+      check(run(dare, 4, () => S(dare).wet > 0), 'and into the water it goes');
+      check(dare.seen.some((q) => q.type === 'rival-great' && q.what === 'dare'), 'and that is announced');
+    } else {
+      check(p.phase === 2 && dare.state.belief === before, `${how}: it wins, and first it bows (after ${(t / 30).toFixed(0)} s)`);
+      if (how === 'mad') check(p.snaps === 2 && strain > 0.9, `pulled like mad the rope frays and breaks (${p.snaps} times)`);
+      run(dare, 1);
+      check(dare.state.belief < before && S(dare).pose === 'kneel', `${how}: that costs a few hearts (${dare.state.belief.toFixed(3)})`);
+    }
   }
   // it does answer by itself, in time
   const hit = newGame({ seed: 5 });
@@ -306,9 +327,114 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
   check(run(hit, 80, () => count(hit, 'rival-come') > 0) && hit.clock.time - t0 > 15, `struck, it answers after ${(hit.clock.time - t0).toFixed(0)} s (${hit.seen.find((e) => e.type === 'rival-come')?.prank})`);
 }
 
+// ---- its two great moves
+{
+  /** A game at `belief` in which nothing else moves it, with the great move `what` under way. */
+  function great(what, belief, opts = {}) {
+    const game = newGame({ seed: 5, ...opts });
+    run(game, 30);
+    game.systems.alignment.tuning.splendourPull = 0;
+    game.systems.village.sim.setDay(0.6);
+    game.state.belief = belief;
+    check(R(game).answerWith(what), `${what}: it sets about it`);
+    return game;
+  }
+  const told = (game, what, how) => game.seen.some((q) => q.type === 'rival-great' && q.what === what && q.how === how);
+  const temple = (game) => game.systems.village.sim.village('player').temple;
+  const stolen = (opts) => { const game = great('flame', 0.52, opts); check(run(game, 60, () => S(game).mode === 'leave'), 'it takes the fire off the temple'); return game; };
+  const hold = (game, e) => { game.systems.hand.update = () => {}; e.held = true; game.systems.hand.state.held = [e.id]; game.events.emit('grab', { entityId: e.id, kind: e.kind }); };
+
+  // by itself, once each, in time
+  const due = newGame({ seed: 5 });
+  run(due, 30);
+  due.systems.alignment.tuning.splendourPull = 0;
+  due.state.belief = 0.51;
+  due.state.tales.open = [{ id: 'x', on: true }];
+  run(due, 40);
+  check(!told(due, 'flame', 'begins'), 'not while a tale is played');
+  due.state.tales.open = [];
+  check(run(due, 40, () => told(due, 'flame', 'begins')), 'past half it comes for the fire');
+  run(due, 240, () => S(due).mode === 'home' && !S(due).out);
+  due.state.belief = 0.81;
+  check(run(due, 150, () => told(due, 'big', 'begins')), 'past four fifths it blows itself up');
+  run(due, 400);
+  check(due.seen.filter((q) => q.type === 'rival-great' && q.how === 'begins').length === 2, 'and each comes once');
+
+  const lost = stolen(), p0 = lost.state.power = 10;
+  check(R(lost).flameless, 'the temple is dark');
+  const t0 = lost.clock.time;
+  check(run(lost, 70, () => told(lost, 'flame', 'lost')) && lost.clock.time - t0 > 20, `nobody stops it: home after ${(lost.clock.time - t0).toFixed(0)} s`);
+  check(lost.state.power === p0, 'and no prayer is heard meanwhile');
+  check(Math.abs(lost.state.belief - (0.52 - RIVAL.great.flame.costs)) < 1e-9, `that costs ${((0.52 - lost.state.belief) * 100).toFixed(1)} points, past the quarter`);
+  check(run(lost, RIVAL.great.flame.theirs + 5, () => !R(lost).flameless), 'they light a new fire in the end');
+  run(lost, 20);
+  check(lost.state.power > p0, 'and are heard again');
+
+  const flicked = stolen(), flicks = [];
+  for (let i = 0; i < 8 && S(flicked).loot !== null; i++) { sweep(flicked, true); flicks.push(S(flicked).mode); run(flicked, 0.8); }
+  check(flicks.length === RIVAL.great.flame.grip && S(flicked).loot === null, `${flicks.length} flicks make it drop the bowl`);
+  check(run(flicked, 60, () => told(flicked, 'flame', 'won')) && flicked.state.belief > 0.52, `the fire finds its way home, and that pays (${flicked.state.belief.toFixed(3)})`);
+  check(!R(flicked).flameless && !flicked.world.query({ kind: 'relic' }).length, 'the temple burns and the bowl is gone');
+
+  const pulled = stolen(), bowl = pulled.world.get(S(pulled).loot);
+  hold(pulled, bowl);
+  check(S(pulled).mode === 'tug' && run(pulled, 4, () => S(pulled).mode === 'stun'), 'held on to, it comes out of its fist');
+  pulled.world.move(bowl, temple(pulled).x + 1.5, temple(pulled).y + 1.5, bowl.z);
+  run(pulled, 0.2);
+  check(told(pulled, 'flame', 'won') && !pulled.systems.hand.state.held.length && pulled.state.belief >= 0.52 + RIVAL.great.flame.byHand, `and put back by hand it pays more (${pulled.state.belief.toFixed(3)})`);
+
+  const rained = stolen();
+  for (let i = 0; i < 2; i++) { rained.systems.miracles.cast('rain', S(rained).x, S(rained).y, { free: true }); run(rained, 1); }
+  check(S(rained).loot === null, 'two showers do it too');
+  const raid = stolen();
+  run(raid, 70, () => told(raid, 'flame', 'lost'));
+  const back = raid.world.get(S(raid).flame.id), low = raid.state.belief;
+  hold(raid, back); run(raid, 0.1);
+  raid.world.move(back, temple(raid).x + 1.5, temple(raid).y + 1.5, back.z); run(raid, 0.2);
+  check(raid.state.belief > low && !R(raid).flameless, 'fetched from their village it still pays');
+  const sent = stolen({ giant: true }), g = sent.systems.creature.entity;
+  sent.world.move(g, S(sent).x + 1, S(sent).y + 1, g.z);
+  run(sent, 0.3);
+  check(S(sent).loot !== null, 'the giant only looks on');
+  sent.events.emit('tether', { creatureId: g.id, x: S(sent).x, y: S(sent).y });
+  sent.world.move(g, S(sent).x + 1, S(sent).y + 1, g.z);
+  check(run(sent, 3, () => S(sent).loot === null), 'until the player sends it');
+
+  const big = great('big', 0.82);
+  check(run(big, 60, () => S(big).big?.phase === 'loom'), 'it floats over');
+  run(big, 60, () => told(big, 'big', 'lost'));
+  const cost = 0.82 - big.state.belief;
+  check(cost > 0.06 && cost < 0.1, `left alone its bounces cost ${(cost * 100).toFixed(1)} points`);
+  check(run(big, 90, () => atHome(big)) && !big.world.query({ kind: 'relic' }).length, 'then it goes home, and nothing is left of it');
+  check(!big.seen.some((q) => q.type === 'villager-died') && big.world.query({ kind: 'building' }).every((b) => b.owner !== 'player' || b.hp > 0.7), 'nobody and nothing is hurt');
+  big.systems.alignment.impress(0.5);
+  check(big.state.won, 'and the village can still be won');
+
+  /** The pointer goes through the balloon. */
+  const flick = (game) => { const s = S(game), z = s.z; game.camera.centerOn(s.x, s.y, z); const v = game.camera.worldToView(s.x, s.y, z), y = Math.round(v.sy - 14 - s.big.size * 50), i = game.input.synth; i.move(Math.round(v.sx - 90), y); run(game, 0.5); for (let n = 1; n <= 4; n++) { i.move(Math.round(v.sx - 90 + 45 * n), y); run(game, 1 / 30); } };
+  const popped = great('big', 0.82);
+  run(popped, 60, () => S(popped).big?.phase === 'drift'); run(popped, 5);
+  let n = 0;
+  for (; n < 25 && S(popped).big?.phase !== 'pop' && S(popped).big; n++) flick(popped);
+  check(told(popped, 'big', 'won') && n >= 6 && n <= 14, `${n} flicks let its air out`);
+  check(popped.state.belief > 0.88 && run(popped, 10, () => S(popped).wet > 0), `off it goes into the water, and belief jumps (${popped.state.belief.toFixed(3)})`);
+  const struck = great('big', 0.82);
+  run(struck, 60, () => S(struck).big?.phase === 'drift'); run(struck, 3);
+  for (let i = 0; i < 3; i++) { struck.systems.miracles.cast('heal', S(struck).x, S(struck).y, { free: true }); run(struck, 1); }
+  check(told(struck, 'big', 'won'), 'three miracles do it');
+  const cork = great('big', 0.82);
+  run(cork, 60, () => S(cork).big?.phase === 'drift'); run(cork, 3);
+  const air = S(cork).big.hp, c = cork.world.get(S(cork).big.cord);
+  hold(cork, c);
+  for (let i = 0; i < 200 && S(cork).big?.hp === air; i++) { cork.world.move(c, S(cork).x + 6, S(cork).y, c.z); run(cork, 1 / 30); }
+  check(S(cork).big.hp <= air - RIVAL.great.big.stopper + 1, `a long pull on its cord takes the stopper out (${S(cork).big.hp.toFixed(1)} of ${air})`);
+}
+
 // ---- saved in the middle of anything
-for (const id of ['tempt', 'frogs', 'dark', 'basket', 'dare', 'storm']) {
-  const a = id === 'storm' ? newGame() : prank(id);
+for (const id of ['tempt', 'frogs', 'dark', 'basket', 'dare', 'storm', 'flame', 'big']) {
+  const a = id === 'storm' || id === 'big' ? newGame() : prank(id);
+  if (id === 'big') { run(a, 20); R(a).answerWith('big'); run(a, 25); }
+  if (id === 'flame') run(a, 12);
   if (id === 'storm') { run(a, 20); R(a).answerWith('storm'); run(a, 9); }
   run(a, id === 'tempt' ? 14 : id === 'basket' ? 20 : 3);
   const b = createGame({ seed: 9 });
@@ -326,6 +452,7 @@ for (const id of ['tempt', 'frogs', 'dark', 'basket', 'dare', 'storm']) {
   const game = newGame({ seed: 4 });
   run(game, 30);
   game.state.belief = 0.93;
+  S(game).great = { flame: 1, big: 1, in: 0 }; S(game).tamed = true; // its great moves are behind it
   let gifts = 0;
   for (let i = 0; i < 6; i++) { run(game, 90, () => atHome(game)); S(game).answer = null; S(game).next = 0; S(game).visits = 5; S(game).greeted = true; run(game, 3); if (S(game).prank?.id === 'gift') gifts++; }
   check(gifts >= 3, `near the end it mostly comes with flowers (${gifts} of 6)`);

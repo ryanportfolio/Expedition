@@ -72,6 +72,7 @@ export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND)
 /** What sort of thing e is to the hand: a key of HAND.catch. */
 export function sortOf(e) {
   if (e.tale && e.kind !== 'tree') return 'tale';
+  if (e.kind === 'relic' && e.madeBy === 'rival') return 'tale'; // what the other god holds out or carries off is what the press is meant for
   if (e.kind === 'villager' || e.kind === 'guest') return 'person';
   if (e.kind === 'beast') return 'beast';
   if (e.kind === 'orb' || e.kind === 'scroll') return 'orb';

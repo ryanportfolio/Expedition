@@ -455,6 +455,23 @@ const D = {
   'rival-snap': [0.25, (s) => { s.hiss(['bandpass', 1900, 1.2], { a: 0.0006, peak: 0.8, end: 0.04 }); s.knock(420, 0.7, 0.004); }, 0.3],
   /** Cloth and rope under strain. */
   'rival-tug': [0.3, (s) => { s.tone('triangle', 210 * s.v, { a: 0.02, peak: 0.25, end: 0.22, glide: [[300 * s.v, 0.18]] }); s.hiss(['bandpass', 900, 2], { a: 0.03, peak: 0.35, end: 0.2 }); }, 0.05],
+  /** The rope is about to go. */
+  'rival-creak': [1.0, (s) => { s.take('strain', 0.8, 0, 1.25 + 0.2 * s.r.next()); for (let i = 0; i < 3; i++) s.hiss(['bandpass', 2300, 3], { at: 0.08 + i * 0.11, a: 0.0006, peak: 0.4, end: 0.025 }); }, 0.15],
+  /** One stroke of a pump, and rubber stretching. */
+  'rival-pump': [0.6, (s) => { s.breath(['bandpass', 700, 1.4, [[1500, 0.2]]], { rise: 0.05, peak: 0.6, end: 0.24 }); s.tone('triangle', 170 * s.v, { at: 0.05, a: 0.03, peak: 0.3, end: 0.4, glide: [[340 * s.v, 0.3]] }); }, 0.12],
+  /** Air getting out where it should not. */
+  'rival-leak': [0.7, (s) => { s.hiss(['bandpass', 3200, 1.2, [[1700, 0.5]]], { a: 0.004, peak: 0.55, end: 0.55 }); s.tone('triangle', 720 * s.v, { a: 0.004, peak: 0.2, end: 0.5, glide: [[330 * s.v, 0.45]] }); }, 0.15],
+  /** A house-sized cushion comes down, and up again. */
+  'rival-boing': [1.1, (s) => {
+    s.hiss(['lowpass', 380, 0.6], { a: 0.002, peak: 0.9, end: 0.26, kind: 'brown' }); s.tone('sine', 84, { a: 0.003, peak: 0.7, end: 0.4, glide: [[44, 0.25]] });
+    s.tone('triangle', 110 * s.v, { at: 0.06, a: 0.006, peak: 0.4, end: 0.85, glide: [[260, 0.14], [150, 0.28], [240, 0.42], [160, 0.56], [210, 0.7]] });
+  }, 0.08],
+  /** All of it at once, round and round the sky. */
+  'rival-raspberry': [2.95, (s) => {
+    const nose = filter(s.ctx, env(s.ctx, s.dest, s.t, { attack: 0.01, peak: 0.6, end: 2.8 }), s.t, 'bandpass', 640, 1.1);
+    osc(s.ctx, nose, s.t, 2.8, 'sawtooth', 210, Array.from({ length: 27 }, (_, i) => [(i % 2 ? 1.25 : 0.85) * (150 + 90 * Math.sin(i * 0.9)) * (1 - i * 0.012), 0.05 + i * 0.1]));
+    s.hiss(['bandpass', 1900, 0.8, [[900, 2.8]]], { a: 0.01, peak: 0.35, end: 2.7 });
+  }, 0.1],
   /** Its own small lightning: more spite than thunder. */
   'rival-zap': [1.1, (s) => {
     for (let i = 0; i < 7; i++) s.hiss(['highpass', 1700, 0.6], { at: i * 0.03 + 0.01 * s.r.next(), a: 0.0006, peak: 0.5 - i * 0.05, end: 0.03 });

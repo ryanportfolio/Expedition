@@ -3,10 +3,12 @@
 // Internals in src/rival/: god.js runs it, pranks.js, home.js and after.js are what it does, draw.js draws
 // it, tuning.js has the numbers. Awake only in play (game.state.screen 'play') with the village set up.
 //
+// Twice an island it makes a great move (great.js): it steals the fire off the temple, and it blows itself up.
+//
 // It also shields its village from miracles (shield.js) and answers what the player does there (answer.js).
 //
 // API: parry(miracle, x, y, mighty): did it catch that one? visit(id) sends it over now (hello, sack, tile, sheep, tempt, cloud, dark, frogs, bolt, gift, or its
-// own choice), answerWith('storm' | 'basket' | 'dare'), state (read only), snuffed(x, y): has it put the lights out there, badge(): what the marker
+// own choice), answerWith('storm' | 'basket' | 'dare' | 'flame' | 'big'), flameless: the temple's fire is gone, state (read only), snuffed(x, y): has it put the lights out there, badge(): what the marker
 // at the view's edge shows, focus(): where its mischief is.
 import { createGod } from '../rival/god.js';
 import { createRivalDraw } from '../rival/draw.js';
@@ -22,13 +24,14 @@ export function create(game) {
     parry: god.parry,
     answerWith: god.answerWith,
     snuffed: god.snuffed,
+    get flameless() { return god.flameless; },
     luggage: god.luggage,
     get state() { return god.state; },
     save: god.save,
     load: god.load,
     /** Where its mischief is now, for the marker and the view that follows it, as drawn between two ticks: the
      * storm, those a hamper leads off (the one farthest behind, whom the player can still catch), the middle of
-     * the rope, the hamper, or the glove itself, also while it falls; else null. */
+     * the rope, the hamper, the stolen fire, or the glove itself, also while it falls; else null. */
     focus() {
       const s = god.state, m = game.motion?.enabled ? game.motion : null, k = m ? m.alpha : 1, { world } = game;
       const drawn = (e) => { const p = m ? m.at(e) : e; return { x: p.x, y: p.y, z: p.z ?? world.heightAt(p.x, p.y) }; };
@@ -40,6 +43,9 @@ export function create(game) {
         for (const id of s.leavers.ids) { const v = world.get(id), d = v ? Math.hypot(v.x - h.x, v.y - h.y) : Infinity; if (d < bd) { bd = d; last = v; } }
         if (last) return drawn(last);
       }
+      const fire = s.flame && s.flame.id !== s.loot ? world.get(s.flame.id) : null;
+      if (fire && !fire.held) return drawn(fire);
+      if (s.big) return { x: s.px + (s.x - s.px) * k, y: s.py + (s.y - s.py) * k, z: s.pz + (s.z - s.pz) * k + 4 };
       const falling = (s.mode === 'stun' || s.mode === 'shy') && s.rude, brews = s.mode === 'home' && s.job?.k === 'brew';
       if (!brews && !falling && (!LOUD.has(s.mode) || s.told[0] === -1)) return null;
       if (s.mode === 'leave' && s.loot === null) return null;

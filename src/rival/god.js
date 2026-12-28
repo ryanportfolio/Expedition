@@ -1,7 +1,7 @@
 // The other god, as the sim knows it: a velvet glove that looks after its own village and comes over to
 // tease the player's. What it gets up to there is in pranks.js, what it does at home in home.js, how it shields
 // its village from the player's miracles in shield.js, how it hits back in answer.js, how it looks in draw.js,
-// the numbers in tuning.js.
+// its two great moves in great.js, the numbers in tuning.js.
 //
 //   home    potters about its village (home.js) until the next visit is due
 //   come    runs along the road, then goes on tiptoe; stands stock still when the hand comes near
@@ -11,6 +11,7 @@
 //   shy     startled: throws itself up, drops everything, runs
 //   stun    swatted: tumbles through the air and lies there. For that long it is a thing in the world
 //           (kind 'glove') the hand can pick up and throw
+//   big     blown up like a balloon, its last stand (great.js)
 //   film, guest, sail   its village is won (after.js)
 //
 // All of it is plain data in `s`, so a save is a copy of it. Random draws come from a stream of its own,
@@ -21,7 +22,8 @@
 //
 // Events out: `rival-come { x, y, prank }` as it reaches the town, `rival-beaten { x, y, how }`,
 // `rival-away { x, y, what }` when it got home with something, `rival-act { x, y, what }` for the sounds of
-// what it does (snap, bolt, frog, tug, laugh, grumble, bow, baa, squeeze).
+// what it does (snap, bolt, frog, tug, laugh, grumble, bow, baa, squeeze, creak, pump, leak, boing, raspberry,
+// whoosh), `rival-great { what, how, x, y }` for its great moves.
 import { createRng } from '../engine/rng.js';
 import { getSprite } from '../art/registry.js';
 import { RIVAL as R } from './tuning.js';
@@ -30,6 +32,7 @@ import { createHome } from './home.js';
 import { createAfter } from './after.js';
 import { createShield } from './shield.js';
 import { createAnswer } from './answer.js';
+import { createGreat } from './great.js';
 import { GOLD, VIOLET, DUST, WATER } from './colors.js';
 
 const fresh = () => ({
@@ -40,8 +43,13 @@ const fresh = () => ({
   prank: null, job: null, route: null, ri: 0, told: [], froze: 0, freeze: 0, giantT: 0, burden: 0,
   loot: null, lootKind: null, body: null, spin: 0, wet: 0, soot: 0, effort: 0,
   guard: null, dome: 0, spent: 0, spentAll: 0, catching: null, caught: 0, wary: false, answer: null, answered: -999, lastAnswer: null, storm: null, leavers: null, cameAt: 0, hitAt: -99, greeted: false, hushed: 0, rope: null, basket: null,
+  great: { flame: 0, big: 0, in: R.great.wait }, out: false, flame: null, grip: 0, stagger: 0, big: null, tamed: false, turn: 0,
   strays: [], dark: [], cloud: 0, spark: 0, zap: null, hold: null, sneak: false, vh: 0, rude: false,
 });
+
+const loot = (what) => () => getSprite('rival-loot', { what });
+/** The things it leaves about, by `part`. */
+const PICTURE = { tile: loot('tile'), rope: loot('rope'), flame: loot('bowl'), cord: loot('cork'), basket: () => getSprite('rival-basket') };
 
 export function createGod(game) {
   const { world, events, input, camera } = game;
@@ -145,6 +153,18 @@ export function createGod(game) {
       }
       return c.ashore(x, y);
     },
+    /** The water nearest to (x, y), at most r tiles off, well inside it; or null. */
+    water(x, y, r) {
+      const X = Math.floor(x), Y = Math.floor(y), wet = (i, j) => world.inBounds(i, j) && (world.tile(i, j)?.ground ?? 9) <= 1;
+      for (let q = 1; q <= r; q++) for (let j = -q; j <= q; j++) for (let i = -q; i <= q; i++) if (Math.max(Math.abs(i), Math.abs(j)) === q && wet(X + i, Y + j) && wet(X + i + 1, Y + j) && wet(X + i - 1, Y + j) && wet(X + i, Y + j + 1) && wet(X + i, Y + j - 1)) return { x: X + i + 0.5, y: Y + j + 0.5 };
+      return null;
+    },
+    /** Through the air it goes, to come down at (x, y). `up`: how fast it rises. */
+    fling(x, y, up) {
+      s.h = Math.max(s.h, 0.6); s.vh = up;
+      const T = (up + Math.sqrt(up * up + 52 * s.h)) / 26;
+      s.vx = (x - s.x) / T; s.vy = (y - s.y) / T; s.spin = s.vx - s.vy >= 0 ? 1 : -1; s.mode = 'stun'; s.t = 0; s.route = null; s.prank = null; s.hold = null;
+    },
     /** Something loose of its own that moves by itself: a sheep on its way back, a frog. */
     stray(e, o) { s.strays.push({ id: e.id, t: 0, hop: 0, ...o }); },
 
@@ -165,15 +185,16 @@ export function createGod(game) {
     /** Is the player's hand out over the world within r of (x, y)? */
     handNear(x, y, r) { const h = game.systems.hand.state; return input.pointer.inside && !st().uiCapture && Math.hypot(h.x - x, h.y - y) < r; },
     end, scare,
-    pay: (amount, x, y) => pay(amount, x, y), visit: (id) => visit(id), beat: (...a) => beat(...a), provoke: (why) => answer.provoke(why), lure: (ids) => answer.lure(ids), yield: (...a) => answer.push(...a), loose: () => answer.loose(),
+    pay: (amount, x, y) => pay(amount, x, y), visit: (id) => visit(id), beat: (...a) => beat(...a), provoke: (why) => answer.provoke(why), lure: (ids) => answer.lure(ids), yield: (...a) => answer.push(...a), loose: () => answer.loose(), answers: () => answer.any(),
+    steal: () => great.steal(), keepFlame: (e) => great.keep(e),
     /** A mighty miracle at (x, y) takes it along. */
     blow: (x, y) => { s.spent = 0; beat('blown', s.x - x || 1, s.y - y || 0.3, 1.5); s.spent = R.guard.recover[0]; },
   };
-  const pranks = createPranks(c), home = createHome(c), after = createAfter(c), shield = createShield(c), answer = createAnswer(c);
+  const pranks = createPranks(c), home = createHome(c), after = createAfter(c), shield = createShield(c), answer = createAnswer(c), great = createGreat(c);
 
   // ---------------------------------------------------------------- visits
-  /** 0 a shy tease, 1 as bold as it gets. It grows with what it has lost, and wilts near the end. */
-  function bold() { return Math.max(0, Math.min(1, s.visits * 0.09 + belief() * 0.6 + s.grudge * 0.5) - Math.max(0, belief() - R.softFrom) * 1.2); }
+  /** 0 a shy tease, 1 as bold as it gets. It grows with what it has lost, and wilts after its last stand. */
+  function bold() { return Math.max(0, Math.min(1, s.visits * 0.09 + belief() * 0.6 + s.grudge * 0.5) - (s.tamed ? Math.max(0, belief() - R.softFrom) * 1.2 : 0)); }
   /** What is left of the time from one setting out to the next. */
   function wait() { return Math.max(s.visits < R.early && s.clock > R.first + s.visits * R.every ? R.least / 2 : R.least, s.cameAt + (s.visits < R.early ? R.every : R.later) + rng.range(-R.spread, R.spread) - s.clock); }
   /** A bad moment: a tale is being played, a feast, a scene, or the player has something in hand. */
@@ -222,11 +243,12 @@ export function createGod(game) {
     c.plan(h.x, h.y);
   }
   function away(dt) {
-    const h = spot('rival'), e = c.loot(), slow = e && s.burden > 0;
+    const h = spot('rival'), e = c.loot(), slow = e && s.burden > 0, bowl = e && s.lootKind === 'flame';
+    if (s.stagger > 0) { s.stagger -= dt; s.pose = 'shy'; s.tilt = Math.sin(s.t * 30) * 0.12; c.halt(dt); return; } // it nearly dropped it
     if (slow) { s.burden -= dt; c.alarm(); }
     s.th = e ? (e.kind === 'villager' ? 2.6 : 1.9) : 0;
     s.pose = e ? 'pinch' : 'run';
-    c.along(h.x, h.y, slow ? R.loaded : e ? R.fly + 2 : R.flee, dt);
+    c.along(h.x, h.y, bowl ? R.great.flame.speed : slow ? R.loaded : e ? R.fly + 2 : R.flee, dt);
     if (e && slow && Math.floor(s.t * 0.7) !== Math.floor((s.t - dt) * 0.7) && rng.next() < 0.5) say(e.kind === 'villager' ? 'help' : e.part === 'sheep' ? 'baa' : 'laugh');
     if (dist(s, h.x, h.y) < 3) arrive(e);
   }
@@ -272,7 +294,8 @@ export function createGod(game) {
   }
   /** Knocked for six, toward (dx, dy) (any length). */
   function beat(how, dx, dy, power = 1) {
-    if (s.mode === 'stun' || s.body !== null) return;
+    if (s.mode === 'stun' || s.big || s.body !== null) return;
+    if (great.clings(how, how === 'swat' ? 1 : 2)) return;
     const rude = RUDE.has(s.mode) || s.mode === 'tug';
     if (!rude && how === 'swat' && s.clock - s.hitAt < R.swatRest) return; // at home a passing hand bowls it over now and then, not all day
     s.hitAt = s.clock;
@@ -290,6 +313,7 @@ export function createGod(game) {
   function scare(why) {
     if (!RUDE.has(s.mode) && s.mode !== 'tug') return;
     if (s.mode === 'leave' && !c.loot() && s.t > 0.5) { return; }
+    if (great.clings(why, why === 'giant' ? 3 : why === 'poke' ? 1 : 2)) return;
     lose(why); pay(R.pay.scare);
     s.mode = 'shy'; s.t = 0; s.route = null; s.rude = true;
     say('yelp');
@@ -342,7 +366,7 @@ export function createGod(game) {
   function soaked() {
     if (s.body !== null) { world.remove(s.body); s.body = null; }
     s.wet = 14; s.h = 1; s.vx = s.vy = 0;
-    c.puff(12, WATER, { speed: 50 });
+    c.puff(26, WATER, { speed: 120 }); c.sparkle(46, WATER, { up: 210, wide: 110, life: 1.4 });
     say('splash');
     s.mode = 'huff'; s.t = 0;
   }
@@ -360,7 +384,7 @@ export function createGod(game) {
       return;
     }
     s.t += dt;
-    const pull = Math.hypot(game.input.pointer.vsx ?? 0, game.input.pointer.vsy ?? 0), need = e.kind === 'villager' ? R.tug.person : R.tug.thing;
+    const pull = Math.hypot(game.input.pointer.vsx ?? 0, game.input.pointer.vsy ?? 0), need = s.lootKind === 'flame' ? R.great.flame.tug : e.kind === 'villager' ? R.tug.person : R.tug.thing;
     s.effort += dt * (0.8 + Math.min(1.6, pull / 260));
     s.pose = 'pinch'; s.th = 1.8;
     // it hangs on, a step behind, and digs in
@@ -393,18 +417,19 @@ export function createGod(game) {
     }
     if (p.entityId !== s.loot && (p.speed ?? 0) > 12 && dist(s, p.x, p.y) < R.bangReach) scare('scare');
   });
-  events.on('miracle-cast', ({ miracle, x, y } = {}) => {
+  events.on('miracle-cast', ({ miracle, x, y, mighty } = {}) => {
     if (s.mode === null || !Number.isFinite(x)) return;
     const near = dist(s, x, y), bad = miracle === 'fire' || miracle === 'lightning' || miracle === 'meteor', h = spot('rival');
     if (h && Math.hypot(h.x - x, h.y - y) < 13) {
       s.wary = true; // from now on it looks out for them
       if (bad) { s.sting = R.sting; s.grudge = Math.min(1, s.grudge + 0.18); }
-      if ((s.mode === 'come' || s.mode === 'prank') && s.told[0] !== -1) { // while it was out! It drops everything and runs
+      if ((s.mode === 'come' || s.mode === 'prank') && s.told[0] !== -1 && s.prank?.id !== 'flame') { // while it was out! It drops everything and runs
         s.lootKind = null; pranks.undo(); c.sign(anchor(), 'shouts', { up: 52, life: 1.6 }); say('yelp'); end(); return;
       }
     }
     if (!bad) answer.outGift(x, y, 8);
     if (s.storm && dist(s.storm, x, y) < 7) answer.buffet(9);
+    if (s.big) { if (near < 7) great.hit(mighty || miracle === 'meteor' ? R.great.big.mighty : R.great.big.miracle, s.x - x, s.y - y); return; }
     if (RUDE.has(s.mode) || s.mode === 'tug') {
       if (near > (bad ? 5.5 : 4.5)) return;
       if (miracle === 'rain') s.wet = 14;
@@ -416,12 +441,12 @@ export function createGod(game) {
   events.on('belief-gain', (p) => { const h = spot('rival'); if (s.mode !== null && (p?.amount ?? 0) >= R.answer.big && h && Math.hypot(p.x - h.x, p.y - h.y) < 14) answer.provoke(p.how === 'scare' ? 'harm' : 'gift'); });
   events.on('migrants-leave', () => { if (s.mode !== null) answer.provoke('loss'); });
   events.on('belief-gain', (p) => { s.grudge = Math.min(1, s.grudge + (p?.how === 'scare' ? 1.6 : 0.8) * (p?.amount ?? 0)); });
-  events.on('village-converted', () => { if (s.mode !== null) { if (c.loot()) c.drop(); if (s.body !== null) { world.remove(s.body); s.body = null; } s.cloud = s.spark = 0; s.wet = s.soot = 0; pranks.undo(); answer.clear(); s.guard = s.catching = null; s.spent = s.dome = 0; after.begin(); } });
+  events.on('village-converted', () => { if (s.mode !== null) { if (c.loot()) c.drop(); if (s.body !== null) { world.remove(s.body); s.body = null; } s.cloud = s.spark = 0; s.wet = s.soot = 0; pranks.undo(); answer.clear(); great.clear(); s.guard = s.catching = null; s.spent = s.dome = 0; after.begin(); } });
   events.on('ship-sail', () => { if (s.mode !== null) after.sail(); });
   events.on('pointer-down', ({ button } = {}) => { // a poke does it too
     if (button || !RUDE.has(s.mode) || st().uiCapture || game.paused || game.systems.hand.state.held.length) return;
     const v = middle();
-    if (v && Math.hypot(input.pointer.sx - v.x, input.pointer.sy - v.y) < R.swatReach * 0.75) scare('scare');
+    if (v && Math.hypot(input.pointer.sx - v.x, input.pointer.sy - v.y) < R.swatReach * 0.75) scare('poke');
   });
   /** The glove's middle in view px. */
   function middle() { const v = camera.worldToView(s.x, s.y, s.z); return Number.isFinite(v.sx) ? { x: v.sx, y: v.sy - 22 } : null; }
@@ -435,10 +460,16 @@ export function createGod(game) {
       if (was && last && Math.hypot(p.vsx, p.vsy) > R.answer.flick && Math.hypot((was.x + last.x) / 2 - v.sx, (was.y + last.y) / 2 - v.sy) < R.answer.reach) answer.buffet(1, p.vsx / 16 + p.vsy / 8, p.vsy / 8 - p.vsx / 16);
       for (const f of game.systems.hand.state.flights.values()) if (f.thrown && Math.hypot(f.x - q.x, f.y - q.y) < 2.6) answer.buffet(1, f.vx, f.vy);
     }
+    if (s.big) {
+      const B = R.great.big, q = s.big, v = camera.worldToView(s.x, s.y, s.z), r = 20 + q.size * 46;
+      if (was && last && !st().uiCapture && !game.paused && !game.systems.hand.state.held.length && Math.hypot(p.vsx, p.vsy) > B.flick && Math.hypot((was.x + last.x) / 2 - v.sx, (was.y + last.y) / 2 - (v.sy - 14 - q.size * 50)) < r) great.hit(1, p.vsx / 16 + p.vsy / 8, p.vsy / 8 - p.vsx / 16);
+      for (const [id, f] of game.systems.hand.state.flights) if (f.thrown && id !== q.cord && Math.hypot(f.x - s.x, f.y - s.y) < 1.4 + q.size * 2 && f.z < s.z + 4 + q.size * 12) { great.hit(B.rock, f.vx, f.vy); break; }
+      return;
+    }
     const open = RUDE.has(s.mode) || (s.mode === 'home' && !game.systems.hand.state.held.length) || s.mode === 'guest' || s.mode === 'shy';
     if (!open) return;
     if (was && last && !st().uiCapture && !game.paused && Math.hypot(p.vsx, p.vsy) > R.swatSpeed) {
-      const m = middle(), dx = last.x - was.x, dy = last.y - was.y, L = dx * dx + dy * dy;
+      const m = s.prank?.id === 'dare' && world.get(s.rope)?.held ? null : middle(), dx = last.x - was.x, dy = last.y - was.y, L = dx * dx + dy * dy;
       if (m && L > 0) {
         const t = Math.max(0, Math.min(1, ((m.x - was.x) * dx + (m.y - was.y) * dy) / L));
         if (Math.hypot(was.x + dx * t - m.x, was.y + dy * t - m.y) < R.swatReach) { beat('swat', p.vsx / 16 + p.vsy / 8, p.vsy / 8 - p.vsx / 16); return; }
@@ -450,6 +481,7 @@ export function createGod(game) {
     if (!live(e) || (s.mode === 'leave' && !c.loot())) return;
     const d = dist(e, s.x, s.y);
     if (s.mode === 'come' || s.prank?.id === 'gift' || s.prank?.id === 'hello' || s.prank?.id === 'dare') return;
+    if (s.prank?.id === 'flame') { if (d < R.giantReach && g.state().tether) scare('giant'); return; } // it has to be sent after that one
     if (s.giantT >= 0) s.giantT += dt; // it takes the giant a moment to see what is going on
     if (d < R.giantReach && (s.giantT < 0 || s.giantT > R.giantAfter * 0.6)) { scare('giant'); g.rest?.(); return; }
     if (d > R.giantRange || s.giantT < R.giantAfter) return;
@@ -477,15 +509,21 @@ export function createGod(game) {
       const b = busy();
       const S = st(), hold = b === 2 && (S.won || S.scene || (s.hushed += dt) < R.hush); // a tale may keep it a while, not for ever
       if (!hold) s.next -= dt;
+      const due = great.wants();
+      if (due && great.due(due, b !== 2 && !game.systems.miracles.busy && (!b || (s.held += dt) > R.patience), dt)) return;
       if (shield.update(dt)) return;
-      if (!hold && answer.due()) return;
+      if (!hold && !due && answer.due()) return;
       if (s.job?.k === 'brew') { home.update(dt); return; }
-      if (hold || s.next > 0) { /* not yet */ }
-      else if (!b || b === 2 || (b === 1 && (s.held += dt) > R.patience)) { if (!visit()) s.next = 20; else return; }
+      if (hold || due || s.next > 0) { /* not yet */ }
+      else if (!b || b === 2 || (b === 1 && (s.held += dt) > R.patience)) {
+        if (s.greeted && belief() >= R.answer.from && belief() < R.bowFrom && (s.turn ^= 1) && answer.any()) return;
+        if (!visit()) s.next = 20; else return;
+      }
       home.update(dt);
     },
-    prank(dt) { s.t += dt; if (!['hello', 'gift', 'dare', 'basket'].includes(s.prank.id)) c.alarm(); pranks.step(dt); },
+    prank(dt) { s.t += dt; if (!['hello', 'gift', 'dare', 'basket'].includes(s.prank.id)) c.alarm(); if (s.stagger > 0) { s.stagger -= dt; s.pose = 'shy'; c.halt(dt); } else pranks.step(dt); },
     leave(dt) { s.t += dt; away(dt); },
+    big: great.step,
     film: after.film, bow: after.stay, guest: after.guest, sail: after.sailing, gone() {},
   };
 
@@ -512,10 +550,12 @@ export function createGod(game) {
     /** Has it put the light out at (x, y)? */
     snuffed: (x, y) => s.dark.some((d) => (d.x - x) ** 2 + (d.y - y) ** 2 < d.r * d.r),
     /** What it takes along to the next island: it has not forgotten. */
+    /** Has it carried the fire of the player's temple off? Then nobody's prayers reach the player. */
+    get flameless() { return s.out; },
     luggage: { get: () => ({ met: s.met + 1, beaten: s.beaten }), set(o) { s.met = o?.met ?? 0; s.beaten = o?.beaten ?? 0; s.next = 45; s.wary = s.met > 0; } },
     parry: shield.parry,
-    /** Has it answer the player now with 'storm', 'basket' or 'dare' (scenarios, checks). */
-    answerWith(kind) { if (s.mode !== 'home') return false; s.answer = null; if (kind !== 'storm') return visit(kind); s.job = { k: 'brew', t: R.answer.brew, n: R.answer.brew }; return true; },
+    /** Has it answer the player now with 'storm', 'basket' or 'dare', or make its great move 'flame' or 'big' (scenarios, checks). */
+    answerWith(kind) { if (s.mode !== 'home') return false; s.answer = null; if (R.great[kind]) { s.great[kind] = 0; s.great.in = 0; return great.due(kind, true, 0); } if (kind !== 'storm') return visit(kind); s.job = { k: 'brew', t: R.answer.brew, n: R.answer.brew }; return true; },
     save: () => ({ ...JSON.parse(JSON.stringify(s)), dice: rng.state }),
     load(d) {
       s = fresh(); mapRef = world.height; last = null;
@@ -523,6 +563,7 @@ export function createGod(game) {
       const { dice, ...rest } = d;
       Object.assign(s, rest);
       rng.state = dice ?? 1;
+      for (const e of world.query({ kind: 'relic' })) if (e.madeBy === 'rival' && PICTURE[e.part]) e.sprite = PICTURE[e.part](); // a save keeps no pictures
       if (s.mode === 'tug') { s.mode = 'leave'; s.route = null; } // the save has put down what the hand held
       if (s.mode === 'sail') s.mode = 'guest';
     },
@@ -542,6 +583,7 @@ export function createGod(game) {
       if (s.dark.length) s.dark = s.dark.filter((d) => d.t > 0);
       strays(dt);
       answer.update(dt);
+      great.update(dt);
       watch(dt);
       MODES[s.mode](dt);
       if (s.body === null) {
@@ -550,7 +592,7 @@ export function createGod(game) {
         s.z += (z - s.z) * (s.mode === 'stun' ? 1 : 1 - Math.exp(-14 * dt));
         // what it holds hangs from its fingertips
         const e = c.loot();
-        if (e && !e.held && s.mode !== 'come') world.move(e, s.x, s.y, s.z - (e.kind === 'villager' ? 1.2 : 0.9));
+        if (e && !e.held && s.mode !== 'come') world.move(e, s.x, s.y, s.z - (e.kind === 'villager' ? 1.2 : s.lootKind === 'flame' ? 1.5 : 0.9));
       }
     },
   };
