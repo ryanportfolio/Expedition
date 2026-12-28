@@ -160,7 +160,7 @@ export function create(game) {
   }
 
   /** A bigger village takes more convincing: on the islands after home a deed there counts for less. */
-  const patience = () => (world.start?.rival?.pop ? Math.max(0.55, 18 / world.start.rival.pop) : 1);
+  const patience = () => (world.start?.rival?.pop ? Math.max(0.8, 18 / world.start.rival.pop) : 1);
 
   /** How tired they are of deed `key` by now. */
   const tiredOf = (key) => tired[key]?.n ?? 0;
