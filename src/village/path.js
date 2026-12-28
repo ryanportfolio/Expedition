@@ -18,6 +18,10 @@
 // The steps allowed from each tile are worked out once per map (steps[i], one bit per D8 move), from
 // world.ground and world.height as they are when the map is first searched; like the cached searches,
 // they are rebuilt when world.loadMap swaps the height array, not after an in-place edit of it.
+//
+// Streets: weigh(factors) gives every tile a factor on what crossing it costs (a street under 1, a
+// house over 1), so people keep to the streets and go round the houses. A step costs its length times
+// the mean of its two tiles' factors, the same both ways. With no factors every step costs its length.
 
 const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const COST = D8.map(([dx, dy]) => (dx && dy ? Math.SQRT2 : 1));
@@ -73,6 +77,7 @@ export function heapPop(h) {
 export function createPaths(world) {
   let mapRef = null;
   let steps = null; // per tile: bit k set when the D8[k] move from it is valid
+  let factor = null; // per tile: what crossing it costs, as a multiple of its length; null = 1 everywhere
   const cache = new Map();
 
   const walkable = (tx, ty) => world.inBounds(tx, ty) && isWalkGround(world.ground[ty * world.w + tx]);
@@ -91,9 +96,14 @@ export function createPaths(world) {
   function sync() {
     if (mapRef === world.height && steps?.length === world.w * world.h) return;
     mapRef = world.height;
+    factor = null;
     cache.clear();
     steps = stepMasks(world, canStep);
   }
+
+  /** Sets the tiles' factors (Float32Array, one per tile, or null) and drops the cached searches. */
+  function weigh(f) { factor = f; cache.clear(); }
+  const step = (k, i, j) => (factor ? COST[k] * (factor[i] + factor[j]) * 0.5 : COST[k]);
 
   /** The cached search for `goal`, created (unstarted) on a miss. */
   function search(goal) {
@@ -120,7 +130,7 @@ export function createPaths(world) {
       const x = i % W, y = (i - x) / W, m = steps[i];
       for (let k = 0; k < 8; k++) {
         if (!(m & (1 << k))) continue;
-        const j = (y + D8[k][1]) * W + x + D8[k][0], nd = d + COST[k];
+        const j = (y + D8[k][1]) * W + x + D8[k][0], nd = d + step(k, i, j);
         if (nd < dist[j]) { dist[j] = nd; heapPush(h, nd, j); }
       }
     }
@@ -155,7 +165,7 @@ export function createPaths(world) {
       for (let k = 0; k < 8; k++) {
         if (!(m & (1 << k))) continue;
         const j = (y + D8[k][1]) * W + x + D8[k][0];
-        const nd = dist[j] + COST[k];
+        const nd = dist[j] + step(k, cur, j);
         if (dist[j] < bestD && nd <= dist[cur] + 1e-9) { best = j; bestD = dist[j]; }
       }
       if (best < 0) return null;
@@ -165,5 +175,5 @@ export function createPaths(world) {
     return out;
   }
 
-  return { walkable, canStep, find, distance, field, D8 };
+  return { walkable, canStep, find, distance, field, weigh, D8 };
 }

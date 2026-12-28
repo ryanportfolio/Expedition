@@ -34,6 +34,7 @@ export function townSpots(vill, R) {
 function finish(b, k) {
   b.stage = 'done';
   b.woodHave = b.woodCost;
+  b.oreHave = b.oreCost;
   b.progress = KINDS[b.type].buildTime;
   b.flammable = true;
   if (b.type === 'field') b.growth = (k * 0.618) % 1; // fields at every stage of growth

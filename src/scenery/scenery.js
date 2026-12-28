@@ -102,7 +102,7 @@ export function createScenery(game) {
   /** A number that changes whenever a building appears, goes, moves, is finished or changes hands, or a
    * rock comes to rest somewhere else. */
   function signatureOf(buildings, rocks) {
-    let s = buildings.length;
+    let s = buildings.length + moodStep('player') * 7919 + moodStep('rival') * 104729;
     for (const r of rocks) if (!r.held && !r.airborne) s = (s + hash32(Math.round(r.x * 8), Math.round(r.y * 8), 1)) | 0;
     for (const b of buildings) {
       const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.type?.charCodeAt(0) ?? 0) * 4;
@@ -169,10 +169,10 @@ export function createScenery(game) {
     const x0 = x - hx, x1 = x + hx, y0 = y - hy, y1 = y + hy;
     const tx0 = Math.floor(x0), tx1 = Math.floor(x1), ty0 = Math.floor(y0), ty1 = Math.floor(y1);
     if (tx0 < 0 || ty0 < 0 || tx1 >= w || ty1 >= world.h) return null;
-    const z = world.height[ty0 * w + tx0];
+    const z = world.height[ty0 * w + tx0], street = BULKY.has(name) ? game.systems.village?.sim?.streets : null;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const i = ty * w + tx;
-      if (blocked[i] || world.height[i] !== z) return null;
+      if (blocked[i] || world.height[i] !== z || street?.on(i)) return null;
       for (let k = propHead[i]; k >= 0; k = propNext[k + 1]) {
         const r = rects[propNext[k]];
         if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return null;
@@ -211,9 +211,16 @@ export function createScenery(game) {
     return place(world, name, LONG.has(name) ? { ...opts, axis } : opts, x, y, axis);
   }
 
+  /** 0 glum, 1 getting by, 2 happy: the mood of the town `owner` lives in. */
+  function moodStep(owner) {
+    const m = game.systems.village?.ready ? game.systems.village.sim.village(owner)?.town?.mood ?? 0.7 : 0.7;
+    return m < 0.5 ? 0 : m < 0.8 ? 1 : 2;
+  }
+
   function dressHouse(world, b, seed) {
     const rival = b.owner === 'rival' ? { owner: 'rival' } : null;
-    let left = 2 + hash32(seed, 0, S_COUNT) % 3;
+    // A happy home puts out more flowers and pots than a glum one.
+    let left = 1 + moodStep(b.owner) + hash32(seed, 0, S_COUNT) % 2;
     if (hash32(seed, 1, S_FENCE) % 3 === 0) {
       // A fenced front garden: two fence lengths along one side or round the front corner, flowers outside.
       const corner = hash32(seed, 2, S_FENCE) & 1, hue = hash32(seed, 3, S_FENCE) % 3;
@@ -340,6 +347,9 @@ export function createScenery(game) {
 
 /** Props drawn along a wall take the axis they run along; the rest look the same either way. */
 const LONG = new Set(['prop-flowerbed', 'prop-fence', 'prop-cart', 'prop-laundry', 'prop-bench']);
+
+/** Props that would stand in the way on a street. */
+const BULKY = new Set(['prop-well', 'prop-stall', 'prop-cart', 'prop-hay']);
 
 /** Tile offsets within TOWN_REACH, nearest first (ties: row, then column). */
 const NEAR = [];

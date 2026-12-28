@@ -50,10 +50,17 @@ export function insideRing(ring, x, y) {
   return dx * dx + dy * dy <= ring.r * ring.r;
 }
 
-/** The last full quarter `belief` has reached: 0, 0.25, 0.5 or 0.75. The small allowance is for sums
- * of acts that land a rounding error under the quarter. */
-export function beliefFloor(belief) {
-  return Math.min(0.75, Math.floor(belief * 4 + 1e-9) / 4);
+/** The step of belief reached: the last of `steps` equal parts that `belief` has filled, 0 to steps - 1.
+ * The small allowance is for sums of acts that land a rounding error under a step. */
+export function beliefStep(belief, steps) {
+  return Math.min(steps - 1, Math.floor(belief * steps + 1e-9));
+}
+
+/** Belief won a second by the more splendid town: none while `ours` is no better than `theirs`, `pull`
+ * once it is better by the share `full` (0.6 = 60% better), in proportion between. */
+export function splendourPull(ours, theirs, { splendourPull: pull, splendourLead: full }) {
+  if (!(ours > 0) || !Number.isFinite(theirs)) return 0;
+  return pull * clamp((ours / Math.max(1, theirs) - 1) / full, 0, 1);
 }
 
 /**

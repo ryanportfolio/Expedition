@@ -157,7 +157,7 @@ function fireRun(seed, { rainAt = null } = {}) {
     const { game, destroyed, M, t } = villageGame(seed);
     const site = game.world.sites.village;
     const d = (b) => Math.hypot(b.x - (site.x + 0.5), b.y - (site.y + 0.5));
-    const central = game.world.query({ kind: 'building' }).filter((b) => b.owner === 'player' && b.type !== 'temple').sort((a, b) => d(a) - d(b) || a.id - b.id)[0];
+    const central = game.world.query({ kind: 'building' }).filter((b) => b.owner === 'player' && b.type !== 'temple' && b.flammable).sort((a, b) => d(a) - d(b) || a.id - b.id)[0];
     M.cast('fire', central.x, central.y, { free: true });
     t.step(F.igniteDelay + 0.05);
     const byCast = new Set(lit(game));
@@ -207,7 +207,8 @@ function fireRun(seed, { rainAt = null } = {}) {
   assert(midRows.every((r) => r.wrecked && r.destroyed >= 1 && r.destroyed <= 4 && r.outAt !== null && r.outAt <= bound && r.temple),
     `a fire cast on the central house wrecks it, 1-4 buildings in all, out within ${bound.toFixed(1)} s, temple standing (${midRows.map((r) => `${r.seed}: ${r.wrecked ? 'wrecked' : 'standing'}, ${r.destroyed}, out ${r.outAt?.toFixed(1)} s${r.temple ? '' : ', temple lost'}`).join('; ')})`);
   const spreadSeeds = midRows.filter((r) => r.destroyed >= 2).length;
-  assert(spreadSeeds >= midRows.length / 2, `a fire cast on the central house usually takes neighbours with it (${spreadSeeds} of ${midRows.length} seeds lose 2+)`);
+  // Homes stand round a green now, with room between them: a fire jumps on some seeds, not most.
+  assert(spreadSeeds >= 2, `a fire cast on the central house can take neighbours with it (${spreadSeeds} of ${midRows.length} seeds lose 2+)`);
 
   {
     const { game, M, t } = villageGame(1);

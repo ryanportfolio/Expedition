@@ -1,6 +1,8 @@
-// Building painters: `house`, `field`, `store`, `mine`, `temple`, each with
-// { owner: 'player'|'rival', stage: 'blueprint'|'building'|'done'|'wrecked', growth, empty }
-// (growth for fields, empty for a worked-out mine).
+// Building painters: `house`, `villa`, `field`, `store`, `tavern`, `garden`, `statue`, `shrine`, `mine`
+// and `temple`, each with { owner: 'player'|'rival', stage: 'blueprint'|'building'|'done'|'wrecked',
+// growth (fields), empty (a worked-out mine), look (LOOK_COUNT in src/village/config.js), rise (0-2, how
+// far a site has got), fed (0-3, what a blueprint was brought), mood (the player's statue) }; and the
+// ground tiles of the `street` and the `bundle` people carry when they move house.
 //
 // Every building is modelled as flat faces in world space (x, y in tiles from the footprint
 // center, z in pixels up) and rasterized with the shared iso projection, so walls, roofs and
@@ -29,7 +31,7 @@
 
 import { idx, RAMP, SHADES } from '../palette.js';
 import { createSprite, ellipse, line, outline, polygon, px, stamp, trim } from '../sprite.js';
-import { KINDS } from '../../village/config.js';
+import { KINDS, LOOK_COUNT } from '../../village/config.js';
 import { MIRACLES, TUNING } from '../../miracles/tuning.js';
 
 const STAGES = ['blueprint', 'building', 'done', 'wrecked'];
@@ -208,6 +210,18 @@ const paving = (ramp, b, cell) => (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y,
 const aprons = {
   /** Trodden earth with a soft edge into the grass. */
   yard: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => (frayed(wx, wy, edge) ? 0 : C('dirt', 5))),
+  /** Villa court: earth with a paved front. */
+  court: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
+    if (frayed(wx, wy, edge)) return 0;
+    if (wy > 0.46 && edge > 0.08) return C('stone', ((wx + 6) / 0.5) % 1 < 0.125 || ((wy + 6) / 0.5) % 1 < 0.125 ? 4 : 5);
+    return C('dirt', 5);
+  }),
+  /** Mown lawn crossed by two gravel paths. */
+  lawn: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
+    if (frayed(wx, wy, edge, 0.03)) return 0;
+    if (Math.abs(wx) < 0.17 || Math.abs(wy) < 0.17) return C('sand', 5);
+    return C('grass', Math.floor((wx + 6) * 4) % 2 ? 4 : 5);
+  }),
   /** Rival paving: pale sandstone flags. */
   cobbles: (s, fw, fh) => paving(STONE_R, 4, 0.5)(s, fw, fh),
   /** Temple court: big stone flags. */
@@ -379,7 +393,49 @@ const LOOKS = [
   { shutter: ['grain', 4], roof: 4, chimney: 0.3, extra: 'bush' },
 ];
 
+/** Homes past the first four looks: the ridge runs the other way (4, 5) or the house stands two floors tall (6). */
+function gabledHouse(look) {
+  const tall = look === 6;
+  const x0 = tall ? -0.5 : -0.58, x1 = tall ? 0.5 : 0.58, y0 = -0.66, y1 = 0.6, zw = tall ? 25 : 16;
+  const roof = look === 5 ? 'thatch' : 'tile', b = look === 5 ? 5 : look === 6 ? 3 : 5;
+  const courses = (n) => (u, v, f) => C(roof, n + (v < 1.2 ? 1 : 0) - (v > f.lv - 1.2 ? 2 : 0) - (v % 4 < 1 ? 1 : 0));
+  const shut = [['tile', 4], ['cloth-player', 4], ['foliage', 4]][look - 4];
+  const S = (n) => C(shut[0], shut[1] + n);
+  const zr = zw + (tall ? 13 : 14);
+  return {
+    apron: aprons.yard, body: [x0, y0, x1, y1, zw],
+    draw(g) {
+      box(g, x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, -2, 3, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      box(g, x0, y0, x1, y1, 3, zw, { front: mat.timberFrame(6), side: mat.timberFrame(4) });
+      if (tall) { // the floor between the storeys: a beam that catches the light
+        box(g, x0 - 0.05, y0, x1 + 0.05, y1 + 0.05, 14, 16, { front: C('bark', 4), side: C('bark', 2), top: C('bark', 5) });
+        box(g, x0 - 0.03, y0, x1 + 0.03, y1 + 0.03, 16, zw, { front: mat.timberFrame(6), side: mat.timberFrame(4) });
+      }
+      const dx = x0 + 0.3, wx = x1 - 0.32, yf = y1 + (tall ? 0.03 : 0), xf = x1 + (tall ? 0.03 : 0);
+      decal(g, 'y', y1, dx, 1, ['.ffff.', 'fddddf', 'fdDddf', 'fdDddf', 'fdDdkf', 'fdDddf', 'fdDddf', 'tttttt'],
+        { f: C('bark', 1), d: S(0), D: S(-1), k: C('grain', 6), t: C('stone', 6) });
+      decal(g, 'y', y1, wx, 5, PANE, { ...GLASS, f: C('bark', 2) });
+      for (const y of [0.26, -0.3]) decal(g, 'x', x1, y, 5, tall ? PANE : SHUTTERED, { ...GLASS, f: C('bark', 1), S: S(-1) });
+      if (tall) {
+        decal(g, 'y', yf, 0, 17, SHUTTERED, { ...GLASS, f: C('bark', 2), S: S(1) });
+        for (const y of [0.26, -0.3]) decal(g, 'x', xf, y, 17, PANE, { ...GLASS, f: C('bark', 1) });
+      }
+      // The gable end faces the front, with a little pane under the ridge.
+      face(g, [x0, yf, zw], [x1 - x0, 0, 0], [(x1 - x0) / 2, 0, zr - zw - 2], (u, v) => C('plaster', v < 1 ? 4 : 6), true);
+      const rx = x1 + 0.12;
+      box(g, 0.2, -0.5, 0.42, -0.28, zw + 2, zr + 7, { front: C('stone', 4), side: C('stone', 3) });
+      box(g, 0.17, -0.53, 0.45, -0.25, zr + 7, zr + 9, { front: C('stone', 5), side: C('stone', 4), top: C('ink', 1) });
+      gableY(g, -rx, rx, y0 - 0.12, y1 + 0.14, zw - 2, zr, courses(b - 1), courses(b), C(roof, 1));
+      decal(g, 'y', yf + 0.02, 0, zw + 1, ['.fff.', 'fGggf', 'fgggf', 'fffff'], { ...GLASS, f: C('bark', 2) });
+      if (look === 4) { sack(g, x1 - 0.1, y1 + 0.26); barrel(g, x1 + 0.22, 0.1, 0, 5, 'bark'); }
+      if (look === 5) decal(g, 'y', y1 + 0.06, wx, 2, ['.rlrlr.', 'lrlrlrl', 'bbbbbbb'], { l: C('foliage', 4), r: C('grain', 6), b: C('bark', 4) });
+      if (look === 6) shrub(g, wx + 0.05, y1 + 0.24);
+    },
+  };
+}
+
 function playerHouse({ look = 0 } = {}) {
+  if (look > 3) return gabledHouse(look);
   const x0 = -0.66, x1 = 0.66, y0 = -0.52, y1 = 0.52, zw = 17;
   const L4 = LOOKS[look];
   const shut = (n) => C(L4.shutter[0], L4.shutter[1] + n);
@@ -443,22 +499,59 @@ function shrub(g, x, y) {
 const RIVAL_PANE = { ...GLASS, f: C('clay', 4) };
 const RIVAL_PANE_SIDE = { ...GLASS, f: C('clay', 3) };
 
-function rivalHouse() {
-  const x0 = -0.6, x1 = 0.6, y0 = -0.6, y1 = 0.6, zw = 15;
+/** Rival homes: a domed cube (0), a flat roof with a sun sail (1), two stepped cubes (2), a long vault (3). */
+function rivalHouse({ look = 0 } = {}) {
+  const x0 = -0.6, x1 = 0.6, y0 = -0.6, y1 = 0.6, zw = look === 2 ? 11 : look === 1 ? 14 : 15;
+  const band = [['copper', 4], ['clay', 4], ['copper', 4], ['clay', 5]][look];
+  const wall = (b, d) => (u, v, f, x, y) => (v > f.lv - 2 ? C(band[0], band[1] - d) : mat.blocks(b, STONE_R)(u, v, f, x, y));
   return {
     apron: aprons.cobbles, body: [x0, y0, x1, y1, zw],
     draw(g) {
-      box(g, x0, y0, x1, y1, 0, zw, {
-        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
-        top: mat.slab(6, STONE_R),
-      });
+      const { s } = g;
+      box(g, x0, y0, x1, y1, 0, zw, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
       // Arched door, arched panes.
       arch(g, 'y', y1, -0.3, 0.36, 0, 10);
-      decal(g, 'y', y1, 0.24, 5, ARCHED, RIVAL_PANE);
-      for (const y of [0.27, -0.27]) decal(g, 'x', x1, y, 5, ARCHED, RIVAL_PANE_SIDE);
-      dome(g, 0, 0, zw, 0.42, 10);
-      jar(g, 0.12, y1 + 0.2);
+      decal(g, 'y', y1, 0.24, 4, ARCHED, RIVAL_PANE);
+      for (const y of [0.27, -0.27]) decal(g, 'x', x1, y, 4, ARCHED, RIVAL_PANE_SIDE);
+      if (look === 0) {
+        dome(g, 0, 0, zw, 0.42, 10);
+        jar(g, 0.12, y1 + 0.2);
+      } else if (look === 1) {
+        // A roof terrace: low parapet, pots, a striped sail on poles.
+        for (const [a, b, c, d] of [[x0, y0, x1, y0 + 0.08], [x0, y0, x0 + 0.08, y1]]) box(g, a, b, c, d, zw, zw + 3, { front: C(STONE_R, 5), side: C(STONE_R, 3), top: C(STONE_R, 7) });
+        jar(g, 0.36, -0.3, zw);
+        if (g.clip > zw + 12) {
+          for (const [x, y] of [[-0.44, -0.4], [-0.44, 0.36], [0.2, 0.36]]) line(s, ...P(s, x, y, zw), ...P(s, x, y, zw + 9), C('clay', 2));
+          face(g, [-0.5, -0.46, zw + 11], [0.78, 0, -1], [0, 0.9, -3], (u) => (Math.floor(u / 3) % 2 ? C('ui-parchment', 7) : C('copper', 5)));
+        }
+        for (const [a, b, c, d] of [[x0, y1 - 0.08, x1, y1], [x1 - 0.08, y0, x1, y1]]) box(g, a, b, c, d, zw, zw + 3, { front: C(STONE_R, 5), side: C(STONE_R, 3), top: C(STONE_R, 7) });
+        jar(g, 0.14, y1 + 0.2);
+        jar(g, 0.34, y1 + 0.24);
+      } else if (look === 2) {
+        // An upper room set back, with its own small dome and an outside stair.
+        box(g, -0.5, -0.5, 0.2, 0.2, zw, zw + 12, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
+        decal(g, 'y', 0.2, -0.15, zw + 3, ARCHED, RIVAL_PANE);
+        decal(g, 'x', 0.2, -0.15, zw + 3, ARCHED, RIVAL_PANE_SIDE);
+        dome(g, -0.15, -0.15, zw + 12, 0.27, 7);
+        jar(g, 0.42, 0.1, zw);
+        for (let k = 0; k < 4; k++) box(g, x1, 0.4 - k * 0.2, x1 + 0.2, 0.6 - k * 0.2, 0, 2 + k * 3, { front: C(STONE_R, 5), side: C(STONE_R, 4), top: C(STONE_R, 7) });
+      } else {
+        // A vaulted roof in clay tiles, the ridge along x.
+        const N = 8, r = 0.62, hv = 9;
+        const segs = Array.from({ length: N }, (_, k) => [Math.PI * (k / N), Math.PI * ((k + 1) / N)]).sort((p, q) => Math.cos(p[0]) - Math.cos(q[0])).reverse();
+        segs.sort((p, q) => -Math.cos(p[0]) + Math.cos(q[0]));
+        for (const [a0, a1] of segs) {
+          const ya = -Math.cos(a0) * r, yb = -Math.cos(a1) * r, za = Math.sin(a0) * hv, zb = Math.sin(a1) * hv;
+          const lit = 2.6 + 3.2 * Math.max(0, 0.8 * Math.sin((a0 + a1) / 2) - 0.35 * Math.cos((a0 + a1) / 2));
+          face(g, [x0 - 0.04, ya, zw + za], [x1 - x0 + 0.08, 0, 0], [0, yb - ya, zb - za], (u) => C('clay', lit + 1 - (u % 5 < 1 ? 1 : 0)));
+        }
+        if (zw + 4 <= g.clip) {
+          const pts = Array.from({ length: N + 1 }, (_, k) => P(s, x1 + 0.04, -Math.cos(Math.PI * (k / N)) * (r - 0.04), zw + Math.sin(Math.PI * (k / N)) * (hv - 1)));
+          polygon(s, pts, C(STONE_R, 3));
+          decal(g, 'x', x1 + 0.04, 0, zw + 1, ARCHED, RIVAL_PANE_SIDE);
+        }
+        jar(g, 0.5, y1 + 0.18);
+      }
     },
   };
 }
@@ -570,6 +663,418 @@ function rivalStore() {
       jar(g, 0.05, 0.45);
       jar(g, 0.25, 0.55);
       sack(g, 0.45, 0.32);
+    },
+  };
+}
+
+// ---- the finer buildings: villa, tavern, garden, statue, shrine ----------------------------------
+
+/** Hipped roof over a rectangle, the ridge along x between `in` tiles from each end. */
+function hipX(g, x0, x1, y0, y1, ze, zr, inset, ramp, b) {
+  const ym = (y0 + y1) / 2;
+  const slope = (n) => (u, v, f) => C(ramp, n - ((f.lv - v) % 4 < 1 ? 1 : 0) + (v > f.lv - 1.2 ? 1 : 0));
+  const quad = (A, B, Ct, D, n) => { // eave A-B, ridge D-C: two triangles and the strip between
+    face(g, A, B.map((k, i) => k - A[i]), D.map((k, i) => k - A[i]), slope(n), true);
+    face(g, B, Ct.map((k, i) => k - B[i]), D.map((k, i) => k - B[i]), slope(n), true);
+  };
+  const R0 = [x0 + inset, ym, zr], R1 = [x1 - inset, ym, zr];
+  quad([x0, y0, ze], [x1, y0, ze], R1, R0, b - 1);
+  face(g, [x0, y0, ze], [0, y1 - y0, 0], R0.map((k, i) => k - [x0, y0, ze][i]), slope(b), true);
+  face(g, [x1, y1, ze], [0, y0 - y1, 0], R1.map((k, i) => k - [x1, y1, ze][i]), slope(b - 2), true);
+  // The front slope as rows, so its tile courses run straight from end to end.
+  const N = Math.round(Math.hypot((y1 - ym) * 8, zr - ze));
+  for (let k = 0; k < N; k++) {
+    const t0 = k / N, t1 = (k + 1) / N, at = (t) => [x0 + inset * t, y1 + (ym - y1) * t, ze + (zr - ze) * t], end = (t) => x1 - inset * t;
+    const A = at(t0), L = end(t0) - A[0];
+    face(g, A, [L, 0, 0], [0, (ym - y1) * (t1 - t0) * 1.6, (zr - ze) * (t1 - t0) * 1.6], C(ramp, k % 4 === 3 ? b - 1 : k > N - 2 ? b + 1 : b));
+  }
+  face(g, [x0, y1, ze], [x1 - x0, 0, 0], [0, 0, -2], C(ramp, 1));
+  face(g, [x1, y1, ze], [0, y0 - y1, 0], [0, 0, -2], C(ramp, 1));
+}
+
+/** The villa: two floors under a hipped roof, a columned porch and a lower wing with a roof terrace. */
+function playerVilla({ look = 0 } = {}) {
+  const roof = look ? 3 : 5, shut = look ? 'foliage' : 'cloth-player';
+  return {
+    apron: aprons.court, body: [-1.26, -0.72, 0.5, 0.5, 31],
+    draw(g) {
+      // Wing on the right, one floor, its roof a terrace.
+      box(g, 0.3, -0.6, 1.24, 0.42, -2, 3, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      box(g, 0.34, -0.56, 1.2, 0.38, 3, 15, { front: mat.timberFrame(6), side: mat.timberFrame(4), top: mat.slab(5, 'tile') });
+      for (const y of [0.12, -0.3]) decal(g, 'x', 1.2, y, 5, PANE, { ...GLASS, f: C('bark', 1) });
+      decal(g, 'y', 0.38, 0.86, 5, SHUTTERED, { ...GLASS, f: C('bark', 2), S: C(shut, 5) });
+      if (g.clip > 20) {
+        shrub(g, 0.76, -0.16 - 0.9);
+        rail3(g, [0.34, 0.38], [1.2, 0.38], 15); rail3(g, [1.2, 0.38], [1.2, -0.56], 15);
+      }
+      // Main house, two floors.
+      box(g, -1.24, -0.76, 0.42, 0.46, -2, 3, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      box(g, -1.2, -0.72, 0.38, 0.42, 3, 31, { front: mat.timberFrame(7), side: mat.timberFrame(4) });
+      box(g, -1.24, -0.72, 0.42, 0.46, 14, 16, { front: C('stone', 6), side: C('stone', 3), top: C('stone', 7) });
+      for (const x of [-0.98, -0.41, 0.16]) decal(g, 'y', 0.42, x, 18, SHUTTERED, { ...GLASS, f: C('bark', 2), S: C(shut, 5) });
+      decal(g, 'x', 0.38, -0.2, 18, SHUTTERED, { ...GLASS, f: C('bark', 1), S: C(shut, 3) });
+      for (const x of [-0.98, 0.16]) decal(g, 'y', 0.42, x, 4, TALL, { ...GLASS, f: C('bark', 2) });
+      // Porch: steps, a double door, two columns and a balcony over them.
+      decal(g, 'y', 0.42, -0.41, 3, ['.ffffff.', 'fddDDddf', 'fdDddDdf', 'fdDddDdf', 'fdDkkDdf', 'fdDddDdf', 'fdDddDdf', 'fdDddDdf'], { f: C('stone', 6), d: C('bark', 4), D: C('bark', 3), k: C('grain', 6) });
+      box(g, -0.78, 0.46, -0.04, 0.9, 0, 2, { front: C('stone', 5), side: C('stone', 3), top: mat.slab(6, 'stone') });
+      for (const x of [-0.7, -0.12]) box(g, x - 0.05, 0.72, x + 0.05, 0.82, 2, 13, { front: C('stone', 7), side: C('stone', 4), top: C('stone', 7) });
+      box(g, -0.8, 0.42, -0.02, 0.88, 13, 15, { front: C('stone', 6), side: C('stone', 4), top: C('stone', 6) });
+      if (g.clip > 20) { rail3(g, [-0.8, 0.88], [-0.02, 0.88], 15); rail3(g, [-0.02, 0.88], [-0.02, 0.46], 15); }
+      // Chimneys and roof.
+      box(g, -1.02, -0.5, -0.82, -0.3, 31, 48, { front: C('stone', 4), side: C('stone', 3), top: C('ink', 1) });
+      hipX(g, -1.3, 0.48, -0.82, 0.52, 31, 44, 0.55, 'tile', roof);
+      box(g, 0.0, -0.32, 0.18, -0.14, 40, 49, { front: C('stone', 5), side: C('stone', 3), top: C('ink', 1) });
+      // Planting along the front.
+      shrub(g, -1.16, 0.72); shrub(g, 0.36, 0.66);
+      for (const [x, y] of [[0.8, 0.66], [1.1, 0.6]]) flowerTuft(g, x, y, 'heart');
+    },
+  };
+}
+
+/** A low white balustrade between two points on a floor z px up. */
+function rail3(g, a, b, z) {
+  const { s } = g, n = Math.max(2, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 8));
+  if (z + 4 > g.clip) return;
+  for (let k = 0; k <= n; k += 1) { const [x, y] = P(s, a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, z); if (k % 2 === 0) line(s, x, y - 1, x, y - 3, C('stone', 5)); }
+  line(s, ...P(s, a[0], a[1], z + 4), ...P(s, b[0], b[1], z + 4), C('stone', 7));
+}
+
+/** Three blossoms on a bit of green. */
+function flowerTuft(g, x, y, ramp, b = 6) {
+  const { s } = g, [cx, cy] = P(s, x, y, 0), X = Math.round(cx), Y = Math.round(cy);
+  ['.4r4.', 'r454r', '43r34'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') px(s, X - 2 + c, Y - 3 + r, ch === 'r' ? C(ramp, b) : C('foliage', Number(ch))); }));
+}
+
+/** A courtyard house: walls round a fountain court, a domed hall at the back, a watch turret. */
+function rivalVilla({ look = 0 } = {}) {
+  const band = look ? 'clay' : 'copper';
+  const wall = (b, d) => (u, v, f, x, y) => (v > f.lv - 2 ? C(band, 4 - d) : mat.blocks(b, STONE_R)(u, v, f, x, y));
+  return {
+    apron: aprons.cobbles, body: [-1.3, -0.8, 0.7, 0.45, 20],
+    draw(g) {
+      // Hall at the back with its dome.
+      box(g, -1.3, -0.8, 0.5, 0.45, 0, 20, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
+      arch(g, 'y', 0.45, -0.4, 0.42, 0, 13);
+      for (const x of [-1.02, 0.18]) decal(g, 'y', 0.45, x, 6, TALL, RIVAL_PANE);
+      for (const y of [0.12, -0.42]) decal(g, 'x', 0.5, y, 11, ARCHED, RIVAL_PANE_SIDE);
+      dome(g, -0.4, -0.18, 20, 0.52, 13, band === 'clay' ? 'clay' : 'copper');
+      for (const [x, y] of [[-1.12, 0.27], [0.32, 0.27], [0.32, -0.62]]) dome(g, x, y, 20, 0.14, 4, band === 'clay' ? 'clay' : 'copper');
+      // Lower wing with a terrace and a sail.
+      box(g, 0.5, -0.7, 1.26, 0.3, 0, 11, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
+      decal(g, 'y', 0.3, 0.9, 3, ARCHED, RIVAL_PANE);
+      for (const y of [0.02, -0.4]) decal(g, 'x', 1.26, y, 3, ARCHED, RIVAL_PANE_SIDE);
+      jar(g, 0.74, -0.42, 11); jar(g, 1.06, 0.06, 11);
+      // Pots and cypress along the front.
+      cypress(g, -1.2, 0.74); cypress(g, 0.42, 0.74);
+      jar(g, -0.72, 0.68); jar(g, -0.08, 0.68);
+    },
+  };
+}
+
+/** A clipped cypress, `h` px tall. */
+function cypress(g, x, y, h = 15) {
+  const { s } = g, [cx, cy] = P(s, x, y, 0), X = Math.round(cx), Y = Math.round(cy);
+  for (let k = 0; k < h; k++) {
+    const w = k < 2 ? 0 : Math.round(2.4 * Math.sin((Math.PI * (k - 1)) / (h + 1)) + 0.3);
+    for (let d = -w; d <= w; d++) px(s, X + d, Y - k, k < 2 ? C('bark', 2) : C('moss', d < 0 ? 5 : d > 0 ? 2 : 3 + (k % 3 === 0 ? 1 : 0)));
+  }
+}
+
+/** Table with two mugs and a bench each side. */
+function table(g, x, y, ramp = 'dirt') {
+  const { s } = g;
+  box(g, x - 0.2, y - 0.3, x + 0.2, y - 0.22, 0, 3, { front: C(ramp, 3), side: C(ramp, 2), top: C(ramp, 5) });
+  box(g, x - 0.2, y - 0.12, x + 0.2, y + 0.12, 0, 5, { front: C(ramp, 3), side: C(ramp, 2), top: C(ramp, 6) });
+  box(g, x - 0.2, y + 0.22, x + 0.2, y + 0.3, 0, 3, { front: C(ramp, 4), side: C(ramp, 2), top: C(ramp, 5) });
+  for (const d of [-0.1, 0.08]) { const [a, b] = P(s, x + d, y, 6); px(s, a, b, C('grain', 6)); px(s, a, b + 1, C('clay', 4)); }
+}
+
+/** The tavern: a big thatched hall, a hanging sign, barrels, and tables out under a striped awning. */
+function playerTavern() {
+  const x0 = -1.3, x1 = 0.28, y0 = -0.74, y1 = 0.42, zw = 21;
+  const thatch = (n) => (u, v, f) => C('thatch', n + (v < 2 ? 1 : 0) - (v > f.lv - 2 ? 2 : 0) - (hash(Math.floor(u / 2), Math.floor(v / 5), 4) % 6 === 0 ? 1 : 0));
+  return {
+    apron: aprons.yard, body: [x0, y0, x1, y1, zw],
+    draw(g) {
+      const { s } = g;
+      box(g, x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, -2, 4, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      const beams = (b) => (u, v, f) => (u < 1.2 || u > f.lu - 1.2 || v > f.lv - 1.4 || (u % 8 < 1.1 && b > 4) ? C('bark', b - 3) : C('plaster', b));
+      box(g, x0, y0, x1, y1, 4, zw, { front: beams(6), side: beams(4) });
+      face(g, [x1, y1, zw], [0, y0 - y1, 0], [0, (y0 + y1) / 2 - y1, 14], (u, v) => C('plaster', v < 1 ? 3 : 4), true);
+      decal(g, 'x', x1, (y0 + y1) / 2, 23, PANE, { ...GLASS, f: C('bark', 1) });
+      // A wide open door with the light on inside, broad low windows.
+      decal(g, 'y', y1, -0.72, 1, ['.ffffff.', 'fggGGggf', 'fgGggGgf', 'fggggggf', 'fggggggf', 'fgddddgf', 'fgddddgf', 'tttttttt'], { ...GLASS, f: C('bark', 1), d: C('bark', 3), t: C('stone', 6) });
+      for (const x of [-1.1, -0.26]) decal(g, 'y', y1, x, 6, ['fffffff', 'fGgfGgf', 'fggfggf', 'fggfggf', 'fffffff'], { ...GLASS, f: C('bark', 2) });
+      decal(g, 'y', y1, 0.08, 6, PANE, { ...GLASS, f: C('bark', 2) });
+      decal(g, 'x', x1, -0.42, 6, PANE, { ...GLASS, f: C('bark', 1) });
+      const rx0 = x0 - 0.12, rx1 = x1 + 0.12, ry0 = y0 - 0.12, ry1 = y1 + 0.13, ym = (y0 + y1) / 2, ze = 20, zr = 38, L = rx1 - rx0;
+      face(g, [rx0, ry0, ze], [L, 0, 0], [0, ym - ry0, zr - ze], thatch(4));
+      face(g, [rx1, ry0, ze], [0, ym - ry0, zr - ze], [0, 0, -3], C('thatch', 1));
+      box(g, -1.02, -0.5, -0.76, -0.24, 29, 45, { front: mat.fieldstone(4), side: mat.fieldstone(3) });
+      box(g, -1.05, -0.53, -0.73, -0.21, 45, 47, { front: C('stone', 5), side: C('stone', 4), top: C('ink', 1) });
+      face(g, [rx1, ym, zr], [0, ry1 - ym, ze - zr], [0, 0, -3], C('thatch', 2));
+      face(g, [rx0, ym, zr], [L, 0, 0], [0, ry1 - ym, ze - zr], thatch(6));
+      face(g, [rx0, ry1, ze], [L, 0, 0], [0, 0, -3], C('thatch', 2));
+      // The sign: a foaming mug on a bracket.
+      if (g.clip > 20) {
+        const [a, b] = P(s, x1 + 0.04, y1 + 0.02, 16);
+        line(s, a, b, a + 7, b, C('bark', 1));
+        ['fffffff', 'fbWWWbf', 'fbymyof', 'fbyyyof', 'fbyyybf', 'fffffff'].forEach((row, r) => [...row].forEach((ch, c) => px(s, a + 2 + c, b + 2 + r, { f: C('bark', 1), b: C('cloth-player', 3), W: C('plaster', 7), y: C('grain', 5), m: C('grain', 6), o: C('plaster', 5) }[ch])));
+      }
+      // Barrels by the wall, tables out in the yard, an awning over the first.
+      barrel(g, -1.16, y1 + 0.24, 0, 6, 'bark'); barrel(g, -1.0, y1 + 0.34, 0, 6, 'bark');
+      table(g, 0.8, -0.44); table(g, 0.8, 0.42);
+      if (g.clip > 20) {
+        for (const [x, y] of [[0.46, -0.86], [1.18, -0.86], [0.46, 0.0], [1.18, 0.0]]) line(s, ...P(s, x, y, 0), ...P(s, x, y, 15), C('bark', 3));
+        face(g, [0.4, -0.92, 19], [0.84, 0, -4], [0, 0.98, 0], (u) => (Math.floor(u / 3) % 2 ? C('plaster', 7) : C('heart', 4)));
+        face(g, [0.4, 0.06, 19], [0.84, 0, -4], [0, 0, -2], (u) => (Math.floor(u / 3) % 2 ? C('plaster', 5) : C('heart', 2)));
+      }
+    },
+  };
+}
+
+/** The rival's tavern: a vaulted hall open to the street through three arches, with a sail and cushions. */
+function rivalTavern() {
+  const x0 = -1.3, x1 = 0.3, y0 = -0.7, y1 = 0.36, zw = 16;
+  return {
+    apron: aprons.cobbles, body: [x0, y0, x1, y1, zw],
+    draw(g) {
+      const { s } = g;
+      box(g, x0, y0, x1, y1, 0, zw, { front: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 5) : mat.blocks(5, STONE_R)(u, v, f, x, y)), side: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 3) : mat.blocks(3, STONE_R)(u, v, f, x, y)), top: mat.slab(6, STONE_R) });
+      arch(g, 'y', y1, -0.98, 0.36, 0, 12);
+      for (const x of [-0.5, -0.04]) decal(g, 'y', y1, x, 3, ['..fff..', '.fGggf.', 'fgGgggf', 'fgggggf', 'fgggggf', 'fgggggf', 'fffffff'], RIVAL_PANE);
+      for (const y of [0.05, -0.38]) decal(g, 'x', x1, y, 5, ARCHED, RIVAL_PANE_SIDE);
+      for (const x of [-0.98, -0.5, -0.02]) dome(g, x, -0.17, zw, 0.26, 8, 'clay');
+      jar(g, -0.72, y1 + 0.2); jar(g, -0.24, y1 + 0.2); jar(g, 0.16, y1 + 0.2);
+      table(g, 0.8, -0.4, 'clay'); table(g, 0.8, 0.44, 'clay');
+      if (g.clip > 18) {
+        for (const [x, y] of [[0.46, -0.84], [1.18, -0.84], [1.18, 0.1], [0.46, 0.1]]) line(s, ...P(s, x, y, 0), ...P(s, x, y, 14), C('clay', 2));
+        face(g, [0.4, -0.9, 18], [0.84, 0, -4], [0, 1.06, 0], (u) => (Math.floor(u / 3) % 2 ? C('ui-parchment', 7) : C('cloth-rival', 4)));
+        face(g, [0.4, 0.16, 18], [0.84, 0, -4], [0, 0, -2], (u) => (Math.floor(u / 3) % 2 ? C('ui-parchment', 5) : C('cloth-rival', 2)));
+      }
+    },
+  };
+}
+
+/** Disc of water in a stone basin of radius r tiles, rim z px up, with a jet on a pillar. */
+function basin(g, x, y, r, z, ramp, jet = 9) {
+  const { s } = g, [cx, cy] = P(s, x, y, 0), R = r * 16 * Math.SQRT2;
+  for (let k = 0; k <= z; k++) ellipse(s, cx, cy - k, R, R / 2, C(ramp, k === z ? 6 : k < 1 ? 2 : 3 + (k > z - 2 ? 1 : 0)));
+  ellipse(s, cx, cy - z, R - 2, R / 2 - 1.2, C('water', 3));
+  ellipse(s, cx - 1, cy - z + 0.4, R - 4, R / 2 - 2.4, C('water', 4));
+  if (jet > g.clip) return;
+  for (let k = 0; k < jet; k++) { px(s, cx - 1, cy - z - k, C(ramp, 6)); px(s, cx, cy - z - k, C(ramp, 4)); }
+  ellipse(s, cx - 0.5, cy - z - jet, 3.4, 1.6, C(ramp, 5));
+  ellipse(s, cx - 0.5, cy - z - jet - 1, 2.6, 1, C('water', 5));
+  px(s, cx - 0.5, cy - z - jet - 3, C('water', 7)); px(s, cx - 0.5, cy - z - jet - 2, C('water', 6));
+  for (const d of [-4, 3]) for (let k = 0; k < jet - 1; k += 2) px(s, cx + d, cy - z - jet + 1 + k, C('water', 6));
+}
+
+/** Hedge box: clipped green with a lit top. */
+const hedge = (g, x0, y0, x1, y1, h = 5, ramp = 'foliage') => box(g, x0, y0, x1, y1, 0, h, {
+  front: (u, v) => C(ramp, 4 - (hash(Math.floor(u / 2), Math.floor(v / 2), 6) % 4 === 0 ? 1 : 0)),
+  side: (u, v) => C(ramp, 2 + (hash(Math.floor(u / 2), Math.floor(v / 2), 8) % 5 === 0 ? 1 : 0)),
+  top: (u, v, f, x, y) => C(ramp, 5 + (hash(x >> 1, y >> 1, 9) % 5 === 0 ? 1 : 0)),
+});
+
+/** The garden: hedges round four flower beds and a fountain (0), or a pond with a bench and a tree (1). */
+function garden(owner) {
+  return ({ look = 0 } = {}) => {
+    const rival = owner === 'rival', stone = rival ? STONE_R : 'stone', green = rival ? 'moss' : 'foliage';
+    const bloom = rival ? [['clay', 6], ['copper', 6], ['ui-parchment', 7], ['clay', 7]] : [['heart', 6], ['grain', 6], ['cloth-player', 6], ['plaster', 7]];
+    return {
+      apron: rival ? aprons.cobbles : aprons.lawn, body: [-0.86, -0.86, 0.86, 0.86, 10],
+      draw(g) {
+        const { s } = g, e = 0.9, w = 0.12;
+        hedge(g, -e, -e, e, -e + w, 5, green); hedge(g, -e, -e, -e + w, e, 5, green);
+        const bed = (x, y, k) => {
+          const [ramp, b] = bloom[k % 4];
+          box(g, x - 0.24, y - 0.24, x + 0.24, y + 0.24, 0, 2, { front: C(rival ? stone : 'dirt', 4), side: C(rival ? stone : 'dirt', 2), top: C(green, 3) });
+          for (let j = 0; j < 9; j++) {
+            const [a, c] = P(s, x + ((j % 3) - 1) * 0.15, y + (Math.floor(j / 3) - 1) * 0.15, 4);
+            px(s, a, c + 1, C(green, 4)); px(s, a - 1, c, C(ramp, b)); px(s, a, c, C(ramp, b - 1)); px(s, a - 1, c - 1, C(ramp, Math.min(7, b + 1)));
+          }
+        };
+        if (look === 0) {
+          bed(-0.46, -0.46, 0); bed(0.48, -0.46, 1); bed(-0.46, 0.48, 2);
+          basin(g, 0, 0, 0.27, 4, stone);
+          bed(0.48, 0.48, 3);
+        } else {
+          const [cx, cy] = P(s, -0.1, 0.1, 0);
+          ellipse(s, cx, cy, 14, 7, C(stone, 5)); ellipse(s, cx, cy, 12.4, 5.8, C('water', 2)); ellipse(s, cx - 1, cy, 11, 4.6, C('water', 4));
+          for (const [a, b] of [[-6, 1], [4, -2], [5, 2]]) { rect2(s, cx + a, cy + b, 3, C(green, 5)); px(s, cx + a + 1, cy + b - 1, C(bloom[0][0], 7)); }
+          px(s, cx - 3, cy - 2, C('water', 7)); px(s, cx - 2, cy - 2, C('water', 7));
+          bed(0.56, -0.5, 1); bed(-0.56, 0.6, 0);
+          // A blossoming tree at the back.
+          const [tx, ty] = P(s, -0.56, -0.56, 0);
+          for (let k = 0; k < 9; k++) { px(s, tx, ty - k, C('bark', 3)); px(s, tx - 1, ty - k, C('bark', 4)); }
+          for (const [a, b, r, n] of [[0, -14, 6, 4], [-3, -12, 4, 5], [3, -11, 4, 3], [-1, -17, 4, 6]]) ellipse(s, tx + a, ty + b, r, r * 0.8, C(rival ? 'moss' : 'heart', n));
+          box(g, 0.5, 0.42, 0.62, 0.82, 0, 3, { front: C(stone, 5), side: C(stone, 4), top: C(stone, 7) });
+        }
+        // Low hedges in front, open in the middle.
+        for (const [a, b] of [[-e, -0.24], [0.24, e]]) { hedge(g, a, e - w, b, e, 4, green); hedge(g, e - w, a, e, b, 4, green); }
+      },
+    };
+  };
+}
+const rect2 = (s, x, y, w, c) => { for (let k = 0; k < w; k++) px(s, x + k, y, c); };
+
+/** The statue: the player's god in stone on a stepped plinth. The figure follows how the god behaves:
+ * 'kind' holds up a sun with open arms, 'cruel' is horned and holds a bolt, 'calm' stands with a staff. */
+function playerStatue({ mood = 'calm' } = {}) {
+  return statueOn('stone', FIGURES[mood] ?? FIGURES.calm, { l: C('stone', 7), m: C('stone', 5), d: C('stone', 3), k: C('stone', 1), g: C('creature-accent', 6), G: C('creature-accent', 4) }, aprons.flags);
+}
+/** The rival's: a robed star-gazer in copper gone green. */
+const rivalStatue = () => statueOn(STONE_R, FIGURES.gazer, { l: C('copper', 6), m: C('copper', 4), d: C('copper', 2), k: C('copper', 1), g: C('clay', 7), G: C('clay', 5) }, aprons.cobbles);
+function statueOn(ramp, rows, key, ground) {
+  return {
+    apron: ground, body: [-0.34, -0.34, 0.34, 0.34, 26],
+    draw(g) {
+      const { s } = g;
+      box(g, -0.38, -0.38, 0.38, 0.38, 0, 3, { front: C(ramp, 5), side: C(ramp, 3), top: C(ramp, 6) });
+      box(g, -0.26, -0.26, 0.26, 0.26, 3, 12, { front: C(ramp, 5), side: C(ramp, 3), top: C(ramp, 6) });
+      box(g, -0.31, -0.31, 0.31, 0.31, 12, 14, { front: C(ramp, 6), side: C(ramp, 4), top: C(ramp, 7) });
+      if (g.clip < 14) return;
+      const [cx, cy] = P(s, 0, 0, 14), X = Math.round(cx) - (rows[0].length >> 1), Y = Math.round(cy) + 1;
+      rows.forEach((row, r) => { if (rows.length - r + 14 <= g.clip) [...row].forEach((ch, c) => { if (key[ch]) px(s, X + c, Y - rows.length + r, key[ch]); }); });
+    },
+  };
+}
+const FIGURES = {
+  kind: [
+    '.......g.......',
+    '....g.gGg.g....',
+    '.....gGGGg.....',
+    '....gGGlGGg....',
+    '.....gGGGg.....',
+    '.lm...gGg...md.',
+    '.lm..g.l.g..md.',
+    '.llm..lmd..mmd.',
+    '..lm..lmd..md..',
+    '..llm.lmd.mmd..',
+    '...lllmmmmdd...',
+    '....llmmmdd....',
+    '.....lmmmd.....',
+    '.....lmmmd.....',
+    '.....llmmd.....',
+    '....llmmmdd....',
+    '....lmmmmdd....',
+    '....lmmdmmd....',
+    '...llmmdmmdd...',
+    '...lmmmdmmmd...',
+    '...lmmddmmmd...',
+    '..llmmddmmmdd..',
+    '..lmmmmmmmddd..',
+  ],
+  calm: [
+    '...........gg..',
+    '.....lll..gGGg.',
+    '....llmmd.gGGg.',
+    '....lkmkd..gg..',
+    '....lmmmd..Gd..',
+    '.....lmd...Gd..',
+    '...lllmmdd.Gd..',
+    '..llmmmmmdmmd..',
+    '..lmlmmmmdmmd..',
+    '..lmlmmmmd.Gd..',
+    '..lmllmmmd.Gd..',
+    '..llmlmmmd.Gd..',
+    '...lmmmmmd.Gd..',
+    '....lmmmdd.Gd..',
+    '....lmmmdd.Gd..',
+    '....lmdmmd.Gd..',
+    '...llmdmmd.Gd..',
+    '...lmmdmmdd....',
+    '...lmmdmmmd....',
+    '...lmmddmmd....',
+    '..llmmddmmdd...',
+    '..lmmmmmmmdd...',
+  ],
+  cruel: [
+    '..k...........g',
+    '..kd.....dk..gG',
+    '..mkd...dkm.gG.',
+    '...mkmmmkm.gGG.',
+    '....lmmmd..gG..',
+    '....gkmgd.gGg..',
+    '....lmmmd.md...',
+    '.....kkk.mmd...',
+    '.llmmlmmdmd....',
+    'llmmmmmmmdd....',
+    'lm.lmmmmmd.....',
+    'lm.lmmmmdd.....',
+    'lmm.lmmmd......',
+    '.lm.lmmmd......',
+    '.kk.lmmdd......',
+    '...llmmmdd.....',
+    '...lmmkmmd.....',
+    '..llmmkmmdd....',
+    '..lmmdkdmmd....',
+    '..lmmdkkmmdd...',
+    '.llmmdkkdmmd...',
+    '.lmmmmmmmmdd...',
+  ],
+  gazer: [
+    '......g.....',
+    '.....gGg....',
+    '......g.....',
+    '....m..md...',
+    '....lm.md...',
+    '.....lmmd...',
+    '....llmdd...',
+    '....lmmd....',
+    '.....lmd....',
+    '...lllmmdd..',
+    '..llmmmmmd..',
+    '..lmlmmmdd..',
+    '...llmmmd...',
+    '...lmmdmd...',
+    '...lmmdmd...',
+    '..llmdmmdd..',
+    '..lmmdmmdd..',
+    '..lmdmmdmd..',
+    '.llmdmmdmdd.',
+    '.lmmmmmmmdd.',
+  ],
+};
+
+/** The shrine: a round open temple on steps, an ever-burning bowl inside, gold on the roof. */
+function playerShrine() {
+  const gold = (n) => C('creature-accent', n);
+  return {
+    apron: aprons.flags, body: [-0.7, -0.7, 0.7, 0.7, 29],
+    draw(g) {
+      const { s } = g;
+      [0.8, 0.64].forEach((r, k) => box(g, -r, -r, r, r, k * 3, k * 3 + 3, { front: C('stone', 5), side: C('stone', 3), top: mat.slab(6, 'stone') }));
+      const column = (x, y) => { box(g, x - 0.06, y - 0.06, x + 0.06, y + 0.06, 6, 27, { front: C('stone', 7), side: C('stone', 4), top: C('stone', 7) }); box(g, x - 0.09, y - 0.09, x + 0.09, y + 0.09, 6, 8, { front: C('stone', 6), side: C('stone', 4), top: C('stone', 7) }); };
+      column(-0.4, -0.4);
+      // The bowl of fire.
+      box(g, -0.13, -0.13, 0.13, 0.13, 6, 12, { front: C('stone', 4), side: C('stone', 2), top: gold(5) });
+      if (g.clip > 20) { const [a, b] = P(s, 0, 0, 13); ['..r..', '.rR..', '.RYr.', 'rYWR.', 'RYWYr', 'gggGG'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') px(s, a - 2 + c, b - 5 + r, { r: C('fire', 3), R: C('fire', 4), Y: C('fire', 5), W: C('fire', 7), g: gold(5), G: gold(3) }[ch]); })); }
+      column(0.42, -0.4); column(-0.4, 0.42); column(0.42, 0.12); column(0.12, 0.42);
+      box(g, -0.52, -0.52, 0.52, 0.52, 27, 30, { front: gold(5), side: gold(3), top: C('stone', 6) });
+      dome(g, 0, 0, 30, 0.43, 11, 'tile');
+      if (g.clip > 44) { const [a, b] = P(s, 0, 0, 44); ['.6.', '665', '554', '.4.'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') px(s, a - 1.5 + c, b - 2 + r, gold(Number(ch))); })); }
+      for (const [x, y] of [[-0.68, 0.84], [0.84, -0.68]]) lantern(g, 'y', y, x, 0);
+    },
+  };
+}
+
+/** The rival's shrine: a slim minaret and a small domed cell round a well of still water. */
+function rivalShrine() {
+  const wall = (b, d) => (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4 - d) : mat.blocks(b, STONE_R)(u, v, f, x, y));
+  return {
+    apron: aprons.cobbles, body: [-0.7, -0.7, 0.5, 0.36, 15],
+    draw(g) {
+      box(g, -0.82, -0.82, -0.46, -0.46, 0, 34, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
+      decal(g, 'y', -0.46, -0.64, 25, ARCHED, RIVAL_PANE); decal(g, 'x', -0.46, -0.64, 25, ARCHED, RIVAL_PANE_SIDE);
+      dome(g, -0.64, -0.64, 34, 0.17, 6);
+      box(g, -0.5, -0.7, 0.62, 0.3, 0, 15, { front: wall(5, 0), side: wall(3, 2), top: mat.slab(6, STONE_R) });
+      arch(g, 'y', 0.3, 0.06, 0.44, 0, 12);
+      decal(g, 'x', 0.62, -0.2, 5, TALL, RIVAL_PANE_SIDE);
+      dome(g, 0.06, -0.2, 15, 0.44, 12);
+      basin(g, 0.1, 0.68, 0.2, 2, STONE_R, 0);
+      cypress(g, -0.66, 0.5, 13); cypress(g, 0.8, 0.5, 13);
     },
   };
 }
@@ -705,6 +1210,11 @@ function rivalTemple() {
 const MODELS = {
   house: { player: playerHouse, rival: rivalHouse },
   store: { player: playerStore, rival: rivalStore },
+  villa: { player: playerVilla, rival: rivalVilla },
+  tavern: { player: playerTavern, rival: rivalTavern },
+  garden: { player: garden('player'), rival: garden('rival') },
+  statue: { player: playerStatue, rival: rivalStatue },
+  shrine: { player: playerShrine, rival: rivalShrine },
   mine: { player: mine('player'), rival: mine('rival') },
   temple: { player: playerTemple, rival: rivalTemple },
 };
@@ -757,6 +1267,16 @@ function scaffold(g, body, cut) {
 function lumber(g, x, y) {
   box(g, x - 0.18, y - 0.1, x + 0.18, y + 0.1, 0, 2, { front: C('bark', 4), side: C('bark', 2), top: C('bark', 6) });
   box(g, x - 0.14, y - 0.08, x + 0.16, y + 0.08, 2, 4, { front: C('bark', 3), side: C('bark', 2), top: C('bark', 5) });
+}
+
+/** What has been carried to a plot so far, by its front corner: planks, then logs, then cut stone. */
+function delivered(g, fw, fh, fed) {
+  const x = fw / 2 - 0.34, y = fh / 2 - 0.3;
+  if (fw > 1) {
+    if (fed > 1) logStack(g, x - 0.52, y - 0.1, 0.5);
+    if (fed > 2) for (const [dx, dy, z] of [[0, -0.62, 0], [0.18, -0.5, 0], [0.08, -0.58, 4]]) box(g, x + dx - 0.12, y + dy - 0.1, x + dx + 0.1, y + dy + 0.1, z, z + 4, { front: C('stone', 5), side: C('stone', 3), top: C('stone', 7) });
+  }
+  lumber(g, x, y);
 }
 
 /** Fallen charred beams and scattered rubble over a wreck. */
@@ -833,13 +1353,16 @@ function render(kind, model, opts) {
   const mass = createSprite(s0.w, s0.h, s0.ax, s0.ay);
   const g = ctx(mass);
   model.apron(ground, fw, fh);
-  if (stage === 'building') { g.clip = Math.round(model.body[4] * 0.45); g.jag = 2; }
+  // Footings, half the walls, all the walls: then the roof goes on and it is done.
+  if (stage === 'building') { g.clip = Math.round((model.body[4] - 4) * [0.3, 0.65, 1][opts.rise]); g.jag = opts.rise < 2 ? 2 : 0; }
   if (stage === 'wrecked') { g.clip = 7; g.jag = 5; }
   model.draw(g, { owner: opts.owner, char: stage === 'wrecked', empty: !!opts.empty });
 
   if (stage === 'blueprint') {
     const out = createSprite(s0.w, s0.h, s0.ax, s0.ay);
     stamp(out, ghost(ground, mass, fw, fh), 0, 0);
+    if (opts.fed) delivered(ctx(out), fw, fh, opts.fed);
+    if (opts.owner === 'rival') holdRamps(out);
     return trim(out);
   }
   if (stage === 'wrecked') {
@@ -983,6 +1506,58 @@ function cropRow(s, wy, half, growth, r) {
   }
 }
 
+// ---- streets and bundles -----------------------------------------------------------------------
+
+/** One tile of street, a ground diamond with its corner at the anchor. `m`: which neighbours are street
+ * too (bits: +x, +y, -x, -y, then the corners +x+y, -x+y, -x-y, +x-y). `st` 1 a faint line, 2 trodden
+ * earth, 3 cobbles. `v` 0-3 varies the wear. */
+function street({ m = 0, st = 2, v = 0, owner = 'player' } = {}) {
+  const s = createSprite(32, 16, 16, 0);
+  const half = st === 1 ? 0.17 : st === 2 ? 0.31 : 0.36, rival = owner === 'rival';
+  const bit = (k) => (m >> k) & 1;
+  /** Distance inside the street's edge at tile point (a, b), both from the tile's middle; under 0 outside. */
+  const inside = (a, b) => {
+    let d = half - Math.hypot(a, b) * 0.92;
+    if (bit(0) && a >= 0) d = Math.max(d, half - Math.abs(b));
+    if (bit(2) && a <= 0) d = Math.max(d, half - Math.abs(b));
+    if (bit(1) && b >= 0) d = Math.max(d, half - Math.abs(a));
+    if (bit(3) && b <= 0) d = Math.max(d, half - Math.abs(a));
+    // Four tiles in a square make a yard: the corner between them is filled too.
+    for (const [k, p, q, i, j] of [[4, 1, 1, 0, 1], [5, -1, 1, 2, 1], [6, -1, -1, 2, 3], [7, 1, -1, 0, 3]])
+      if (bit(k) && bit(i) && bit(j) && a * p >= 0 && b * q >= 0) d = Math.max(d, half);
+    return d;
+  };
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+    const p = (x + 0.5 - 16) / 16, q = (y + 0.5) / 8, a = (q + p) / 2 - 0.5, b = (q - p) / 2 - 0.5;
+    if (Math.abs(a) > 0.5 || Math.abs(b) > 0.5) continue;
+    const n = hash(x >> 1, y, 31 + v), d = inside(a, b) - (n % 5) * 0.014;
+    if (d < 0) continue;
+    let c;
+    if (st === 1) c = hash(x >> 2, y >> 1, 77 + v) % 7 === 0 ? 0 : C('dirt', 5);
+    else if (st === 2) c = d < 0.05 ? C('dirt', 4) : C('dirt', n % 17 === 0 ? 4 : n % 23 === 0 ? 6 : 5);
+    else {
+      // Cobbles: short rows of rounded stones, every other row set half a stone along.
+      const row = Math.floor((a + 0.5) * 8), col = Math.floor((b + 0.5) * 6 + (row % 2) / 2), fr = ((a + 0.5) * 8) % 1, fc = ((b + 0.5) * 6 + (row % 2) / 2) % 1;
+      const tone = hash(row, col, 57 + v) % 6, ramp = rival ? STONE_R : 'stone', base = rival ? 5 : 4;
+      if (d < 0.04) c = rival ? C(STONE_R, 3) : C('dirt', 4);
+      else if (fr < 0.2 || fc < 0.16) c = rival ? C(STONE_R, 4) : C('stone', 3);
+      else c = C(ramp, base + (tone === 0 ? -1 : tone === 1 ? 1 : 0));
+    }
+    if (c) s.data[y * 32 + x] = c;
+  }
+  if (rival && st < 3) for (let i = 0; i < s.data.length; i++) if (s.data[i]) s.data[i] = C(STONE_R, shadeOfIndex(s.data[i]) - 1);
+  return s;
+}
+
+/** The bundle on the back of someone moving house: a knotted cloth, a rolled blanket on top. */
+function bundle({ v = 0 } = {}) {
+  const [ramp, b] = [['cloth-rival', 4], ['clay', 5], ['ui-parchment', 5]][v % 3];
+  const key = { l: C(ramp, b + 2), m: C(ramp, b), d: C(ramp, b - 2), k: C('ui-ink', 1), r: C('clay', 6), R: C('clay', 3) };
+  const s = createSprite(8, 8, 4, 7);
+  ['..kk....', '.rrrrR..', '.RrrRR..', '.llmmd..', 'llmkmmd.', 'lmmmmdd.', '.mmmmd..'].forEach((row, y) => [...row].forEach((ch, x) => { if (key[ch]) px(s, x, y, key[ch]); }));
+  return outline(s, C('ui-ink', 0));
+}
+
 // ---- exports -----------------------------------------------------------------------------------
 
 function normalize(opts = {}) {
@@ -991,12 +1566,16 @@ function normalize(opts = {}) {
     stage: STAGES.includes(opts.stage) ? opts.stage : 'done',
     growth: opts.growth,
     empty: opts.empty ? true : undefined,
-    look: Number.isInteger(opts.look) ? ((opts.look % LOOKS.length) + LOOKS.length) % LOOKS.length : 0,
+    rise: Number.isInteger(opts.rise) ? Math.max(0, Math.min(2, opts.rise)) : 1,
+    fed: Number.isInteger(opts.fed) ? Math.max(0, Math.min(3, opts.fed)) : 0,
+    mood: FIGURES[opts.mood] ? opts.mood : 'calm',
+    look: Number.isInteger(opts.look) ? Math.max(0, opts.look) : 0,
   };
 }
 
 const building = (kind) => (opts) => {
   const o = normalize(opts);
+  o.look %= LOOK_COUNT[kind]?.[o.owner] ?? 1;
   return render(kind, MODELS[kind][o.owner](o), o);
 };
 
@@ -1008,6 +1587,13 @@ export const sprites = {
   store: building('store'),
   mine: building('mine'),
   temple: building('temple'),
+  villa: building('villa'),
+  tavern: building('tavern'),
+  garden: building('garden'),
+  statue: building('statue'),
+  shrine: building('shrine'),
+  street,
+  bundle,
   field: (opts) => field(normalize(opts)),
 };
 
@@ -1019,6 +1605,13 @@ for (const owner of ['player', 'rival']) {
   for (const stage of ['blueprint', 'building', 'wrecked']) fieldPv.push({ owner, stage, growth: 0 });
 }
 export const previews = {
-  house: [...allStages, ...[1, 2, 3].flatMap((look) => STAGES.map((stage) => ({ owner: 'player', stage, look })))], store: allStages, temple: allStages, field: fieldPv,
+  house: [...allStages, ...[1, 2, 3, 4, 5, 6].flatMap((look) => STAGES.map((stage) => ({ owner: 'player', stage, look }))), ...[1, 2, 3].map((look) => ({ owner: 'rival', stage: 'done', look }))],
+  store: allStages, temple: allStages, field: fieldPv,
+  villa: [...allStages, { owner: 'player', stage: 'done', look: 1 }, { owner: 'rival', stage: 'done', look: 1 }, ...[0, 2].map((rise) => ({ owner: 'player', stage: 'building', rise })), { owner: 'player', stage: 'blueprint', fed: 3 }],
+  tavern: allStages, shrine: allStages,
+  garden: [...allStages, { owner: 'player', stage: 'done', look: 1 }, { owner: 'rival', stage: 'done', look: 1 }],
+  statue: [...allStages, { owner: 'player', stage: 'done', mood: 'kind' }, { owner: 'player', stage: 'done', mood: 'cruel' }],
+  street: ['player', 'rival'].flatMap((owner) => [1, 2, 3].flatMap((st) => [0b0101, 0b0011, 0b11111111].map((m) => ({ m, st, owner })))),
+  bundle: [0, 1, 2].map((v) => ({ v })),
   mine: ['player', 'rival'].flatMap((owner) => [{ owner, stage: 'done' }, { owner, stage: 'done', empty: true }]),
 };
