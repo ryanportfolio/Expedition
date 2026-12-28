@@ -89,7 +89,8 @@ export function createLight() {
   let kept = [], keptFor = '', walked = new Int32Array(1024); // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
   const still = [], moving = [];
   let glow = new Uint8Array(0), glowRuns = [], glowFor = '', added = null, addedFor = -1; // summed ring brightness per pixel, kept like the shadows
-  let edge = null, edgeW = 0, edgeH = 0;
+  let edge = null, edgeIn = null; // the vignette of this view size, and the view buffer its factors were copied into
+  const edges = new Map(); // `w,h` -> vignette, for the sizes the zoom steps go through
   let now = EVENING;
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
   let gloom = null; // [r, g, b] shares a miracle leaves of the daylight, or null
@@ -136,9 +137,10 @@ export function createLight() {
     shadows(ctx, items, outside = []) {
       still.length = moving.length = 0;
       if (now.depth <= 0.02) return;
-      const { buf, w, h } = ctx;
+      const { buf, w, h } = ctx, fast = ctx.view?.fast;
       const [kr, kg, kb] = SHADE.map((k) => Math.round(256 * (1 - (1 - k) * now.depth)));
       const darken = (from, to) => {
+        if (fast) { fast.scale(from, to - from, kr, kg, kb); return; }
         for (let i = from; i < to; i++) {
           const c = buf[i]; // each channel is scaled in place, so nothing is shifted down and up again
           buf[i] = 0xff000000 | ((Math.imul((c >>> 8) & 0xff00, kb)) & 0xff0000) | (((c >>> 8) & 255) * kg & 0xff00) | (((c & 255) * kr) >> 8);
@@ -233,7 +235,7 @@ export function createLight() {
     },
 
     /** Shadows of clouds drifting over everything in the view; none at night. seconds: time of day. */
-    clouds({ buf, w, h, camX, camY }, seconds) {
+    clouds({ buf, w, h, camX, camY, view }, seconds) {
       const deep = CLOUD.shade * now.depth;
       if (deep < 0.03) return;
       const [fw, fh] = CLOUD.field, wrap = (v, n) => ((v % n) + n) % n;
@@ -246,7 +248,9 @@ export function createLight() {
           for (const rows of cloudShapes[k]) for (let r = 0; r < rows.length; r += 3) {
             const y = Y + rows[r];
             if (y < 0 || y >= h) continue;
-            for (let i = y * w + Math.max(0, X + rows[r + 1]), end = y * w + Math.min(w, X + rows[r + 2]); i < end; i++) {
+            const from = y * w + Math.max(0, X + rows[r + 1]), end = y * w + Math.min(w, X + rows[r + 2]);
+            if (view?.fast) { if (end > from) view.fast.scale(from, end - from, f, f, fb); continue; }
+            for (let i = from; i < end; i++) {
               const c = buf[i];
               buf[i] = 0xff000000 | ((Math.imul((c >>> 16) & 255, fb) << 8) & 0xff0000) | (Math.imul((c >>> 8) & 255, f) & 0xff00) | (Math.imul(c & 255, f) >>> 8);
             }
@@ -256,26 +260,41 @@ export function createLight() {
     },
 
     /** Darkens the view toward its edges. */
-    vignette({ buf, w, h }) {
+    vignette({ buf, w, h, view }) {
       if (!light.edges) return;
-      if (!edge || edgeW !== w || edgeH !== h) {
-        edgeW = w; edgeH = h;
-        edge = { at: [], k: new Uint16Array(w * h) }; // runs of pixels to darken, and each pixel's factor of 256
-        for (let y = 0; y < h; y++) for (let x = 0, open = -1; x <= w; x++) {
-          const d = Math.hypot((x + 0.5) / w * 2 - 1, (y + 0.5) / h * 2 - 1);
-          const t = Math.min(1, Math.max(0, (d - EDGE.from) / (EDGE.to - EDGE.from)));
-          const level = Math.round(t * t * STEPS);
-          const on = x < w && level > 0;
-          if (on) edge.k[y * w + x] = Math.round(256 * (1 - (EDGE.dark * level) / STEPS));
-          if (on && open < 0) open = y * w + x;
-          else if (!on && open >= 0) { edge.at.push(open, y * w + x); open = -1; }
-        }
+      light.prepare(w, h);
+      const { at, k } = edge, fast = view?.fast;
+      if (fast) {
+        if (edgeIn !== fast) { edgeIn = fast; fast.factors.set(k); }
+        for (let r = 0; r < at.length; r += 2) fast.scaleBy(at[r], at[r + 1] - at[r]);
+        return;
       }
-      const { at, k } = edge;
       for (let r = 0; r < at.length; r += 2) for (let i = at[r], end = at[r + 1]; i < end; i++) {
         const c = buf[i], f = k[i]; // red and blue in one multiplication
         buf[i] = 0xff000000 | ((Math.imul(c & 0xff00ff, f) >>> 8) & 0xff00ff) | ((((c >>> 8) & 255) * f) & 0xff00);
       }
+    },
+
+    /** Works out the vignette of a view size ahead of time: a few milliseconds that would otherwise fall
+     * in the frame of a zoom step. */
+    prepare(w, h) {
+      const key = `${w},${h}`;
+      edge = edges.get(key);
+      if (edge) return;
+      if (edges.size > 7) edges.clear();
+      const at = [], k = new Uint8Array(w * h); // runs of pixels to darken, and each pixel's factor of 256
+      for (let y = 0; y < h; y++) {
+        const v = (y + 0.5) / h * 2 - 1;
+        let open = -1;
+        for (let x = 0; x < w; x++) {
+          const u = (x + 0.5) / w * 2 - 1, d = Math.sqrt(u * u + v * v);
+          const t = d <= EDGE.from ? 0 : Math.min(1, (d - EDGE.from) / (EDGE.to - EDGE.from)), level = Math.round(t * t * STEPS);
+          if (level > 0) { k[y * w + x] = Math.round(256 * (1 - (EDGE.dark * level) / STEPS)); if (open < 0) open = y * w + x; }
+          else if (open >= 0) { at.push(open, y * w + x); open = -1; }
+        }
+        if (open >= 0) at.push(open, y * w + w);
+      }
+      edges.set(key, (edge = { at, k }));
     },
   };
 

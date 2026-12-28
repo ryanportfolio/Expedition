@@ -58,7 +58,7 @@ export function createRenderer(game) {
     },
     render() {
       const { display, camera, world, fx, systems } = game;
-      if (view.w !== display.w || view.h !== display.h) view = createViewBuffer(display.w, display.h);
+      if (view.w !== display.w || view.h !== display.h) view = createViewBuffer(display.w, display.h, true);
       // In the real-time loop the motion layer gives the camera and every drawn position.
       const motion = game.motion?.enabled ? game.motion : null;
       const at = motion ? motion.camera() : camera;

@@ -54,8 +54,8 @@ export function glow(x, y, r, c, k = 0.5) {
   }
 }
 
-// Two more of the painter's own methods, the same way: each() visits the pixels of a box and blendPx()
-// lays a translucent one. An effect that is not rotated (cs 1, sn 0: every one here) needs no rotation
+// Three more of the painter's own methods, the same way: each() visits the pixels of a box, add() lights
+// one and blendPx() lays a translucent one. An effect that is not rotated (cs 1, sn 0: every one here) needs no rotation
 // worked out for each pixel, and (dx * 1 + dy * 0) * fx is exactly dx * fx.
 const eachTurned = Painter.prototype.each;
 function each(x0, y0, x1, y1, fn) {
@@ -67,6 +67,15 @@ function each(x0, y0, x1, y1, fn) {
     const ly = sy + 0.5 - ty;
     for (let sx = sx0; sx <= sx1; sx++) fn((sx + 0.5 - tx) * fx, ly, sx, sy);
   }
+}
+function add(sx, sy, c, k = 1) {
+  k *= this.fade * this.lightK;
+  if (k <= 0.004) return;
+  const x = sx - this.ox, y = sy - this.oy;
+  if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+  const i = y * this.w + x, d = this.L[i];
+  const r = (d & 255) + (c & 255) * k, g = ((d >>> 8) & 255) + ((c >>> 8) & 255) * k, b = ((d >>> 16) & 255) + ((c >>> 16) & 255) * k;
+  this.L[i] = 0xff000000 | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r);
 }
 function blendPx(sx, sy, c, a) {
   a *= this.fade;
@@ -82,5 +91,5 @@ function blendPx(sx, sy, c, a) {
 
 /** Puts these on pixelfx's Painter, for every effect. */
 export function installGlow() {
-  Object.assign(Painter.prototype, { glow, each, blendPx });
+  Object.assign(Painter.prototype, { glow, each, blendPx, add });
 }

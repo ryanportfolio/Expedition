@@ -66,7 +66,9 @@ export function glow(ctx, cx, cy, rx, ry, r, g, b) {
   const x0 = Math.max(0, rx - cx), x1 = Math.min(W, w - cx + rx);
   for (let y = Math.max(0, ry - cy), end = Math.min(2 * ry + 1, h - cy + ry); y < end; y++) {
     const row = y * W, out = (cy - ry + y) * w + cx - rx;
-    for (let x = x0; x < x1; x++) {
+    let edge = 0;
+    while (edge < rx && !t[row + edge]) edge++; // the corners of the box hold nothing, the same on both sides
+    for (let x = Math.max(x0, edge), stop = Math.min(x1, W - edge); x < stop; x++) {
       const k = t[row + x];
       if (!k) continue;
       const i = k >> 5, c = buf[out + x], R = (c & 255) + AR[i], G = ((c >>> 8) & 255) + AG[i], B = ((c >>> 16) & 255) + AB[i];
