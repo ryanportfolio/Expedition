@@ -10,11 +10,12 @@
 // 95th percentile and the largest of those per-frame minimums.
 //
 // Every version draws the same frames of the same seed, so the tool also compares the pictures: a hash
-// of the game view and of the interface layer for every frame, against the first version listed.
+// of the game view and of the interface layer for every frame, against the version listed before it.
 // `frames differ` must be 0 for a change that should not show. Versions whose sims differ are not
 // comparable that way, and the count says so.
 //
-// Groups of scenes: open (the first view), town (after --minutes of play, default 16: scale 2, 3 and 6,
+// Groups of scenes: first (a new player's first minute in a fresh page, nothing warmed up beyond what the
+// game warms itself: title, start, click, zoom steps, each miracle, dusk), open (the first view), town (after --minutes of play, default 16: scale 2, 3 and 6,
 // night, 2880x1620, panning, a jump across the island, zoom steps), storm (the same town with rain, fire
 // and a meteor, at 1920x1080 and 2880x1620), city (720 people in view, quiet and in the same storm),
 // crowd (sim ticks only, with 100, 300 and 720 people). --jobs processes run side by side (default 3):
@@ -33,7 +34,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SELF = fileURLToPath(import.meta.url);
-const o = { root: 'now=.', rounds: 3, frames: 120, groups: 'open,town,storm,city,crowd', minutes: 16, jobs: 3, json: null, child: null, group: null, probe: 0, pics: 1 };
+const o = { root: 'now=.', rounds: 3, frames: 120, groups: 'first,open,town,storm,city,crowd', minutes: 16, jobs: 3, json: null, child: null, group: null, probe: 0, pics: 1 };
 for (let i = 2; i < process.argv.length; i += 2) {
   const k = process.argv[i].replace(/^--/, ''), v = process.argv[i + 1];
   if (!(k in o) || v === undefined) throw new Error(`bad argument ${process.argv[i]}`);
@@ -51,6 +52,10 @@ async function child() {
   // Enough of a page for the game to think it has a canvas.
   globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
   const canvas = () => ({ style: {}, width: 0, height: 0, getContext: () => ({ putImageData() {} }), setAttribute() {}, after() {}, ownerDocument: { createElement: canvas } });
+  // Vite registers the painters in a build; without them every sprite is the same small placeholder.
+  const { registerPainters } = await at('src/art/registry.js');
+  const art = path.resolve(o.child, 'src/art/painters');
+  for (const f of fs.readdirSync(art).filter((n) => n.endsWith('.js')).sort()) registerPainters(await import(pathToFileURL(path.join(art, f)).href));
   const { createGame } = await at('src/game.js');
   const game = createGame({ seed: 1, canvas: canvas(), store: null });
   const out = {};
@@ -171,6 +176,28 @@ async function child() {
       out[`tick, ${pop} people`] = { frames: ticks, pics: [pic], people: g.world.query({ kind: 'villager' }).length };
     }
   } else {
+    if (o.group === 'first') { // as main.js boots
+      window(1920, 1080, 3);
+      systems.village.setup();
+      lookHome();
+      game.state ??= {};
+      game.state.screen = 'title';
+      motion.enable();
+      instrument();
+      const M = systems.miracles, s = game.input.synth, one = { warm: 0, n: 60 };
+      const cast = (m, dx, dy) => { try { M.cast(m, home().x + dx, home().y + dy, { free: true }); } catch { /* not in this version */ } };
+      const once = (fn) => ({ ...one, before: (i) => { if (i === 0) fn(); } });
+      scene('first: load to the first picture', { warm: 0, n: 2 });
+      scene('first: title', { warm: 0, n: 240 });
+      scene('first: start', once(() => { game.state.screen = 'play'; game.events.emit('game-start', {}); systems.creature.setup(); lookHome(); }));
+      scene('first: hand and click', { ...one, before: (i) => { if (i === 0) s.move(320, 180); if (i === 20) s.down(); if (i === 24) s.up(); } });
+      scene('first: zoom steps', { warm: 0, n: 90, before: (i) => { if (i % 15 === 0) s.wheel(i < 15 || i > 60 ? 100 : -100); } });
+      window(1920, 1080, 3); lookHome();
+      for (const [m, x, y] of [['rain', 3, 3], ['fire', -4, 5], ['heal', 0, 1], ['bounty', 2, -3], ['lightning', 6, 5], ['meteor', -6, -6]]) scene(`first: ${m}`, { warm: 0, n: 100, before: (i) => { if (i === 0) cast(m, x, y); } });
+      scene('first: dusk', once(() => hour(0.15)));
+      fs.writeFileSync(o.json, JSON.stringify(out));
+      return;
+    }
     start();
     instrument();
     const M = systems.miracles, cast = (m, x, y) => { try { return M.cast(m, x, y, { free: true }); } catch { return false; } };
@@ -251,9 +278,10 @@ async function parent() {
   const report = {};
   for (const [scene, by] of Object.entries(got)) {
     console.log(`\n${scene}`);
-    const first = by[roots[0].name];
+    let first = null, s = null;
     for (const { name } of roots) {
-      const s = by[name];
+      first = s ?? first; // the version listed before this one
+      s = by[name];
       if (!s) continue;
       const keys = new Set(s.runs.flatMap((r) => r.flatMap((f) => Object.keys(f))));
       const n = s.runs[0].length, stat = {};
@@ -261,7 +289,7 @@ async function parent() {
         const best = Array.from({ length: n }, (_, i) => Math.min(...s.runs.map((r) => r[i][k] ?? 0)));
         stat[k] = { median: pct(best, 50), p95: pct(best, 95), max: Math.max(...best), mean: best.reduce((a, b) => a + b, 0) / n };
       }
-      const differ = s === first || first.pics.length !== s.pics.length ? null : s.pics.filter((p, i) => p !== first.pics[i]).length;
+      const differ = !first || first.pics.length !== s.pics.length ? null : s.pics.filter((p, i) => p !== first.pics[i]).length;
       (report[scene] ??= {})[name] = { stat, people: s.people, sprites: s.sprites, area: s.area, alloc: s.alloc, differ, steady: s.steady };
       const f = stat.frame, t = (v) => v.toFixed(2);
       const parts = Object.entries(stat).filter(([k, v]) => k !== 'frame' && v.mean > 0.03).sort((a, b) => b[1].mean - a[1].mean).map(([k, v]) => `${k} ${t(v.mean)}/${t(v.max)}`);
