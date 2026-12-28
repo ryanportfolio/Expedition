@@ -214,9 +214,22 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(V.ship.state?.phase === 'building', `after the feast people begin a ship by themselves (${V.ship.state?.phase})`);
   for (let i = 0; i < 40 && !V.ship.state.hands.some((o) => o.step === 2); i++) run(a, 1);
   check(V.ship.state.hands.some((o) => o.step === 2), 'carpenters hammer on the jetty');
+  { // what the hand puts down or throws there goes into it, and the giant comes to help
+    const p = V.ship.spot(), was = V.ship.state.progress, [t, u, far] = a.world.query({ kind: 'tree' }).filter((o) => (o.growth ?? 1) >= 1);
+    a.world.move(t, p.x, p.y, 3);
+    check(V.ship.takes(t, p.x, p.y) && !V.ship.takes(t, p.x - 14, p.y), 'the ship takes a tree held over it, and not from afar');
+    a.events.emit('release', { entityId: t.id, kind: 'tree', x: p.x, y: p.y, z: 3, thrown: false });
+    a.events.emit('landed', { entityId: u.id, kind: 'tree', x: p.x + 2, y: p.y, z: 0, speed: 9, water: true, thrown: true });
+    a.events.emit('landed', { entityId: far.id, kind: 'tree', x: p.x - 14, y: p.y, z: 0, speed: 9, water: false, thrown: true });
+    run(a, 2);
+    check(!a.world.get(t.id) && !a.world.get(u.id) && a.world.get(far.id) && V.ship.state.progress > was + 0.18, `two trees make the bar jump (${was.toFixed(2)} to ${V.ship.state.progress.toFixed(2)})`);
+    let helped = false;
+    for (let i = 0; i < 60 && !helped && V.ship.state.phase === 'building'; i++) { cs.rest(); run(a, 1); helped = cs.errand === 'ship'; }
+    check(helped, 'the giant lends a hand when it is idle');
+  }
   let secs = 0;
   while (V.ship.state.phase === 'building' && secs < 400) { run(a, 5); secs += 5; }
-  check(V.ship.state.phase === 'ready' && secs >= 60 && secs <= 260, `it is ready in a few minutes (${secs} s)`);
+  check(V.ship.state.phase === 'ready' && secs >= 10 && secs <= 160, `it is ready in a few minutes (${secs} s)`);
   run(a, 20);
   check(V.ship.state.phase === 'ready' && people(a).length > 20, 'and waits for as long as the player likes');
   for (let i = 0; i < 4; i++) cs.brain.recordAction('water:field', cs.time);
@@ -232,14 +245,18 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   same(a, b, `saved while boarding (${V.ship.state.aboard.length} aboard)`);
   run(a, 4); run(b, 4);
   same(a, b, 'and boarding goes on the same');
-  for (let i = 0; i < 80 && !V.atSea; i++) run(a, 1);
+  let sails = 0;
+  while (!V.atSea && sails < 60) { run(a, 1); sails++; }
+  check(16 + sails <= 29, `it is off within 20 s of the call, whoever dawdles, and out of sight 7 s later (${16 + sails} s)`);
   check(V.atSea && a.state.screen === 'crossing', 'it sails');
   run(a, 1);
   const aboard = V.ship.state.aboard.length;
   check(aboard >= Math.min(20, before - 6), `with ${aboard} people of ${before}`);
   check(a.world.island === 1 && !a.state.won && a.state.belief === 0, 'to the next island, which has not been won');
   check(!a.saves.now(), 'nothing is saved at sea');
-  for (let i = 0; i < 70 && (V.atSea || a.state.scene); i++) run(a, 1);
+  let blew = 0;
+  for (let i = 0; i < 70 && (V.atSea || a.state.scene); i++) { run(a, 1); blew = Math.max(blew, V.nature.storm); }
+  check(blew > 0.8 && a.world.query({ kind: 'rock' }).some((r) => r.snow), `the first thing they meet is the weather, and snowballs (${blew.toFixed(2)})`);
   check(people(a).length >= aboard && people(a).every((v) => a.systems.village.sim.paths.walkable(Math.floor(v.x), Math.floor(v.y))), `everybody is ashore on dry land (${people(a).length})`);
   const g = cs.entity;
   check(g && a.systems.village.sim.paths.walkable(Math.floor(g.x), Math.floor(g.y)), 'the giant too');

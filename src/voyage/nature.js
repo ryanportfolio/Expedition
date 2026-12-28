@@ -6,6 +6,10 @@
 //   eruption   the mountain rumbles and smokes, then throws glowing rocks: most into the wild, some to a
 //              town's edge, where they set trees alight. Each leaves a lump of ore. Rain puts it all out
 //
+// Whoever comes ashore gets a taste of it at once (foretaste): it blows across the beach, or the mountain
+// throws two rocks beside the town. That does no harm to the crops. A snowy shore has snowballs on it, for the hand: they burst
+// where they land, and put out what burns there.
+//
 // Part of the sim: draws from game.rng and is saved. Events out: `nature { kind, phase }`, phase 'warn',
 // 'on' or 'over'.
 import { getSprite } from '../art/registry.js';
@@ -15,6 +19,7 @@ const KINDS = {
   dryWind: { wait: [150, 230], warn: 5, on: 24 },
   eruption: { wait: [170, 260], warn: 8, on: 13, rocks: 7 },
 };
+const TASTE = 9; // seconds the first taste lasts
 const FALL = 1.6; // seconds a glowing rock is in the air
 
 export function createNature(game) {
@@ -63,7 +68,50 @@ export function createNature(game) {
     events.emit('landed', { entityId: -1, speed: 14, kind: 'rock', x: r.x, y: r.y, z: world.heightAt(r.x, r.y), water: false, by: 'nature' });
   }
 
+  // ---- the first minute ashore
+
+  const dry = (x, y) => { const t = world.tile(Math.floor(x), Math.floor(y)); return !!t && t.ground >= 2 && t.ground <= 4 && sim().paths.walkable(t.tx, t.ty) && !sim().buildingOn(t.tx, t.ty); };
+  /** An open spot between `from` and `to` tiles from (x, y), clear of everybody by `room`, or null. `behind`: up the
+   * screen from it, where the view has it in full. */
+  function beside(x, y, from, to, room, behind = false) {
+    for (let i = 0; i < 40; i++) {
+      const a = game.rng.next() * 6.2832, d = from + game.rng.next() * (to - from), px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+      if ((behind && px + py > x + y + 1) || !dry(px, py) || world.query({ kind: 'building', x: px, y: py, r: 2 + room }).length || world.query({ kind: 'villager', x: px, y: py, r: room }).length || world.query({ kind: 'creature', x: px, y: py, r: room + 0.6 }).length) continue;
+      return { x: px, y: py };
+    }
+    return null;
+  }
+  function foretaste({ x, y }) {
+    if (!KINDS[world.nature] || !sim()) return;
+    s = { kind: world.nature, phase: 'calm', t: 0, level: 0, falling: [], next: 0, taste: TASTE, at: { x, y } };
+    s.t = wait();
+    events.emit('nature', { kind: s.kind, phase: 'taste' });
+    if (world.sky === 'snow') for (let i = 0; i < 5; i++) {
+      const p = beside(x, y, 3, 6.5, 0.6);
+      if (p) world.spawn('rock', { ...p, z: world.heightAt(p.x, p.y), vx: 0, vy: 0, vz: 0, size: 1, grabbable: true, hp: 1, snow: true, sprite: getSprite('snowball') });
+    }
+  }
+  function tasting(dt) {
+    const was = s.taste, past = (t) => TASTE - was < t && TASTE - s.taste >= t;
+    s.taste = Math.max(0, was - dt);
+    if (s.kind !== 'eruption') { if (past(4.6)) folk(0.6, null, null, [['cower', 1.4, null], ['cheer', 1, null]]); return; }
+    if (past(0.8) || past(3.4)) game.motion.shake(1.2, s.at.x, s.at.y, 0);
+    for (const t of [1.6, 4.4]) if (past(t)) {
+      const p = beside(s.at.x, s.at.y, 4.5, 8.5, 2.2, true);
+      if (p) { s.falling.push({ ...p, t: FALL }); game.systems.miracles.show.meteor(p.x, p.y, FALL); }
+    }
+  }
+  events.on('landed', ({ entityId, x, y, speed = 0 } = {}) => { // a snowball bursts
+    const e = world.get(entityId);
+    if (!e?.snow || speed < 4) return;
+    world.remove(e.id);
+    game.motion.dust(x, y, world.heightAt(x, y), { n: 9, power: 1.2 });
+    for (const o of world.query({ x, y, r: 2.6 })) if (o.burning > 0) o.burning = 0;
+    for (const v of world.query({ kind: 'villager', x, y, r: 3 })) if (v.hp > 0 && !v.held && !v.inside && sim()) sim().feel(v, x, y, [['point', 0.4, 'shout'], ['cheer', 1.4, v.id % 2 ? 'heart' : 'note']], (v.id % 4) * 0.1);
+  });
+
   return {
+    foretaste,
     get state() { return s; },
     /** How hard it blows, 0 to 1, for the weather. */
     get storm() { return s && s.kind !== 'eruption' ? s.level : 0; },
@@ -80,7 +128,8 @@ export function createNature(game) {
       if (s?.kind !== kind) { s = { kind, phase: 'calm', t: 0, level: 0, falling: [], next: 0 }; s.t = wait(); }
       const K = KINDS[kind], was = s.t;
       if (!(quiet && s.phase === 'calm')) s.t -= dt;
-      const goal = s.phase === 'on' ? 1 : s.phase === 'warn' ? 0.35 : 0;
+      if (s.taste > 0) tasting(dt);
+      const goal = s.phase === 'on' ? 1 : s.taste > 2.5 ? 0.95 : s.phase === 'warn' ? 0.35 : 0;
       s.level += Math.max(-dt / 5, Math.min(dt / 3, goal - s.level));
       for (const r of s.falling) if ((r.t -= dt) <= 0) land(r);
       if (s.falling.some((r) => r.t <= 0)) s.falling = s.falling.filter((r) => r.t > 0);

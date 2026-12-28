@@ -80,16 +80,27 @@ export function drawGoal(c, r, v) {
 
 /** The next goal once they are won: the ship, how far along it is, and who is aboard. */
 function drawShip(c, r, s) {
-  ribbon(c, s.ready ? 'Ready to sail' : 'A ship', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
+  ribbon(c, s.boarding ? 'All aboard' : s.ready ? 'Ready to sail' : 'A ship', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
   const sp = getSprite('ship', { stage: 4, sail: true, mark: 'calm', flap: 1 });
   thumb(c, halved(sp), { x: r.x - 17, y: r.y - 10, w: 48, h: 44 });
   const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - 14, h: GOAL.bar.h }, fill = barFill(s.progress, 1, b.w);
   bar(c, b, [[fill, s.ready ? GOLD : GREEN]]);
-  if (s.ready) for (let i = 0, n = Math.min(13, s.seats >> 1), w = Math.floor(b.w / n); i < n; i++) { // a place for every two
+  const room = b.w - (s.giant ? 22 : 0);
+  if (s.ready) for (let i = 0, n = Math.max(1, Math.min(13, Math.ceil(s.seats / 2))), w = Math.min(12, Math.floor(room / n)); i < n; i++) { // a place for every two
     if (s.aboard > i * 2) icon(c, 'person', b.x + i * w, r.y + 20); else round(c, b.x + i * w + 2, r.y + 23, 3, 3, 1, PAPER[3]);
   }
+  if (s.ready && s.giant) { // the giant's own place, with its face: pale until it is aboard
+    const f = giantFace(s.look), x = b.x + b.w - 19;
+    round(c, x, r.y + 15, 20, 17, 3, s.giant === 'aboard' ? GOLD[2] : PAPER[3]);
+    round(c, x + 1, r.y + 16, 18, 15, 2, s.giant === 'aboard' ? SKY : PAPER[5]);
+    picture(c, f, x + 1, r.y + 16 + (s.giant === 'coming' && s.beat ? 1 : 0), crop(f, 18, 15, 1), s.giant === 'aboard' ? {} : { lut: faded(c.lut) });
+  }
+  if (s.boarding) { const q = shipCross(r); round(c, q.x, q.y, q.w, q.h, 2, s.hot ? CLAY[2] : PAPER[4]); icon(c, 'close', q.x + 3, q.y + 3); }
   return { rect: b, fill, impress: fill, scare: 0 };
 }
+/** The cross that calls everybody back off the ship, on its card r. */
+export const shipCross = (r) => ({ x: r.x + r.w - 14, y: r.y - 1, w: 11, h: 11 });
+const giantFace = (look) => halved(getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: look }));
 
 export function drawButton(c, r, name, hot) {
   paper(c, r, { r: 6, rule: false });

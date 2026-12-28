@@ -41,6 +41,10 @@ export default async function voyage(t, game) {
   input.synth.down(0); input.synth.up(0);
   t.step(1 / 30);
   t.assert(V.ship.state.phase === 'boarding', `a click on the ship calls everybody (${V.ship.state.phase})`);
+  t.step(1.2);
+  input.synth.down(0); input.synth.up(0);
+  t.step(1 / 30);
+  t.assert(V.ship.state.phase === 'boarding' && V.ship.state.t > 7, `a second click hurries them (${V.ship.state.phase}, ${V.ship.state.t.toFixed(1)} s)`);
   input.synth.move(4, 200);
   until(() => V.ship.state.giant === 'aboard', 60);
   look();

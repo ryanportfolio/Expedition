@@ -2,6 +2,7 @@
 export const CREATURE = {
   walkSpeed: 2, // tiles per second before brain.speedMult (weak halves it)
   maxStep: 2, // largest tile height change one step may cross (villagers: 1)
+  dash: 3.4, // times walking speed when the ship calls
   hurry: 1.4, // times that when the player has sent it somewhere, or for a fire (never while weak)
   helloTime: 1.6, // seconds it waves when it first arrives
   thinkTime: 0.8, // seconds it stands and looks at what it has chosen before it sets off

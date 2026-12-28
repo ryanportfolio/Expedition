@@ -846,6 +846,7 @@ export function create(game) {
       const to = e.owner === 'player' ? sim()?.dropPlace(e, hand.x, hand.y) : null;
       return to ? { job: to.job, place: to.place ?? null } : null;
     }
+    if (game.systems.voyage?.ship.takes(e, hand.x, hand.y)) return { ship: true };
     const b = sinkUnder(e.kind, e);
     return b ? { sink: b.id } : null;
   }
@@ -868,7 +869,7 @@ export function create(game) {
     if (d?.drown) return { text: `${n} drown`.trim(), icon: null, bad: true };
     const job = d?.job && JOB_TAG[d.job];
     if (job) return { text: `${n} ${job.text}`.trim(), icon: getSprite(...job.sprite) };
-    if (d?.sink != null) return { text: `+${Math.floor(hand.load?.amount ?? 0)}`, icon: getSprite(kind === 'rock' ? 'ore' : 'wood') };
+    if (d?.sink != null || d?.ship) return { text: `+${Math.floor(hand.load?.amount ?? 0)}`, icon: getSprite(kind === 'rock' ? 'ore' : 'wood') };
     return n ? { text: n, icon: null } : null;
   }
 
@@ -902,6 +903,8 @@ export function create(game) {
     // a throw gives no job and fills no store, so nothing promises one while the arc shows
     const into = arc ? null : world.get(hand.drop?.sink ?? hand.drop?.place ?? null);
     if (into) marks.push([into, 'hand-glow', 7]);
+    const hull = list.length && !overPanel() ? game.systems.voyage?.ship.hull(list[0], hand.x, hand.y) : null; // the ship has a use for it
+    if (hull) marks.push([hull, 'hand-glow', hand.drop?.ship ? 7 : 5, hull]);
     if (list[0]?.kind === 'orb' && !overPanel()) showArea(ctx, list[0].miracle, arc?.land ?? shown[0], marks);
     else if (arc) spot.push(ctx.list, world, arc.land.x, arc.land.y, 0.45, 'hand-glow');
     for (const [id, f] of hand.flights) {
@@ -910,7 +913,7 @@ export function create(game) {
     }
     ctx.overlay((c) => {
       camera.zoomEase.apply(c);
-      if (!camera.zoomEase.active) for (const [e, ramp, shade] of marks) drawOutline(c, e, ramp, shade, look(e));
+      if (!camera.zoomEase.active) for (const [e, ramp, shade, at] of marks) drawOutline(c, e, ramp, shade, at ?? look(e));
       if (arc) drawArc(c, shown[0].x, shown[0].y, shown[0].z, arc.v, arc.land, HAND.gravity, motion?.time ?? hand.time);
     });
     // the hand goes over everything: queue an overlay that queues itself again, so it lands after

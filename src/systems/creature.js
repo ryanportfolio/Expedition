@@ -859,7 +859,7 @@ export function create(game) {
       if (act.pi < act.path.length) {
         if ((act.step -= dt) <= 0) { act.step = 0.2; sidestep(); }
         const i = act.path[act.pi];
-        if (moveToward(tileX(i), tileY(i), T.walkSpeed * (brain.weak ? brain.speedMult : act.hurry ? T.hurry : 1) * dt)) act.pi++;
+        if (moveToward(tileX(i), tileY(i), T.walkSpeed * (act.errand === 'board' ? T.dash : brain.weak ? brain.speedMult : act.hurry ? T.hurry : 1) * dt)) act.pi++;
         setPose(brain.weak ? 'weak' : act.holdId != null ? 'haul' : 'walk');
         return;
       }
@@ -875,7 +875,7 @@ export function create(game) {
       return;
     }
     // do
-    setPose(act.verb === 'haul' && act.stage === 0 && act.c.target?.kind === 'tree' ? 'uproot' : KEY_POSE[act.key] ?? VERB_POSE[act.verb] ?? 'idle');
+    setPose(act.errand === 'ship' ? 'build' : act.verb === 'haul' && act.stage === 0 && act.c.target?.kind === 'tree' ? 'uproot' : KEY_POSE[act.key] ?? VERB_POSE[act.verb] ?? 'idle');
     act.t -= dt;
     act.for = (act.for ?? 0) + dt;
     if (act.verb === 'sleep') { // the night through in its bed; by day until it is rested
@@ -1071,8 +1071,9 @@ export function create(game) {
     const load = act?.verb === 'haul' && act.holdId != null ? world.get(act.holdId) : null;
     if (load) { act.loadSprite = load.sprite; load.sprite = null; }
   }
-  /** Sends it to (x, y) to dance there with the people for `seconds` (grim if it leans that way). */
-  function dance(x, y, seconds) {
+  /** Sends it to (x, y) to dance there with the people for `seconds` (grim if it leans that way).
+   * `errand`: 'ship' to build there instead, 'board' to be off at a run, whatever it was at. */
+  function dance(x, y, seconds, errand = null) {
     if (!sync()) return false;
     abort('dance');
     hello = 0; review = null; tether = null; wait = 0;
@@ -1081,7 +1082,7 @@ export function create(game) {
     const f = field(), g = paths.goalNear(f, x, y, 1.2);
     if (g < 0 || !Number.isFinite(f.dist[g])) return false;
     const quiet = { c: { target: null }, stage: 0, tries: 0, recorded: true, holdId: null, dest: null, from: null, look: T.recheck, step: 0, t: 0 };
-    act = { ...quiet, key: 'dance', verb: 'wander', target: 'none', phase: 'walk', path: paths.pathTo(f, g) ?? [], pi: 0, hurry: true, until: time + seconds };
+    act = { ...quiet, key: 'dance', errand, verb: 'wander', target: 'none', phase: 'walk', path: paths.pathTo(f, g) ?? [], pi: 0, hurry: true, until: time + seconds };
     return true;
   }
   /** It would like to be off to (x, y): in the next `within` seconds, once it is free, it waves that way. */
@@ -1111,6 +1112,10 @@ export function create(game) {
     /** On its way to a dance, and at it. */
     get coming() { return act?.key === 'dance'; },
     get dancing() { return act?.key === 'play:villager'; },
+    /** Why it is there: 'ship', 'board' or null. */
+    get errand() { return act?.errand ?? null; },
+    /** Has it nothing better to do? Awake, fed, and neither sent somewhere nor asked for a word. */
+    get idle() { return !!entity && !entity.held && !entity.airborne && !tether && !review && !brain.weak && time >= hello && brain.needs.hunger < 0.8 && brain.needs.fatigue < 0.8 && (!act || ['wander', 'idle', 'poop'].includes(act.verb) || (act.verb === 'play' && !act.until)) && act?.key !== 'dance'; },
     setup,
     debug,
     brain,

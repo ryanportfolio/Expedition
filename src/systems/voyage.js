@@ -8,7 +8,7 @@
 // { how }` when the scene is done and the player has the view back; `ship-begin`, `ship-stage { stage }`,
 // `ship-ready`, `ship-call` (boarding begins), `aboard { count }`, `ship-sail` as it leaves; `crossing
 // { island }` at sea, `island-reached { island, name }` as the next one comes in, `ashore { x, y }` when they
-// stand on the beach, `ship-bell` now and then while it waits, `landed-ashore` once the landing is over.
+// stand on the beach (the island shows at once what it is like: nature.js), `ship-bell` now and then while it waits, `landed-ashore` once the landing is over.
 //
 // The landing is ten seconds: the view flies in over the sea, past the ship and on over the land; then the
 // beach, close, where the giant leaps ashore, everybody cheers and a flag goes up, which stays (`flag`). A
@@ -86,6 +86,7 @@ export function create(game) {
   }
   events.on('ashore', ({ x, y }) => {
     flag = { x, y, t: -1.5 };
+    nature.foretaste(flag);
     if (st.scene !== 'sail') return;
     const z = game.world.heightAt(x, y), from = ship.state, at = () => ({ x: x + 0.9, y: y - 0.9, z: z + 2.5 + Math.min(1, (from?.t ?? 9) / 5) * 1.5 });
     camera.cut(x + 0.9, y - 0.9, z + 2.5, scaleFor(game.display), 0.45);

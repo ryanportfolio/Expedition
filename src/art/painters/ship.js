@@ -138,9 +138,26 @@ function seaMap() {
 }
 
 const finish = (s) => { const o = outline(s, INK); return { ...o, ax: o.ax, ay: o.ay }; };
-export const sprites = { ship: (o = {}) => finish(far(o)), 'ship-near': (o = {}) => finish(near(o)), 'landing-flag': (o = {}) => finish(landingFlag(o)), 'sea-map': () => finish(seaMap()) };
+/** Both halves in one, for the outline round the whole of it. */
+function whole(o) { const s = far(o), n = near(o); n.data.forEach((v, i) => { if (v) s.data[i] = v; }); return s; }
+/** A plank on its way to the hull, turning over. f 0-3 */
+function plank({ f = 0 }) {
+  const s = createSprite(17, 17, 8, 8), [dx, dy] = [[7, 2], [5, -5], [1, -7], [6, 5]][f & 3];
+  line(s, 8 - dx, 8 - dy, 8 + dx, 8 + dy, D(6)); line(s, 8 - dx, 9 - dy, 8 + dx, 9 + dy, D(4)); line(s, 8 - dx + 1, 8 - dy - 1, 8 + dx, 8 + dy - 1, D(7));
+  return s;
+}
+/** A ball of snow, about knee high to a giant. */
+function snowball() {
+  const s = createSprite(15, 14, 7, 13);
+  for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const d = Math.hypot(x, y); if (d > 6.3) continue; const lit = -x * 0.5 - y * 0.7; px(s, 7 + x, 7 + y, P(lit > 2.5 ? 7 : lit > -1.5 ? 6 : lit > -3.8 ? 5 : 4)); }
+  for (const [x, y] of [[5, 4], [9, 7], [6, 9], [10, 4]]) px(s, x, y, P(5));
+  return s;
+}
+
+export const sprites = { 'ship-whole': (o = {}) => finish(whole(o)), 'ship-plank': (o = {}) => finish(plank(o)), snowball: () => finish(snowball()), ship: (o = {}) => finish(far(o)), 'ship-near': (o = {}) => finish(near(o)), 'landing-flag': (o = {}) => finish(landingFlag(o)), 'sea-map': () => finish(seaMap()) };
 export const previews = {
   ship: [{ stage: 0 }, { stage: 1 }, { stage: 2 }, { stage: 3 }, { stage: 4, sail: true, mark: 'kind' }, { stage: 4, sail: true, mark: 'cruel', flap: 2 }],
   'ship-near': [{ stage: 0 }, { stage: 1 }, { stage: 4 }],
+  'ship-plank': [0, 1, 2, 3].map((f) => ({ f })),
   'landing-flag': [{ rise: 0 }, { rise: 5, flap: 1 }, {}, { mark: 'cruel', flap: 2 }],
 };
