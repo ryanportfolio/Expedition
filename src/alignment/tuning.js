@@ -26,9 +26,9 @@ export const TUNING = {
   // ---- rival influence ring and belief (game.state.belief, 0 .. 1)
   /** Ring radius around the rival village center (sites.rival tile center). The rival plateau is 7. */
   ringRadius: 10,
-  /** Belief added per unit of |weight| for an act inside the ring: 23 full-weight acts fill it
+  /** Belief added per unit of |weight| for an act inside the ring: 26 full-weight acts fill it
    * (fewer with a crowd watching: TUNING.awe in src/miracles/tuning.js). Good acts impress, evil acts scare; both count. The fast road. */
-  beliefGain: 0.044,
+  beliefGain: 0.038,
   /** The same deed again soon counts for less, and the others of its kind a little less too: each deed adds 1
    * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
    * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds,
@@ -42,7 +42,7 @@ export const TUNING = {
   gift: { any: 0.12, unit: 0.0016, max: 0.45 },
   /** The slow road: belief a second while the player's town is the more splendid one, at its most once
    * it is better by the share splendourLead (from nothing to full in about 8 minutes). */
-  splendourPull: 0.00195,
+  splendourPull: 0.0018,
   splendourLead: 0.55,
   /** Nobody admires a town they are afraid of: at its most fear takes this share of the slow road, once their
    * tiredness of some scare has reached `fearFull`. */

@@ -17,7 +17,7 @@ export const AUDIO_EVENTS = [
   'belief-gain', 'child-coming', 'child-born', 'child-grown', 'bucket', 'villager-saved', 'giant-grow',
   'feast', 'firework', 'nature', 'ship-begin', 'ship-stage', 'ship-ready', 'ship-bell', 'ship-call', 'aboard', 'ship-sail', 'island-reached', 'landed-ashore',
   'reaction', 'migrants-leave', 'migrants-arrive', 'town-want',
-  'rival-come', 'rival-beaten', 'rival-away', 'rival-act',
+  'rival-come', 'rival-beaten', 'rival-away', 'rival-act', 'miracle-caught', 'belief-lost',
 ];
 
 const clamp01 = (v) => Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), 1);
@@ -158,6 +158,8 @@ export function mapEvent(type, p = {}, world) {
     case 'rival-come': return req(type, 0.75, 0.5, null, type);
     case 'rival-beaten': return req(type, 0.8, 0.5, where(world, p), type);
     case 'rival-away': return req('rival-laugh', 0.5, 1, null, type);
+    case 'miracle-caught': return [req(`miracle-${p.miracle}`, 0.45, 0.6, where(world, p), type), req('rival-snap', 0.8, 0.5, where(world, p), type)];
+    case 'belief-lost': return req('tale-done', 0.55, 0, null, type);
     case 'rival-act': {
       const o = RIVAL[p.what];
       return o ? req(o[0], o[1], 0.5, where(world, p), type) : null;

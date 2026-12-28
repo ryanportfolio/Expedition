@@ -166,6 +166,8 @@ section('event map', () => {
     ...[['grumble', 'rival-grumble'], ['yelp', 'rival-yelp'], ['bonk', 'rival-bonk'], ['snap', 'rival-snap'], ['tug', 'rival-tug'], ['bolt', 'rival-zap'], ['frog', 'rival-frog'], ['baa', 'rival-baa'], ['squeeze', 'rival-squeeze'], ['bow', 'rival-bow'], ['help', 'voice-wail']]
       .map(([what, sound]) => ['rival-act', { x: 6, y: 6, what }, [sound]]),
     ['rival-act', { x: 6, y: 6, what: 'nonsense' }, []],
+    ['miracle-caught', { x: 6, y: 6, miracle: 'rain' }, ['miracle-rain', 'rival-snap']],
+    ['belief-lost', { x: 6, y: 6, amount: 0.02 }, ['tale-done']],
     ['act', { actor: 'player', verb: 'throw' }, []],
   ];
   const seen = new Set();

@@ -6,6 +6,8 @@
 //   sheep   a sheep from the meadow, kicking            tempt   leads somebody off with a cake, then snatches them
 //   cloud   wrings a rain cloud out over the houses     dark    snaps out the lamps, by night
 //   frogs   drops frogs at the tavern                   bolt    a small lightning, for one of the player's
+//   basket  an answer (answer.js): a hamper for some neighbours, who then move in with it
+//   dare    an answer: a rope held out by the bridge, and a tug of war for whoever takes it
 //   gift    near the end: a flower and a purse at the temple, on its knees
 //
 // PRANKS[id] = { from: how bold it has to be, when(): the target or null, start(p), step(p, dt) }. A
@@ -61,7 +63,11 @@ export function createPranks(c) {
   const PRANKS = {
     hello: {
       from: 9,
-      when() { const h = home(), g = c.plain(h.x + 4.5, h.y + 3); return { x: g.x, y: g.y }; },
+      when() { // where the player is looking, if that is on dry land
+        const h = home(), d = game.display, at = d.w > 0 ? game.input.toWorld(d.w >> 1, Math.round(d.h * 0.58)) : null;
+        const g = at && (world.tile(Math.floor(at.x), Math.floor(at.y))?.ground ?? 0) >= 2 ? c.plain(at.x, at.y) : c.plain(h.x + 4.5, h.y + 3);
+        return { x: g.x, y: g.y };
+      },
       step(p, dt) {
         const s = c.s, h = home();
         p.t += dt; c.halt(dt);
@@ -252,6 +258,88 @@ export function createPranks(c) {
         if (p.t > 1.6) { c.say('laugh'); c.end(); }
       },
     },
+    basket: {
+      from: 9,
+      when() {
+        const h = home(), list = c.folk(h.x, h.y, 18).filter((v) => v.job !== 'child' && !v.byHand && !v.task && !v.leaving);
+        if (list.length < 8) return null;
+        const v = rng.pick(list), g = c.plain(v.x + 1, v.y + 1);
+        return { x: g.x, y: g.y };
+      },
+      step(p, dt) {
+        const s = c.s, S = c.sim();
+        p.t += dt;
+        if (p.phase === 0) { // look what I have here
+          s.pose = 'pinch'; s.hold = 'basket'; s.th = 1; c.halt(dt);
+          if (p.t < 1.6) return;
+          s.hold = null;
+          const at = c.ashore(s.x + 0.8, s.y + 0.8), e = c.spawn('relic', at.x, at.y, { part: 'basket', sprite: getSprite('rival-basket'), heft: 0.3 });
+          s.basket = e.id; c.say('bow'); c.sparkle(12, GOLD, { x: e.x, y: e.y, z: e.z });
+          p.ids = c.folk(e.x, e.y, 12).filter((v) => v.job !== 'child' && !v.byHand && !v.task).sort((a, b) => c.dist(a, e.x, e.y) - c.dist(b, e.x, e.y) || a.id - b.id).slice(0, 3).map((v) => v.id);
+          for (const id of p.ids) { const v = world.get(id); S.wake(v, 90); S.feel(v, e.x, e.y, [['point', 0.6, 'wonder'], ['cheer', 0.8, 'heart']]); }
+          phase(p, 1);
+          return;
+        }
+        const e = s.basket === null ? null : world.get(s.basket);
+        if (p.phase === 1) { // they come and look
+          if (!e || e.held || e.airborne) { c.scare('scare'); return; } // the player has the hamper
+          s.pose = p.t < 2.6 ? 'wave' : 'pat'; s.th = 1.6; c.halt(dt); c.look(e.x, e.y);
+          for (const id of p.ids) { const v = world.get(id); if (v && c.free(v) && !v.react && !v.path && c.dist(v, e.x, e.y) > 1.8) S.send(v, c.tile(c.ashore(e.x + (id % 3) - 1, e.y + 0.6).x, c.ashore(e.x + (id % 3) - 1, e.y + 0.6).y)); }
+          if (p.t < 6.5) return;
+          const ids = p.ids.filter((id) => { const v = world.get(id); return v && c.free(v); });
+          world.remove(e.id); s.basket = null; c.pile('grain', 30, e.x, e.y);
+          if (ids.length) { // sold: they pack and go
+            for (const id of ids) { const v = world.get(id); v.leaving = true; v.path = null; v.work = null; S.feel(v, s.x, s.y, [['cheer', 1.1, 'heart'], ['wave', 0.9, null]], (id % 3) * 0.4); }
+            c.lure(ids); c.say('laugh');
+          }
+          phase(p, 2);
+          return;
+        }
+        s.pose = 'wave'; s.th = 1.6; c.halt(dt);
+        if (p.t > 1.6) c.end();
+      },
+    },
+    dare: {
+      from: 9,
+      when() {
+        const h = home(), r = c.spot('rival'), way = c.way(h.x, h.y, r.x, r.y);
+        if (way.length < 30) return null;
+        // by the bridge when there is one on the way, else a stretch down the road
+        let k = way.findIndex((i, n) => n > 9 && n < 46 && world.ground[i] === 6);
+        if (k < 0) k = 20; else while (world.ground[way[k + 1]] === 6 && k < way.length - 2) k++;
+        const i = way[Math.min(way.length - 1, k + 2)], b = way[Math.max(0, k - 2)];
+        const x = (i % world.w) + 0.5, y = Math.floor(i / world.w) + 0.5, dx = (b % world.w) + 0.5 - x, dy = Math.floor(b / world.w) + 0.5 - y, d = Math.hypot(dx, dy) || 1;
+        return { x, y, ax: x, ay: y, dx: dx / d, dy: dy / d };
+      },
+      step(p, dt) {
+        const s = c.s;
+        p.t += dt; p.all = (p.all ?? 0) + dt; s.pose = 'pinch'; s.th = 1.6;
+        let e = s.rope === null ? null : world.get(s.rope);
+        if (p.phase === 0) { // the rope lies there; it beckons
+          c.to(p.ax, p.ay, 4, dt); c.look(s.x + p.dx * 3, s.y + p.dy * 3);
+          if (!e) { const at = c.ashore(p.ax + p.dx * 2.6, p.ay + p.dy * 2.6); e = c.spawn('relic', at.x, at.y, { part: 'rope', sprite: getSprite('rival-loot', { what: 'rope' }), heft: 0.2 }); s.rope = e.id; c.say('laugh'); }
+          if (e.held) { phase(p, 1); p.pull = 0; c.say('tug'); return; }
+          if (Math.floor(p.t * 1.3) !== Math.floor((p.t - dt) * 1.3)) c.sparkle(3, GOLD, { x: e.x, y: e.y, z: e.z, up: 34, wide: 24 });
+          s.pose = p.t % 5 < 2.4 ? 'wag' : p.t % 5 < 4 ? 'wave' : 'pinch'; s.th = 1;
+          if (p.all > R.answer.waits) { reel(); c.say('laugh'); c.end(); } // nobody dares; that is an answer too
+          return;
+        }
+        if (!e || !e.held) { reel(); phase(p, 0); return; }
+        // it heaves, and rests, and heaves: hold when it heaves, pull when it rests
+        const beat = p.t % 2.2, heave = beat < 0.8, taut = Math.hypot(e.x - s.x, e.y - s.y), away = ((e.x - s.x) * p.dx + (e.y - s.y) * p.dy) / (taut || 1);
+        const mine = Math.max(0, Math.min(1.9, (taut - 1.6) * 0.75)) * (away > 0.2 ? 1 : 0.55);
+        p.pull += (mine - (heave ? 1.5 : 0.45)) * dt;
+        s.tilt = (heave ? -0.5 : -0.15) * s.face; s.th = 1.2 + (heave ? 0 : 0.6);
+        const k = Math.max(-3, Math.min(3, p.pull));
+        c.to(p.ax + p.dx * k * 1.1, p.ay + p.dy * k * 1.1, 9, dt); c.look(e.x, e.y);
+        if (Math.floor(p.t * 5) !== Math.floor((p.t - dt) * 5)) { c.sparkle(2, WATER, { up: 50, wide: 40, v: 30 }); if (heave) c.puff(2, DUST, { speed: 24 }); if (Math.floor(p.t * 2.5) !== Math.floor((p.t - dt) * 2.5)) c.say('tug'); }
+        for (const v of c.folk(s.x, s.y, 9).slice(0, 6)) if (!v.react) c.sim().feel(v, s.x, s.y, [['cheer', 1.2, 'note']], (v.id % 4) * 0.1);
+        if (p.pull > 2.6) { reel(); const h = home(); c.beat('dare', h.x - s.x, h.y - s.y, 1.7); return; }
+        if (p.pull < -3) { // whoops
+          reel(); c.yield(R.answer.costs.dare, s.x, s.y); c.say('laugh'); c.sparkle(14, GOLD); c.end();
+        }
+      },
+    },
     gift: {
       from: 9,
       when() { const t = c.sim().village('player').temple; return t ? c.plain(t.x + 3, t.y + 3) : null; },
@@ -287,6 +375,7 @@ export function createPranks(c) {
   function stray(e, o, dt) {
     const g = world.heightAt(e.x, e.y);
     if (e.z > g + 0.05) { world.move(e, e.x, e.y, Math.max(g, e.z + (o.drop = (o.drop ?? 0) - 26 * dt) * dt)); if (e.z <= g + 0.05) o.drop = 0; return false; }
+    if (o.what === 'basket') { world.remove(e.id); c.pile('grain', 60, e.x, e.y); return true; } // set down again: help yourselves
     if (o.what === 'tile') { // it hops back onto its roof when the player brings it near, or builders fetch it
       const b = world.get(e.of);
       if (!b || !(b.hp > 0)) return true;
@@ -319,10 +408,20 @@ export function createPranks(c) {
     return false;
   }
 
+  /** The rope is pulled in. */
+  function reel() {
+    const s = c.s, e = s.rope === null ? null : world.get(s.rope), hand = game.systems.hand;
+    s.rope = null;
+    if (!e) return;
+    if (e.held && hand.state.held.includes(e.id)) hand.shake();
+    world.remove(e.id);
+  }
   /** Beaten in the middle of it: what it had begun is undone. */
   function undo() {
     const s = c.s;
     s.hold = null;
+    reel();
+    if (s.basket !== null) { const e = world.get(s.basket); s.basket = null; if (e && !e.held) { world.remove(e.id); c.pile('grain', 60, e.x, e.y); } else if (e) c.stray(e, { what: 'basket' }); }
     if (s.prank?.id === 'dark' || s.dark.length) { for (const d of s.dark) c.sparkle(5, GOLD, { x: d.x, y: d.y, z: world.heightAt(d.x, d.y) + 2 }); s.dark = []; }
     const v = s.prank?.v !== undefined ? world.get(s.prank.v) : null;
     if (v && c.free(v)) { v.path = null; c.sim().feel(v, s.x, s.y, [['dizzy', 1, 'spark'], ['cheer', 1.4, 'heart']]); }
@@ -332,7 +431,7 @@ export function createPranks(c) {
   function choose(id, bold) {
     const s = c.s, make = (k) => { const t = PRANKS[k]?.when(); return t ? { ...t, id: k, phase: 0, t: 0 } : null; };
     if (id) return make(id);
-    if (s.visits === 0) return make('hello');
+    if (!s.greeted) return make('hello');
     if (c.belief() > R.bowFrom && rng.next() < 0.8) { const g = make('gift'); if (g) return g; }
     if (s.sting > 0) { const b = make('bolt'); if (b) return b; }
     const list = Object.keys(PRANKS).filter((k) => PRANKS[k].from <= bold && !s.last.slice(0, 2).includes(k));
@@ -341,7 +440,8 @@ export function createPranks(c) {
   }
 
   return {
-    list: Object.keys(PRANKS), choose, keep, back, undo, stray,
+    list: Object.keys(PRANKS), choose, keep, back, undo, stray, reel,
+    grabbed() {},
     follow(p) { PRANKS[p.id].follow?.(p); },
     step(dt) { const p = c.s.prank; PRANKS[p.id].step(p, dt); },
   };

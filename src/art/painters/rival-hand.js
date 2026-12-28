@@ -9,6 +9,7 @@
 //     pat       flat, palm down, f 0-1                   fist   shaken at someone, f 0-1
 //     wag       one finger, no no no, f 0-1              shy    thrown up against what is coming, f 0-1
 //     wave      fingers up, f 0-1                        limp   knocked silly, flat on its back, f 0-1
+//     cup       spread out over something it guards    droop  worn out, folded over its own cuff, f 0-1
 //     sleep     curled up on its side, f 0-1             snap   two fingers snapped, f 0-1
 //     doff      takes its cuff off like a hat and bows, f 0-3
 //     sulk      sat down with its back to it all, one finger drumming, f 0-1
@@ -151,6 +152,12 @@ function hanging(pose, f) {
     limb(s, 22, 18, 9.2, 24, 24, 9);
     for (const [a, b, l] of [[31, -3, -0.6], [29, 1, 0], [26, 5, 0.5]]) finger(s, [[a - 3, 23 + b * 0.6], [a + 5, y + b * 0.6 - 1], [a + 12, y + b + 1]], 3.4, l);
     ring(s, 35, Math.round(y + 2), false);
+  } else if (pose === 'cup') { // every finger as far out as it goes
+    s.ay = 40;
+    finger(s, [[30, 20], [40, 22], [47, 31 + w]], 3.5, -0.6); finger(s, [[16, 20], [7, 23], [2, 32 - w]], 3.5, -0.4);
+    limb(s, 23, 17, 10, 23, 21, 10);
+    finger(s, [[17, 25], [12, 32], [11, 40 + w]], 3.6, 0.1); finger(s, [[29, 25], [35, 32], [37, 40 - w]], 3.6, 0.3); finger(s, [[23, 26], [23, 34], [24, 42 + w]], 3.7, 0.5);
+    ring(s, 23, 33);
   } else { // hover: a lazy, elegant droop
     finger(s, [[30, 22], [37, 26], [38, 33 + w]], 3.3, -0.6);
     finger(s, [[15, 23], [11, 31], [13, 38 - w]], 3.1, -1);
@@ -185,6 +192,19 @@ function rising(pose, f) {
   return s;
 }
 
+/** Worn out: the wrist stands, the rest of it has given up. */
+function drooping(pose, f) {
+  const s = createSprite(56, 50, 20, 46), w = f & 1;
+  cuff(s, 17, 37, 0, 1);
+  limb(s, 17, 32, 7.6, 20, 21 + w, 8.4);
+  finger(s, [[33, 17 + w], [42, 22 + w], [44, 33 + w]], 3.4, -0.7);
+  limb(s, 21, 18 + w, 8.6, 31, 17 + w, 8.2);
+  finger(s, [[36, 21 + w], [40, 28 + w], [39, 40]], 3.5, -0.2); finger(s, [[31, 23 + w], [34, 31 + w], [32, 42 + w]], 3.5, 0.2); finger(s, [[26, 24 + w], [27, 31 + w], [25, 38 + w]], 3.4, 0.5);
+  ring(s, 33, 32 + w);
+  seams(s, 20, 14 + w, 1, 0.1, 5);
+  return s;
+}
+
 /** Flat on its back, fingers in the air and twitching; or asleep on its side, curled like a cat. */
 function lying(pose, f) {
   const s = createSprite(56, 36, 27, 31), w = f & 1;
@@ -204,7 +224,7 @@ function lying(pose, f) {
   return s;
 }
 
-const KINDS = { doff: doffing, sulk: sulking, walk: legs, run: legs, freeze: legs, kneel: legs, hover: hanging, pinch: hanging, pat: hanging, snap: hanging, fist: rising, wag: rising, shy: rising, wave: rising, limp: lying, sleep: lying };
+const KINDS = { cup: hanging, droop: drooping, doff: doffing, sulk: sulking, walk: legs, run: legs, freeze: legs, kneel: legs, hover: hanging, pinch: hanging, pat: hanging, snap: hanging, fist: rising, wag: rising, shy: rising, wave: rising, limp: lying, sleep: lying };
 function hand({ pose = 'hover', f = 0, wet = false, soot = false } = {}) {
   const s = (KINDS[pose] ?? hanging)(pose, f);
   if (wet || soot) for (let i = 0; i < s.data.length; i++) { // drenched velvet hangs dark; a god struck by his own bolt is black
@@ -232,9 +252,26 @@ const LOOT = {
   flower: [['..c.c..', '.cCcCc.', '..cYc..', '.cCcCc.', '..c.c..', '...h...', '.h.h...', '..hh.h.', '...hh..', '...h...'], 3],
   purse: [['..v.v..', '...v...', '..yyy..', '.vVvvu.', 'vVyvvvu', 'vvvyvvu', '.vvvuu.'], 3],
   can: [['..kkkk...', '.k....k..', 'yYYYYYy.y', 'yYYYyyooY', 'yYYyyyo..', 'yyyyyoo..', '.ooooo...'], 4],
+  rope: [['...yyyy...', '..yYooyo..', '.yY....yo.', '.yo....yo.', '.yo....yo.', '..yo..yo..', '...yYyo...', '...oyYo...', '..yYoyo...', '...oyo....'], 5],
   hammer: [['kkkkk.', 'WwwWk.', 'kkkkk.', '..b...', '..b...', '..b...', '..B...'], 2],
 };
 const loot = ({ what = 'tile' } = {}) => map(LOOT[what]?.[0] ?? LOOT.tile[0], K, LOOT[what]?.[1] ?? 4);
+/** A big umbrella in its own colours, handle down. */
+function umbrella() {
+  const s = createSprite(62, 46, 31, 45);
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 62; x++) {
+    const k = (x - 30.5) / 30, e = 1 - k * k - ((20 - y) / 20) ** 2, hem = 16 + 4 * Math.abs(Math.sin(k * Math.PI * 2.5));
+    if (e < 0 || y > hem) continue;
+    const part = Math.floor((Math.asin(Math.max(-1, Math.min(1, k / Math.sqrt(Math.max(0.05, 1 - ((20 - y) / 20) ** 2))))) / Math.PI + 0.5) * 6), lit = (k < -0.2 ? 1 : k > 0.45 ? -1 : 0) + (y < 7 ? 1 : 0) - (y > hem - 1.5 ? 2 : 0);
+    px(s, x, y, part & 1 ? LACE(6 + Math.min(1, lit)) : V(4 + lit));
+  }
+  rect(s, 30, 0, 2, 3, GOLD(5)); rect(s, 30, 18, 2, 25, idx('bark', 5)); rect(s, 31, 18, 1, 25, idx('bark', 3));
+  return outline(s, INK);
+}
+/** A hamper: a cloth, a bottle, a loaf, a bow on the handle. */
+const basket = () => map([
+  '......cCCc......', '....CC.cc.CC....', '...C...CC...C...', '..C..........C..', '..C.G..YyY...C..', '.wCwGwYyyyYwwCw.', 'wwwwhwwYyywwwwww', 'cwwcwwcwwcwwcwwc',
+  'blbblbblbblbblbb', 'BbbBbbBbbBbbBbbB', '.blbblbblbblbbl.', '.BbbBbbBbbBbbBb.', '..bbbbbbbbbbbb..'], K, 8);
 /** A travelling bag, packed in a hurry: some lace hangs out. */
 const bag = () => map(['....yyy....', '...y...y...', '.uvvvvvvvu.', 'uvVVVvvvvvu', 'yyyyyoyyyyy', 'uvvvvYvvvvu', 'uvvvvvvvvuu', '.uuuuuuuuw.', '........wWw'], K, 5);
 /** A washtub, afloat. */
@@ -255,7 +292,7 @@ function tub() {
 const mark = () => { const s = marked(); for (let i = 0; i < s.data.length; i++) { const v = s.data[i] - V(0); if (v >= 0 && v < 8) s.data[i] = idx('rose', v); } return s; };
 const marked = () => map(['..v.v.v...', '.vVvVvV.v.', '.vVvVvVvV.', '.vVvVvVvV.', 'v.vVvvvvV.', 'vVvvvvvvu.', '.vvvyvvvu.', '..vvvvvu..', '..yyyyyy..', '.wWwWwWw..'], K, 4, 9);
 
-export const sprites = { 'rival-hand': hand, 'rival-loot': loot, 'rival-bag': bag, 'rival-tub': tub, 'rival-mark': mark };
+export const sprites = { 'rival-hand': hand, 'rival-loot': loot, 'rival-bag': bag, 'rival-tub': tub, 'rival-umbrella': umbrella, 'rival-basket': basket, 'rival-mark': mark };
 const F = { walk: 4, run: 4, freeze: 1, kneel: 1, doff: 4 };
 export const previews = {
   'rival-hand': [...Object.keys(KINDS).flatMap((pose) => Array.from({ length: F[pose] ?? 2 }, (_, f) => ({ pose, f }))), { pose: 'limp', soot: true }, { pose: 'hover', wet: true }],
