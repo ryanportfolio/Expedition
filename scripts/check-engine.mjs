@@ -561,11 +561,11 @@ section('camera glide', () => {
   ok(Math.hypot(want[0] - from[0], want[1] - from[1]) > 100, 'the two spots are apart');
   camera.glideTo(spot.x, spot.y, 2);
   ok(camera.x === from[0] && camera.y === from[1], 'a glide does not jump');
-  frames(21);
+  frames(15);
   const half = (camera.x - from[0]) / (want[0] - from[0]);
-  ok(half > 0.3 && half < 0.7, `about halfway after 0.35 s (${half.toFixed(2)})`);
-  frames(23);
-  ok(there(), 'it ends with the point centred after about 0.7 s');
+  ok(half > 0.3 && half < 0.7, `about halfway after 0.25 s (${half.toFixed(2)})`);
+  frames(17);
+  ok(there(), 'it ends with the point centred after about 0.5 s');
   const cancels = {
     'a pan key': () => { s.keyDown('KeyW'); frames(1); s.keyUp('KeyW'); },
     'the wheel': () => s.wheel(-10),

@@ -46,7 +46,7 @@ function paint(ctx, vx, vy) {
   const c = p.colors[Math.min(p.colors.length - 1, (t * p.colors.length) | 0)];
   if (p.look === 'puff') {
     const grow = t < 0.25 ? 0.45 + t * 2.2 : t < 0.7 ? 1 : 1 - (t - 0.7) * 1.6;
-    const n = Math.max(1, Math.min(7, Math.round(p.size * grow))), rows = PUFF[n], k = Math.round(p.alpha * (t > 0.6 ? (1 - t) * 2.5 : 1));
+    const n = Math.max(1, Math.min(7, Math.round(p.size * grow))), rows = PUFF[n], k = Math.max(0, Math.min(256, Math.round(p.alpha * (t > 0.6 ? (1 - t) * 2.5 : 1)))); // past either end mix() runs one colour into the next
     for (let r = 0; r < n; r++) {
       const y = vy - (n >> 1) + r, half = n < 3 ? n - 1 : rows[r];
       if (y < 0 || y >= h) continue;

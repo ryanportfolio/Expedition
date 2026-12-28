@@ -180,7 +180,7 @@ export function drawGhost(ctx, hover, heightAt) {
     const lx = Math.max(2, Math.min(W - tw - 3, Math.round(at.vx - tw / 2)));
     const ly = Math.max(2, Math.min(H - 11, y0 - 12)); // over the roof, clear of the pointer
     // small text straight over the world: a 1 px ink outline keeps it readable on sand, grass and water
-    text(ctx, label, lx, ly, col(ctx, 'fire', 7), { outline: col(ctx, 'ui-ink', 0) });
+    if (!hover.told) text(ctx, label, lx, ly, col(ctx, 'fire', 7), { outline: col(ctx, 'ui-ink', 0) });
     labelRect = { x: lx, y: ly, w: tw, h: 9 };
   }
   return { rect: { x: x0, y: y0, w: sprite.w, h: sprite.h }, drawn, label, labelRect, ramp };

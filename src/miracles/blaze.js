@@ -162,12 +162,12 @@ export function createBlaze(game, { motes, ground, isWet }) {
       grass.length = n;
       for (const s of smoulders) {
         s.left -= dt; s.wait -= dt;
-        if (s.wait > 0 || isWet(s.x, s.y) || !motes.seen(s.x, s.y, s.z, 90)) continue;
+        if (s.left <= 0 || s.wait > 0 || isWet(s.x, s.y) || !motes.seen(s.x, s.y, s.z, 90)) continue;
         const k = s.left / s.secs;
         s.wait = s.every / (0.35 + 0.65 * k);
         motes.make({ x: s.x, y: s.y, z: s.z, u: (motes.rnd(5) - 0.5) * 10, v: 4, du: 7 + motes.rnd(6) * 5, dv: 20 + motes.rnd(7) * 9, life: 3.4 + motes.rnd(8) * 1.6, size: Math.max(3, Math.round(s.size * (0.6 + 0.4 * k) + motes.rnd(9))), look: 'puff', alpha: 60 + Math.round(100 * k), colors: k > 0.5 ? COLORS.soot : COLORS.smoke, depth: 0.5 });
       }
-      if (smoulders.length && smoulders[0].left <= 0) smoulders.shift();
+      if (smoulders.some((s) => s.left <= 0)) smoulders = smoulders.filter((s) => s.left > 0); // each burns out in its own time
       for (const b of burning.values()) {
         b.t += dt;
         const { e } = b;

@@ -62,7 +62,7 @@ const TROUBLE = {
 };
 /** Why the goal bar went down, by what their god did (src/rival/answer.js). */
 const LOST = { storm: () => 'Their storm shook our people', left: (n) => (n > 1 ? `${n} went to live with them` : 'One went to live with them'), dare: () => 'Their god won the tug of war', flame: () => 'Their god has your flame', big: () => 'Squashed! Hearts are flying off' };
-const GREAT = { dare: { won: ['Heave!', 'You won the tug of war.'] }, flame: { begins: ['Their god wants your flame', ''], won: ['The flame is home!', 'Everybody saw who brought it back.'] }, big: { begins: ['Their god is full of hot air', ''], won: ['Pop!', 'Their god has run out of air.'] } };
+const GREAT = { dare: { won: ['Heave!', 'You won the tug of war.'] }, flame: { begins: ['Their god wants your flame', ''], won: ['The flame is home!', 'Everybody saw who brought it back.'] }, big: { begins: ['Their god is full of hot air', ''], won: ['Pop!', 'Their god has run out of air.'], lost: ['It has had its fun', 'Next time, pop it.'] } };
 /** What is different about an island, in a line under its name, by what it does by itself (src/voyage/nature.js). */
 const ISLAND_LINE = { blizzard: 'Nothing grows in a blizzard. Nothing burns, either.', dryWind: 'A hot wind dries the fields. Bring rain.', eruption: 'The mountain throws rocks. There is ore in them.' };
 const BANNER_TIME = 5; // sim seconds a banner stays up
@@ -264,7 +264,7 @@ export function create(game) {
         while (taken.some((r) => overlaps(e.rect, r))) e.rect.y += 1;
         taken.push({ ...e.rect, h: e.rect.h + 4 });
       }
-      L.tales = game.systems.tales?.badges?.(L, layer) ?? [];
+      if (!build.kind) L.tales = game.systems.tales?.badges?.(L, layer) ?? [];
     }
     return L;
   }
@@ -708,6 +708,7 @@ export function create(game) {
     if (key !== look.key) look = { key, since: time };
     if (!it || time - look.since < LOOK_DELAY) return null;
     if (it.tip) return { title: it.tip[0], text: it.tip[1] }; // a keepsake of a tale
+    if (it.leaving) return { title: 'Off to live with them', text: 'Their god asked nicely. Pick them up.' };
     if (it.kind === 'creature') return giantTip();
     if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: words } : null; }
     if (it.kind !== 'building') return null;
@@ -777,6 +778,14 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- draw
+  /** What the miracle in the hand would win where it points, in % of the goal, or null while it points elsewhere. */
+  const hope = { at: -1, v: null };
+  function promise() {
+    const e = game.world.get(game.systems.hand?.state?.heldId), q = input.pointer, r = game.systems.alignment?.ring?.();
+    if (e?.kind !== 'orb' || st.won || !q.hit || !r || Math.hypot(q.x - r.x, q.y - r.y) > r.r + 6 || overPanel()) return null;
+    if (time - hope.at > 0.1 || time < hope.at || hope.of !== e.id) { hope.of = e.id; hope.at = time; hope.v = { by: Math.round(100 * (game.systems.miracles.outlook?.(e.miracle, q.x, q.y) ?? 0)), kind: !!MIRACLE_LIST.find((m) => m.id === e.miracle)?.kind }; }
+    return hope.v;
+  }
   /** Would the grain be gone in three minutes, at the pace of the last minute? Only once the store is low. */
   const larder = [];
   function dwindling(grain) {
@@ -798,6 +807,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
+      soon: promise(),
       won: st.won === true, ship: shipView() && { ...shipView(), look: info ? Math.round(info.lean * 5) : 0, hot: hitAt(L, pointer()) === 'ashore', beat: shipView().giant === 'coming' && Math.floor(time * 5) % 2 === 0 },
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 5), ...portrait(), needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
@@ -836,7 +846,7 @@ export function create(game) {
       return { ...t, near: card ? { ...withRibbon(card), x: r.x, w: r.w } : r };
     }
     if (news && time < news.until && !(banner && !news.bad)) return { title: news.title, text: news.text, bad: news.bad, near: null };
-    if (build.kind) return null; // the ghost says it all
+    if (build.kind) { const h = hoverPlacement(); return h && !h.ok && h.reason ? { title: reasonText(h.reason), text: '', bad: true, near: null } : null; } // a green ghost says it all
     const w = playing() && !resting && !overPanel() ? worldTip() : null;
     return w && { ...w, near: null };
   }
@@ -920,6 +930,15 @@ export function create(game) {
       paper(ctx, { x, y, w, h: 16 }, { rule: false, r: 3 });
       if (why === 'wood' || why === 'ore') picture(ctx, getSprite(why), x + 4, y + 4); else icon(ctx, why, x + 5, y + 4);
     }
+    // those their god is leading off: its mark over their heads
+    for (const id of game.systems.rival?.state?.leavers?.ids ?? []) {
+      const v = game.world.get(id);
+      if (!v || v.held) continue;
+      const q = game.motion?.enabled ? game.motion.at(v) : v, c = ctx.toView(q.x, q.y, q.z ?? game.world.heightAt(q.x, q.y)), s = getSprite('rival-mark'), w = s.w + 6, x = c.vx - (w >> 1), y = c.vy - (v.sprite?.ay ?? 14) - s.h - 9 + (Math.floor(time * 3 + id) % 2);
+      if (x < 0 || y < 0 || x + w >= ctx.w || y + s.h + 8 >= ctx.h) continue;
+      paper(ctx, { x, y, w, h: s.h + 6 }, { rule: false, r: 3 });
+      picture(ctx, s, x + 3, y + 3);
+    }
     // a miracle in hand over the other village: a heart or a skull over everyone it would reach
     const inHand = game.world.get(game.systems.hand?.state?.heldId), ptr = input.pointer;
     if (inHand?.kind === 'orb' && !st.won && ptr.hit && !overPanel()) {
@@ -934,7 +953,7 @@ export function create(game) {
       }
       world.reached = n;
     }
-    if (hover) world.ghost = { ...hover, ...drawGhost(ctx, hover, game.world.heightAt) };
+    if (hover) world.ghost = { ...hover, ...drawGhost(ctx, { ...hover, told: true }, game.world.heightAt) }; // told: the reason stands over the miracles (currentTip)
     const cs = creatureSys();
     if (cs) world.bubble = drawThought(ctx, cs.entity, st.creatureThought);
     if (menu || scene()) return;

@@ -27,7 +27,7 @@ const MAX_Z = 16;
 // Wheel delta per zoom step. A mouse notch is 100 (Chrome, deltaMode pixels); a touchpad sends many
 // small deltas (a few px each). Stepping on any delta made one touchpad flick jump 3 -> 4 -> 6.
 const WHEEL_STEP = 100;
-const GLIDE_TIME = 0.7; // s
+const GLIDE_TIME = 0.5; // s
 const PAN_KEYS = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /** `carrying()` says whether the hand holds something, `smooth()` whether glideTo may take its

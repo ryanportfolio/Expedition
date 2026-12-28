@@ -47,7 +47,7 @@ export const HAND = {
   // Who is caught first. reach: screen px from the pointer at which it still counts (0: only when right on it);
   // late: screen px it is held back, so of two things the one with the smaller distance + late is taken.
   catch: {
-    tale: { reach: 48, late: -14 }, // people and things of a tale that is on
+    tale: { reach: 48, late: -24 }, // people and things of a tale that is on
     rope: { reach: 64, late: -30 }, // the rope the other god holds out
     person: { reach: 34, late: 0 },
     beast: { reach: 34, late: 2 },

@@ -31,6 +31,8 @@ export function createEffects(game, { getFire, getShow, blame }) {
   const standing = (x, y, r) => game.world.query({ kind: 'building', x, y, r: r + 2 }).filter((b) => b.hp > 0 && b.stage !== 'wrecked' && edge(b, x, y) <= r).map((b) => [b, b.hp]);
   /** What a blow did to the buildings listed before it. */
   const toll = (list) => list.reduce((n, [b, hp]) => n + (b.hp <= 0 ? A.fallen + (b.type === 'temple' ? A.temple : 0) : b.hp < hp - 0.05 ? A.hurt : 0), 0);
+  /** How much of a show miracle m would be at (x, y), about: the crowd, and the houses it would hurt. */
+  const impression = (m, x, y, r) => 1 + seen(x, y, r) * (m === 'bounty' ? 1.5 : 1) + (TUNING.weights[m] < 0 ? standing(x, y, r).length * A.hurt : 0);
   let follow = -Infinity;
 
   /** Kind miracles in the other village: the crowd is told, the spot stays blessed, a few leave at once. */
@@ -338,5 +340,5 @@ export function createEffects(game, { getFire, getShow, blame }) {
     for (const r of s?.rains ?? []) { rains.push(r); getShow().rain(r.x, r.y, r.until - time, r.big); }
   }
 
-  return { save, load, get twisters() { return twisters; }, get pending() { return queue.length; }, apply, later, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
+  return { save, load, get twisters() { return twisters; }, get pending() { return queue.length; }, impression, apply, later, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
 }

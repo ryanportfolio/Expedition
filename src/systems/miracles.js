@@ -82,11 +82,21 @@ export function create(game) {
     return true;
   }
 
+  /** Belief a miracle would win in the other village if it fell at (x, y) now, about: what it breaks is only guessed. */
+  function outlook(miracle, x, y) {
+    const { radius } = MIRACLE_LIST.find((o) => o.id === miracle), big = isMighty(), needs = game.systems.village?.sim?.needs;
+    const need = !!needs?.match(miracle, x, y, radius * (big ? TUNING.mighty.reach : 1)) || (miracle === 'fire' && !!needs?.list?.some((n) => n.kind === 'cold' && n.state === 'on' && Math.hypot(n.x - x, n.y - y) < HEARTH));
+    const due = !need && KIND[miracle] && amends.due(x, y, radius);
+    const awe = Math.min(big ? TUNING.awe.most : TUNING.awe.max, effects.impression(miracle, x, y, radius) * (big ? TUNING.mighty.awe : 1));
+    return game.systems.alignment?.expect?.(miracle, TUNING.weights[miracle] * (due ? TUNING.amends : 1), x, y, { awe, need }) ?? 0;
+  }
+
   game.events.on('unseen', ({ x, y } = {}) => show.unseen(x, y));
   const orbs = createOrbs(game, { resolve: (miracle, x, y, z, force) => cast(miracle, x, y, { z, force }), show });
 
   return {
     cast,
+    outlook,
     costs: () => Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, price(m.id)])),
     price,
     ignite: (e, amount) => fire.ignite(e, amount),

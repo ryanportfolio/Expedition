@@ -64,12 +64,17 @@ export function drawGoal(c, r, v) {
   const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - lw - 12, h: GOAL.bar.h };
   const f = beliefFill(v.belief, v.mix, b.w);
   bar(c, b, [[f.impress, GOLD], [f.scare, RED]]);
+  if (v.soon?.by > 0) { // a miracle in the hand: how far it would take the bar
+    const x = b.x + f.impress + f.scare, w = Math.min(b.x + b.w - x, Math.max(3, Math.round((b.w * v.soon.by) / 100)));
+    for (let i = 0; i < w; i++) if (i % 3 !== 2) rect(c, x + i, b.y + 1, 1, b.h - 2, v.soon.kind ? GOLD[3] : RED[3]);
+  }
   // whose doing: hearts won, skulls frightened
   if (f.impress > 8) icon(c, 'heart', b.x + Math.min(f.impress - 8, 2), b.y);
   if (f.scare > 8) icon(c, 'skull', b.x + f.impress + f.scare - 8, b.y);
   // quarter marks: progress never slips back past one that was reached
   for (const q of [1, 2, 3]) rect(c, b.x + Math.round((b.w * q) / 4), b.y + b.h - 2, 1, 2, INK[2]);
-  text(c, label, r.x + r.w - 9, b.y, INK[1], { align: 'r' });
+  if (v.soon) text(c, `+${v.soon.by}%`, r.x + r.w - 9, b.y, v.soon.by <= 0 ? INK[4] : v.soon.kind ? GREEN[0] : RED[1], { align: 'r' });
+  else text(c, label, r.x + r.w - 9, b.y, INK[1], { align: 'r' });
   const y = r.y + 21;
   if (v.splendour) {
     const [mine, theirs] = v.splendour, ahead = mine > theirs;

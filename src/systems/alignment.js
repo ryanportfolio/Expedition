@@ -174,6 +174,8 @@ export function create(game) {
   }
   const watched = (x, y) => world.query({ kind: 'villager', x, y, r: tuning.sight }).some((v) => v.owner === 'rival' && !(v.hp <= 0) && !(v.dying > 0));
 
+  /** The last stretch goes quicker and quicker. */
+  const rush = () => 1 + tuning.rush * Math.max(0, Math.min(1, (known - tuning.rushFrom) / (tuning.last - tuning.rushFrom)));
   function influence(p, weight) {
     if (converted) return;
     const r = ring();
@@ -195,9 +197,8 @@ export function create(game) {
     const add = Math.abs(weight) * tuning.beliefGain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
     const how = weight > 0 ? 'impress' : 'scare', before = known;
-    const rush = 1 + tuning.rush * Math.max(0, Math.min(1, (known - tuning.rushFrom) / (tuning.last - tuning.rushFrom)));
     tire(key, how);
-    gain(known >= tuning.last ? 1 : add * rush, how);
+    gain(known >= tuning.last ? 1 : add * rush(), how);
     if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
 
@@ -268,6 +269,14 @@ export function create(game) {
       setBelief(known - lost);
       events.emit('belief-lost', { x, y, amount: lost, why, count });
       return lost;
+    },
+    /** Belief that deed `key` of `weight` at (x, y) would win now, 0 when nobody would see it. Nothing changes. */
+    expect(key, weight, x, y, { awe = 1, need = false } = {}) {
+      if (converted || !ring()) return 0;
+      const plain = Math.abs(weight) * tuning.beliefGain * awe;
+      if (need) return Math.min(1 - known, patience() * Math.max(tuning.needGain, tuning.needMore * plain));
+      if (!(weight !== 0) || !watched(x, y)) return 0;
+      return Math.min(1 - known, known >= tuning.last ? 1 : plain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * rush());
     },
     /** What the deed would count for now, as a share of a fresh one. */
     worth: (key) => freshness(tiredOf(key), tuning.tired, tuning.tiredLeast),

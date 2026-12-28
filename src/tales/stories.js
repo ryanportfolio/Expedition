@@ -121,7 +121,7 @@ const child = {
     const { mother, child: k } = t.cast;
     if (t.meet) return { bubbles: [[mother, [pic('heart')]]] };
     if (k.held) return { bubbles: [[mother, [pic('heart')]]], ring: { x: mother.x, y: mother.y, r: 3 }, glow: [mother] };
-    return { bubbles: [[mother, [CHILD, pic('q')]], [k, [pic('home')]]], trail: t.trail, glow: [k] };
+    return { bubbles: [[mother, [CHILD, pic('q')]], [k, [['tale-person', { look: 'mother' }], pic('heart')]]], trail: t.trail, glow: [k] };
   },
   landed(c, t, e, p) {
     if (e.role !== 'child') return false;
