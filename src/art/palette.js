@@ -20,27 +20,27 @@ export const RAMPS = Object.freeze([
   neutral('ink', ['#0a0a11', '#212028', '#3a3842', '#55525e', '#756c78', '#96898d', '#b3a9a6', '#cfc9c4']),
   // Land. Good: muted meadow green (01, 15). Evil: ash-grey and soot-black with dead olive-brown midtones.
   shifting('grass',
-    ['#06261a', '#1d3c2a', '#315537', '#4b6f41', '#6b8750', '#8f9f6a', '#b1b78b', '#d2d0aa'],
+    ['#1f3a18', '#365a20', '#54782a', '#7d9c37', '#93ab3e', '#adb949', '#cfce6c', '#e9e2a0'],
     ['#0a0705', '#1c1713', '#2f271f', '#453b2e', '#5b5141', '#70685a', '#858076', '#9b9891']),
   // Good: worn earth and paths (06 field). Evil: charred soil, near-black with grey-brown ash tops (06 bottom field).
   shifting('dirt',
-    ['#20120d', '#36251e', '#503a2d', '#6b4f3d', '#846750', '#99826b', '#ae9d89', '#c5b9a6'],
+    ['#34190f', '#532b19', '#754226', '#965d37', '#b27a4c', '#c99767', '#dcb68a', '#edd3b2'],
     ['#050101', '#0f0605', '#20120e', '#32201a', '#433028', '#534037', '#625349', '#71655d']),
   // Good: pale shore sand (01). Evil: neutral grey ash, matching the ash land.
   shifting('sand',
-    ['#483223', '#604936', '#796047', '#937959', '#ac936f', '#c1af8f', '#d6cbb4', '#eee8d5'],
+    ['#5e3f22', '#7f5a32', '#a07a48', '#bd9a62', '#d4b57d', '#e5cb99', '#f1dfb9', '#fbf1d9'],
     ['#1a1815', '#322f2c', '#474540', '#5d5a55', '#74726c', '#8b8983', '#a3a19b', '#bbbab4']),
   // Cliffs and boulders. Good: blue-grey slate, teal-grey mids warming to a buff highlight (01 cliffs, 15). Evil: cold charcoal slate, no violet.
   shifting('rock',
-    ['#0b141f', '#1c2a32', '#334043', '#4b5756', '#65706b', '#828a80', '#a2a392', '#c9bca8'],
+    ['#2b2530', '#443b45', '#61555a', '#80726f', '#9f9086', '#bbab9b', '#d5c6b1', '#ecdfca'],
     ['#070b14', '#151a25', '#242a38', '#353c4b', '#464e5f', '#5a6270', '#6f7582', '#848994']),
   // Good: muted sea teal (01, chroma well below the magic ramps). Evil: near-black slate with a faint cold highlight (15 river).
   shifting('water',
-    ['#0d1d33', '#123250', '#164a6b', '#1e6383', '#317d98', '#4d97ad', '#6db0be', '#8fc9d0'],
+    ['#10355a', '#154f7a', '#1c6b97', '#2a88b0', '#46a5c4', '#6fc0d4', '#a0d8e0', '#d8f1ee'],
     ['#000103', '#03080f', '#0a151e', '#16232d', '#24333c', '#32424b', '#41565f', '#536e77']),
   // Tree crowns. Good: deep pine and oak greens, cooler and darker than grass (01). Evil: soot-black to dead olive.
   shifting('foliage',
-    ['#00110f', '#00261f', '#033d2c', '#195438', '#396b44', '#5e7f56', '#81936f', '#a0aa87'],
+    ['#10240f', '#1b3716', '#2b4d1d', '#416626', '#5d8030', '#80993e', '#a5b155', '#c9c97a'],
     ['#030201', '#0e0b06', '#1c180f', '#2d291a', '#403b27', '#524d39', '#646150', '#777568']),
   // Trunks, timber, roots. Good: brown timber grain (06 barn). Evil: charred near-black wood, ember orange only in the top two shades (06 bottom).
   shifting('bark',
@@ -52,14 +52,14 @@ export const RAMPS = Object.freeze([
     ['#050302', '#130e0b', '#241e1a', '#362f28', '#494138', '#5d5448', '#8b6144', '#b6753b']),
   // Player stonework. Good: pale weathered stone (06 temple, 15 walls). Evil: soot-dark, cool grey stone.
   shifting('stone',
-    ['#1f252b', '#323d3e', '#4d564e', '#706d61', '#8f867b', '#a9a398', '#c4c0b7', '#e0ded6'],
+    ['#38302f', '#564b47', '#786a61', '#998a7c', '#b8a997', '#d1c4b0', '#e6dcca', '#f7f1e4'],
     ['#020305', '#0c1013', '#1b2024', '#2b3135', '#3c4448', '#4f575a', '#626b6d', '#7a8284']),
   // Rival village terracotta (15 domes); never shifts: the rival is not the player's to corrupt.
   neutral('clay', ['#2f080f', '#4a1d1e', '#6a2f2a', '#8a4336', '#a85d45', '#bc7c5f', '#cc9d81', '#e2bca0']),
   neutral('skin', ['#371b19', '#51302a', '#6f453a', '#8e5d49', '#aa775c', '#c09579', '#d3b59c', '#ead3bb']),
   // Player villagers' clothes. Good: faded woad blue wool. Evil: torn blood-red cloth (06 bottom banners).
   shifting('cloth-player',
-    ['#111426', '#22293e', '#33405a', '#435877', '#567292', '#6f8da6', '#8ea7b7', '#abc2ce'],
+    ['#141c48', '#1f2f6e', '#2b4796', '#3b65b8', '#5486d2', '#78a5e2', '#a3c4ee', '#cfe1f8'],
     ['#1e0008', '#350813', '#52111b', '#711c21', '#8b3029', '#9c4d3c', '#a66b58', '#b6856f']),
   neutral('cloth-rival', ['#04191e', '#142f33', '#244749', '#35605f', '#4d7974', '#6d9288', '#91a99f', '#b1c3b8']),
   // Creature (21): cracked slate. Good: cool slate grey. Evil: darker, near-black stone.
@@ -93,7 +93,7 @@ export const RAMPS = Object.freeze([
   // Appended (round 5). Cottage walls, cracked plaster (06). Good: lime-washed cream, lighter and creamier than stone,
   // greyer than sand. Evil: soot-stained, yellowed grey (06 bottom row).
   shifting('plaster',
-    ['#2f3034', '#504743', '#6c6159', '#857a6d', '#a39785', '#bdb29d', '#dad1bd', '#f4eedd'],
+    ['#4a3a33', '#6f5a4c', '#957e69', '#b8a088', '#d6c0a3', '#ead9bd', '#f6ead2', '#fffaea'],
     ['#161518', '#2e2624', '#433a33', '#584e46', '#6e6459', '#847b6f', '#9a9287', '#b1aaa0']),
   // Appended (round 41). The hand's stroke hearts and warm trail (12). Good: muted rose pink, not neon.
   // Evil: dried-blood rose to dusty ash pink.
@@ -103,6 +103,15 @@ export const RAMPS = Object.freeze([
   // Appended (step 4). The breeder's job colour: the heart ramp's good rose, held at every alignment,
   // so a hand-set breeder's glow reads the same in a good and an evil town.
   neutral('rose', ['#2a0a14', '#46162a', '#65233b', '#86344c', '#a64b5e', '#c06a76', '#d6909a', '#ebbcc0']),
+  // Player roofs: fired terracotta tiles. Evil: the charred, ember-topped look the thatch has.
+  shifting('tile',
+    ['#4a140f', '#702014', '#983019', '#bd4720', '#d9622c', '#ea8444', '#f4a968', '#fbd09c'],
+    ['#050302', '#130e0b', '#241e1a', '#362f28', '#494138', '#5d5448', '#8b6144', '#b6753b']),
+  // Rival roofs and trim: weathered copper, so the two towns never read as one. Never shifts.
+  neutral('copper', ['#0c2b2c', '#144344', '#1f5f5c', '#307c74', '#4a998b', '#6db4a2', '#98cdbb', '#c6e4d6']),
+  // Window panes and lamp flames: dark glass by day. After dark the light pass (src/render/light.js)
+  // swaps this ramp for warm lamplight, so whatever is painted with it lights up at night.
+  neutral('glass', ['#0a0a11', '#1b2430', '#2b3b49', '#3f5663', '#5b7680', '#7f999e', '#a9bdbc', '#d6e0da']),
 ]);
 
 export const SHADES = 8;

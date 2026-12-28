@@ -12,6 +12,7 @@ import { surfaceHeights } from './terrain/cache.js';
 import { createRenderer } from './render/renderer.js';
 import { createFxLayer } from './render/fx.js';
 import { createMotion } from './motion/motion.js';
+import { createScenery } from './scenery/scenery.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
@@ -101,6 +102,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     const p = camera.viewToWorldPx(sx, sy);
     return pickSurface(p.sx + 0.5, p.sy + 0.5, game.surface.get());
   };
+  game.scenery = createScenery(game); // props round the houses, drawn while the motion layer runs
   game.motion = createMotion(game);
   game.renderer = createRenderer(game);
   for (const name of SYSTEM_ORDER) game.systems[name] = MODULES[name].create(game);

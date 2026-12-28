@@ -2,7 +2,7 @@
 
 Expedition follows the mechanics of one earlier god game, called "the reference game" in this repository, and of its expansion. This document says how that game plays, system by system, with the numbers the sources give, so that build sessions add features to one shared spec instead of guessing. It then compares Expedition as it stands on `main` (commit `c8882b0`) with the reference, lists the gaps, records the user's design decisions, and proposes an order to close the gaps.
 
-It describes mechanics only. Expedition keeps its own names, art, interface layout and text, and its own art direction (grounded, muted, weathered). Nothing here is copied from a manual, wiki or guide; every line is a summary in our words.
+It describes mechanics only. Expedition keeps its own names, art, interface layout and text, and its own art direction (simple shapes and few clear colours under warm evening light; a cruel god turns the land ashen). Nothing here is copied from a manual, wiki or guide; every line is a summary in our words.
 
 ## How to read this
 

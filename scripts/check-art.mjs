@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const load = (p) => import(pathToFileURL(join(ROOT, p)).href);
 const { RAMPS, RAMP, SHADES, MAX_RAMPS, idx, rampOf } = await load('src/art/palette.js');
-const { makeLut, lutFor, rgbaOf, packRGBA } = await load('src/art/lut.js');
+const { makeLut, lutFor, rgbaOf, packRGBA, NEUTRAL } = await load('src/art/lut.js');
 const S = await load('src/art/sprite.js');
 const registry = await load('src/art/registry.js');
 const { encodePNG, decodePNG, crc32 } = await import('./lib/png.mjs');
@@ -89,13 +89,13 @@ RAMPS.forEach((r, ri) => {
     const gg = rgbaOf(good, i), ee = rgbaOf(evil, i), mm = rgbaOf(mid, i);
     if (gg.slice(0, 3).some((v, k) => v !== g[k])) lutOk.good = false;
     if (ee.slice(0, 3).some((v, k) => v !== e[k])) lutOk.evil = false;
-    if (mm.slice(0, 3).some((v, k) => Math.abs(v - (g[k] + e[k]) / 2) > 1)) lutOk.mid = false;
+    if (mm.slice(0, 3).some((v, k) => Math.abs(v - (e[k] + (g[k] - e[k]) * NEUTRAL)) > 1)) lutOk.mid = false;
     if (gg[3] !== 255 || ee[3] !== 255 || mm[3] !== 255) lutOk.alpha = false;
   }
 });
 check('LUT(+1) equals good colors', lutOk.good);
 check('LUT(-1) equals evil colors', lutOk.evil);
-check('LUT(0) equals midpoint within 1', lutOk.mid);
+check('LUT(0) equals the neutral blend within 1', lutOk.mid);
 check('LUT colors opaque', lutOk.alpha);
 check('LUT entries past last ramp are 0', good.slice(RAMPS.length * 8 + 1).every((v) => v === 0));
 check('quantize: 0.51 and 0.5 share one cached LUT', makeLut(0.51) === makeLut(0.5));

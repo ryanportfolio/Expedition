@@ -24,9 +24,10 @@
 // would not, and nothing does.
 //
 // Two savings on top of that. The first composite of a frame notes the runs of pixels it touched, and
-// later ones visit only those. And with `stagger` on (the real-time loop, which draws several frames a
-// tick) a tick that only moved the effects on redraws the front layer at once and the back layer one
-// frame later, so the two costs never fall in the frame that also ran the tick.
+// later ones visit only those. And with `stagger` set (the real-time loop, which draws several frames a
+// tick) a tick that only moved the effects on redraws the back layer `stagger` frames later and the
+// front one a frame before it, so the two costs do not fall in one frame, nor, at 2, in the frame that
+// also ran the tick.
 //
 // Glow: installGlow() puts a faster Painter.glow on pixelfx, with the same output (src/render/glow.js).
 import { createFrame, clearFrame, createFx } from 'pixelfx';
@@ -117,8 +118,8 @@ export function createFxLayer() {
 
   const fx = {
     live,
-    /** Let the back layer lag one frame behind a tick (see the header). */
-    stagger: false,
+    /** Frames the back layer may lag behind a tick: 0, 1 or 2 (see the header). */
+    stagger: 0,
     /** spawn(fxModule, { x, y, z, ...pixelfx options }) -> handle { id, fx, x, y, z, move, stop, done }. */
     spawn(mod, { x = 0, y = 0, z = 0, ...opts } = {}) {
       const inst = createFx(mod, opts);
@@ -140,7 +141,7 @@ export function createFxLayer() {
     /** Composite one layer ('back' or 'front') of every live effect over the view buffer. */
     draw(view, camX, camY, layer) {
       if (!live.length) return;
-      const L = (layers[layer] ??= { frame: null, sig: [], runs: [], late: false });
+      const L = (layers[layer] ??= { frame: null, sig: [], runs: [], late: 0 });
       for (const h of live) {
         const p = worldToScreen(h.x, h.y, h.z);
         h.fx.options.x = Math.round(p.sx);
@@ -152,9 +153,11 @@ export function createFxLayer() {
         L.sig.length = 0;
       }
       const change = signature(L.sig, view, camX, camY);
-      if (change === TIME && fx.stagger && layer === 'back' && !L.late) L.late = true; // next frame
-      else if (change !== SAME || L.late) {
-        L.late = false;
+      const wait = Math.max(0, layer === 'back' ? fx.stagger : fx.stagger - 1);
+      if (change === TIME && wait && !L.late) L.late = wait; // redrawn that many frames from now
+      else if (change === SAME && L.late > 1) L.late--;
+      else if (change !== SAME || L.late) { // also when the next tick came before a late redraw did
+        L.late = 0;
         frame.ox = camX; frame.oy = camY;
         clearFrame(frame);
         for (const h of live) h.fx.draw(frame, layer);

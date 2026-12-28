@@ -7,7 +7,7 @@
 // footprints line up with the terrain grid exactly: a 2 x 2 footprint is 64 px wide, 3 x 3 is
 // 96 px. Each face is shaded by a material function of its own surface coordinates (u along the
 // face in screen px, v up the face in px), which is how timber frames, stone courses, planks,
-// thatch strands and roof tiles stay straight on slanted iso faces.
+// and roof tiles stay straight on slanted iso faces.
 //
 // Layers: ground apron (the footprint, trodden earth / paving / tilled soil), a cast shadow to
 // the bottom-right (light from the top-left), the building mass with an ink outline, then thin
@@ -18,11 +18,12 @@
 //   building  the same model clipped to the lower walls, with scaffold poles, ledgers, a ladder
 //             and a lumber stack.
 //   blueprint a faint ghost: the done model's silhouette and edges in the pale parchment ramp,
-//             sparse fill, dashed footprint outline. No ink.
+//             a few dots of fill, dashed footprint outline. No ink.
 //   wrecked   the model clipped low with a jagged top, charred to soot and ash, with fallen beams
 //             and rubble on a scorched apron.
-// Player style: timber frame, cream plaster, thatch, fieldstone footings, chimneys. Rival style:
-// sandstone walls, terracotta domes and vaults, arched doors, cobbles. Rival buildings use only
+// Player style: timber frame, cream plaster, terracotta tiles, stone footings, chimneys; houses come in
+// four looks (opt `look` 0..3, LOOKS). Rival style: sandstone walls, copper domes and vaults, arched doors.
+// Every window pane is painted with the 'glass' ramp, which the light pass lights up after dark. Rival buildings use only
 // ramps that never shift with alignment (parchment-tone sandstone, clay, ink), so the player's
 // alignment never repaints the rival village; the player's buildings shift through the LUT.
 
@@ -95,7 +96,7 @@ function face(g, O, A, B, paint, tri = false) {
     const dx = x + 0.5 - S0[0], dy = y + 0.5 - S0[1];
     const u = (dx * SB[1] - dy * SB[0]) / det, v = (SA[0] * dy - SA[1] * dx) / det;
     const z = O[2] + u * A[2] + v * B[2];
-    if (z > g.clip + (g.jag ? (hash(x, 7) % (g.jag + 1)) - g.jag / 2 : 0)) continue;
+    if (z > g.clip + (g.jag ? (hash(x >> 1, 7) % (g.jag + 1)) - g.jag / 2 : 0)) continue;
     const c = typeof paint === 'function' ? paint(u * lu, v * lv, f, x, y) : paint;
     if (c) s.data[i] = c;
   }
@@ -129,67 +130,43 @@ function shadeShift(paint, n) {
 // faces two shades darker, tops brightest).
 
 const mat = {
-  /** Rough fieldstone courses, staggered joints, a little moss at the foot. */
-  fieldstone: (b, ramp = 'stone', moss = true) => (u, v, f, x) => {
-    const row = Math.floor(v / 3), off = row % 2 ? 2 : 0;
-    const col = Math.floor((u + off) / 5);
-    if (v % 3 < 1 || (u + off) % 5 < 1) return C(ramp, b - 2);
-    const n = hash(col, row, 3);
-    if (moss && v < 3 && n % 4 === 0) return C('moss', b - 1);
-    return C(ramp, b + ((n % 3) - 1) * 0.6);
+  /** Fieldstone: a flat wall with a few single stones picked out, a shaded foot. */
+  fieldstone: (b, ramp = 'stone') => (u, v, f) => {
+    if (v < 1 && f.lv > 5) return C(ramp, b - 1);
+    const row = Math.floor(v / 3), col = Math.floor((u + (row % 2) * 3) / 6);
+    const n = hash(col, row, 3) % 7;
+    return C(ramp, b + (n === 0 ? -1 : n === 1 ? 1 : 0));
   },
-  /** Cut stone blocks in even courses (temple, rival walls). */
-  blocks: (b, ramp, h = 4, w = 7) => (u, v) => {
-    const row = Math.floor(v / h), off = row % 2 ? Math.floor(w / 2) : 0;
-    if (v % h < 1) return C(ramp, b - 2);
-    if ((u + off) % w < 1) return C(ramp, b - 1.5);
-    const n = hash(Math.floor((u + off) / w), row, 5);
-    return C(ramp, b + (n % 5 === 0 ? -1 : n % 7 === 0 ? 1 : 0));
+  /** Cut stone: flat, with one quiet course line every h px and a rare darker block. */
+  blocks: (b, ramp, h = 5, w = 8) => (u, v) => {
+    const row = Math.floor(v / h), off = row % 2 ? w / 2 : 0;
+    const n = hash(Math.floor((u + off) / w), row, 5) % 6;
+    if (v % h < 1 && row > 0) return C(ramp, b - (n < 3 ? 1 : 0));
+    return C(ramp, b - (n === 0 ? 1 : 0));
   },
   /** Lime plaster in a timber frame: corner and middle posts, sill, top plate, a mid rail and a brace. */
   timberFrame: (b) => (u, v, f, x, y) => {
     const wood = C('bark', b - 2);
-    if (u < 1.2 || u > f.lu - 1.2 || Math.abs(u - f.lu / 2) < 0.6) return wood;
-    if (v < 1 || v > f.lv - 1.4 || Math.abs(v - f.lv * 0.55) < 0.5) return wood;
-    if (u < f.lu / 2 && v < f.lv * 0.55 && Math.abs(u - 1 - v * ((f.lu / 2 - 2) / (f.lv * 0.55))) < 0.7) return wood;
-    const n = hash(x, y, 11);
-    if (n % 29 === 0) return C('plaster', b - 2);
-    if (v < 2.5 && n % 3 === 0) return C('plaster', b - 1);
-    return C('plaster', b + (n % 9 === 0 ? -1 : 0));
+    if (u < 1.2 || u > f.lu - 1.2 || v > f.lv - 1.4) return wood;
+    return C('plaster', v > f.lv - 3 ? b - 1 : b);
   },
-  /** Vertical boards with dark seams and grain streaks. */
-  planks: (b, w = 3) => (u, v, f, x, y) => {
-    const col = Math.floor(u / w);
-    if (u % w < 1) return C('bark', b - 2);
-    const n = hash(col, 0, 9);
-    if (hash(x, y, 13) % 17 === 0) return C('bark', b - 1);
-    return C('bark', b + ((n % 3) - 1) * 0.5);
+  /** Vertical boards with quiet seams. */
+  planks: (b, w = 4) => (u, v, f) => {
+    if (v > f.lv - 1) return C('bark', b - 1);
+    return C('bark', b - (u % w < 1 ? 1 : 0));
   },
-  /** Straw thatch: strands down the slope, layer steps, a darker eave fringe, a lit ridge. */
-  thatch: (b) => (u, v, f, x, y) => {
-    if (v < 1) return C('thatch', b + 1);
-    if (v > f.lv - 1.5) return C('thatch', b - 2);
-    const strand = hash(Math.floor(u), 0, 17) % 5;
-    const layer = v % 4 < 1;
-    return C('thatch', b + (layer ? -1 : 0) + (strand === 0 ? -1 : strand === 4 ? 1 : 0) * 0.6 + (hash(x, y, 2) % 11 === 0 ? -1 : 0));
-  },
-  /** Split wooden shingles in staggered rows. */
-  shingles: (b) => (u, v) => {
-    const row = Math.floor(v / 3);
-    if (v % 3 < 1) return C('bark', b - 2);
-    if ((u + (row % 2) * 2) % 4 < 1) return C('bark', b - 1);
-    return C('bark', b + (hash(Math.floor(u / 4), row, 23) % 4 === 0 ? 1 : 0));
+  /** Player roof tiles: clean courses down the slope, a lit ridge, a shaded eave. */
+  tiles: (b) => (u, v, f) => {
+    if (v < 1.2) return C('tile', b + 2);
+    if (v > f.lv - 1.2) return C('tile', b - 2);
+    return C('tile', b - (v % 4 < 1 ? 1 : 0));
   },
   /** Terracotta roof tile courses (barrel vaults). */
   clayTiles: (b) => (u, v) => {
-    if (u % 3 < 1) return C('clay', b - 1);
-    return C('clay', b + (hash(Math.floor(u / 3), Math.floor(v / 2), 31) % 5 === 0 ? -1 : 0));
+    return C('copper', b - (u % 4 < 1 ? 1 : 0));
   },
-  /** Flat paving / roof slab with worn joints. */
-  slab: (b, ramp, cell = 6) => (u, v, f, x, y) => {
-    if (u % cell < 1 || v % (cell / 2) < 1) return C(ramp, b - 1);
-    return C(ramp, b + (hash(x, y, 41) % 13 === 0 ? -1 : 0));
-  },
+  /** Flat roof or paving: a lit surface with a shaded rim. */
+  slab: (b, ramp) => (u, v, f) => C(ramp, b - (u < 1 || v < 1 ? 1 : 0)),
 };
 
 const STONE_R = 'ui-parchment'; // rival sandstone (never shifts with alignment)
@@ -218,33 +195,23 @@ function apron(s, fw, fh, paint, inset = 0) {
   return s;
 }
 
+/** A softly wavering border: true where the apron gives way to the grass round it. */
+const frayed = (wx, wy, edge, by = 0.1) => edge < by + 0.07 * Math.sin(wx * 9 + 1) * Math.sin(wy * 8 + 2);
+
+/** Paving: big flat flags with quiet joints. */
+const paving = (ramp, b, cell) => (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
+  if (edge < 0.05) return C(ramp, b - 2);
+  const cu = ((wx + 6) / cell) % 1, cv = ((wy + 6) / cell) % 1, w = 0.0625 / cell;
+  return C(ramp, b - (cu < w || cv < w ? 1 : 0));
+}, 0.06);
+
 const aprons = {
-  /** Trodden earth with grass creeping in at the edges and a few loose stones. */
-  yard: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
-    const n = hash(x, y, 51);
-    if (edge < 0.07 && n % 3 !== 0) return C('grass', 3 + (n % 2));
-    if (edge < 0.2 && n % 3 === 0) return C('grass', 4);
-    if (n % 37 === 0) return C('stone', 4);
-    return C('dirt', 4 - (n % 5 === 0 ? 1 : 0) + (n % 11 === 0 ? 1 : 0));
-  }),
-  /** Rival cobbles: rounded sandstone setts in a dark bed. */
-  cobbles: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
-    const n = hash(x, y, 53);
-    if (edge < 0.12 && n % 2) return C('grass', 3);
-    const cu = (wx * 4.5) % 1, cv = (wy * 4.5) % 1;
-    const gap = cu < 0.18 || cv < 0.18 || cu < 0 || cv < 0;
-    if (gap) return C(STONE_R, 1);
-    const k = hash(Math.floor(wx * 4.5 + 20), Math.floor(wy * 4.5 + 20), 3);
-    return C(STONE_R, 3 + (k % 3 === 0 ? 1 : 0) - (n % 13 === 0 ? 1 : 0));
-  }),
-  /** Temple court: big stone flags with moss in the joints. */
-  flags: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
-    const n = hash(x, y, 57);
-    if (edge < 0.1 && n % 2) return C('grass', 3);
-    const cu = ((wx + 5) * 2.5) % 1, cv = ((wy + 5) * 2.5) % 1;
-    if (cu < 0.07 || cv < 0.07) return n % 3 === 0 ? C('moss', 3) : C('stone', 2);
-    return C('stone', 4 + (hash(Math.floor((wx + 5) * 2.5), Math.floor((wy + 5) * 2.5), 7) % 3 === 0 ? 1 : 0) - (n % 17 === 0 ? 1 : 0));
-  }),
+  /** Trodden earth with a soft edge into the grass. */
+  yard: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => (frayed(wx, wy, edge) ? 0 : C('dirt', 5))),
+  /** Rival paving: pale sandstone flags. */
+  cobbles: (s, fw, fh) => paving(STONE_R, 4, 0.5)(s, fw, fh),
+  /** Temple court: big stone flags. */
+  flags: (s, fw, fh) => paving('stone', 4, 0.75)(s, fw, fh),
 };
 
 /** Darkens apron pixels that lie down-right of the building mass (cast shadow, light top-left). */
@@ -272,7 +239,7 @@ function gableY(g, x0, x1, y0, y1, ze, zr, mf, mb, edge) {
 }
 
 /** Dome on a circle of radius r (tiles) at world (cx, cy, z), height h px, terracotta courses. */
-function dome(g, cx, cy, z, r, h, ramp = 'clay') {
+function dome(g, cx, cy, z, r, h, ramp = 'copper') {
   const { s } = g;
   if (z + 1 > g.clip) return;
   const [ox, oy] = P(s, cx, cy, z);
@@ -324,6 +291,40 @@ function barrel(g, x, y, z0, z1, ramp, shades = [2, 3, 5]) {
   }
 }
 
+/**
+ * Pixel drawing on a wall: `rows` (top to bottom, '.' = skip) laid on the front wall y = at
+ * (axis 'y', centered on world x = c) or the side wall x = at (axis 'x', centered on world y = c),
+ * bottom row z0 px up. Columns step down the wall's 2:1 slope, so every pane keeps its size.
+ * A drawing with glass in it is left out while the wall is cut below its top: no half windows.
+ */
+function decal(g, axis, at, c, z0, rows, key) {
+  const { s } = g;
+  const w = rows[0].length, h = rows.length;
+  if (z0 + h > g.clip && rows.some((r) => r.includes('g'))) return;
+  const [cx] = axis === 'y' ? P(s, c, at) : P(s, at, c);
+  const X0 = Math.round(cx - w / 2);
+  for (let i = 0; i < w; i++) {
+    const d = (X0 + i + 0.5 - s.ax) / 16;
+    const foot = Math.round(s.ay + (axis === 'y' ? d + 2 * at : 2 * at - d) * 8 - z0);
+    for (let j = 0; j < h; j++) {
+      const v = key[rows[h - 1 - j][i]];
+      if (v && z0 + j < g.clip) px(s, X0 + i, foot - 1 - j, v);
+    }
+  }
+}
+
+// Window panes are always the 'glass' ramp: the light pass turns it into lamplight after dark.
+const GLASS = { g: C('glass', 3), G: C('glass', 5) };
+const PANE = ['fffff', 'fGggf', 'fgggf', 'fgggf', 'fffff'];
+const SHUTTERED = ['.fffff.', 'SfGggfS', 'SfgggfS', 'SfgggfS', '.fffff.'].map((r) => r[0] + r + r[6]);
+const TALL = ['.fff.', 'fGggf', 'fgggf', 'fgggf', 'fgggf', 'fgggf', 'fffff'];
+const ARCHED = ['.fff.', 'fGggf', 'fgggf', 'fgggf', 'fffff'];
+
+/** Hanging lantern: a 3 x 3 pane in a dark cage. */
+function lantern(g, axis, at, c, z0) {
+  decal(g, axis, at, c, z0, ['..f..', 'fffff', 'fgggf', 'fgggf', 'fgggf', 'fffff'], { ...GLASS, f: C('ink', 1) });
+}
+
 /** Clay amphora: rounded body, neck, lip. */
 function jar(g, x, y, z = 0) {
   const { s } = g;
@@ -354,8 +355,8 @@ function log(g, x, y0, y1, z, char = false) {
     px(s, cx, cy - 2.5, char ? C('ink', 3) : C('bark', 4));
   }
   const [ex, ey] = P(s, x, y1, z);
-  ellipse(s, ex - 0.5, ey - 0.5, 2, 1.6, char ? C('ink', 1) : C('sand', 5), char ? C('ink', 2) : C('bark', 2));
-  if (!char) { px(s, ex - 1, ey - 1, C('sand', 7)); px(s, ex, ey, C('sand', 4)); }
+  ellipse(s, ex - 0.5, ey - 0.5, 2, 1.6, char ? C('ink', 1) : C('sand', 5));
+  if (!char) { px(s, ex - 0.5, ey - 0.5, C('sand', 3)); px(s, ex - 0.5, ey + 1, C('sand', 4)); }
 }
 
 /** Pyramid stack of logs (3, 2, 1) along world y, centered at (x, y). */
@@ -370,34 +371,77 @@ function logStack(g, x, y, len = 0.62, char = false) {
 // Each model: { fw, fh, apron, body: [x0, y0, x1, y1, top] (scaffold frame), draw(g, o) } where
 // o = { owner, char } and draw paints the mass. Back-to-front order inside draw.
 
-function playerHouse() {
-  const x0 = -0.62, x1 = 0.62, y0 = -0.48, y1 = 0.48, zw = 17;
+/** The four player houses: same walls and height, their own shutters, roof shade, chimney side and extra. */
+const LOOKS = [
+  { shutter: ['cloth-player', 4], roof: 4, chimney: -0.36, extra: 'flowers' },
+  { shutter: ['foliage', 4], roof: 3, chimney: 0.3, extra: 'awning' },
+  { shutter: ['heart', 3], roof: 5, chimney: -0.36, extra: 'porch' },
+  { shutter: ['grain', 4], roof: 4, chimney: 0.3, extra: 'bush' },
+];
+
+function playerHouse({ look = 0 } = {}) {
+  const x0 = -0.66, x1 = 0.66, y0 = -0.52, y1 = 0.52, zw = 17;
+  const L4 = LOOKS[look];
+  const shut = (n) => C(L4.shutter[0], L4.shutter[1] + n);
   return {
     apron: aprons.yard, body: [x0, y0, x1, y1, zw],
     draw(g) {
-      // Fieldstone plinth, timber-framed walls.
-      box(g, x0 - 0.05, y0 - 0.05, x1 + 0.05, y1 + 0.05, -3, 3, { front: mat.fieldstone(4), side: mat.fieldstone(2), top: C('stone', 5) });
-      box(g, x0, y0, x1, y1, 3, zw, { front: mat.timberFrame(5), side: mat.timberFrame(3) });
+      const { s } = g;
+      // Stone plinth, plastered walls with timber corners.
+      box(g, x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, -2, 3, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      box(g, x0, y0, x1, y1, 3, zw, { front: mat.timberFrame(6), side: mat.timberFrame(4) });
       // Gable end under the roof on the +x side.
-      face(g, [x1, y1, zw], [0, y0 - y1, 0], [0, (y0 + y1) / 2 - y1, 12], mat.timberFrame(3), true);
-      // Door (front), windows (front and gable side).
-      face(g, [-0.3, y1 + 0.001, 3], [0.26, 0, 0], [0, 0, 10], (u, v, f) => (u < 1 || u > f.lu - 1 || v > f.lv - 1 ? C('bark', 1) : C('bark', u % 2 < 1 ? 2 : 3)));
-      face(g, [0.16, y1 + 0.001, 9], [0.24, 0, 0], [0, 0, 4], (u, v, f) => (u < 1 || u > f.lu - 1 || v < 1 || v > f.lv - 1 ? C('bark', 2) : C('ink', 1)));
-      face(g, [x1 + 0.001, 0.14, 9], [0, -0.28, 0], [0, 0, 4], (u, v, f) => (u < 1 || u > f.lu - 1 || v < 1 || v > f.lv - 1 ? C('bark', 1) : C('ink', 1)));
+      face(g, [x1, y1, zw], [0, y0 - y1, 0], [0, (y0 + y1) / 2 - y1, 12], (u, v) => C('plaster', v < 1 ? 3 : 4), true);
+      // Door, shuttered windows, a pane up in the gable.
+      const dx = x0 + 0.33, wx = x1 - 0.41;
+      decal(g, 'y', y1, dx, 1, ['.ffff.', 'fddddf', 'fdDddf', 'fdDddf', 'fdDdkf', 'fdDddf', 'fdDddf', 'fdDddf', 'tttttt'],
+        { f: C('bark', 1), d: C('bark', 4), D: C('bark', 3), k: C('grain', 6), t: C('stone', 6) });
+      decal(g, 'y', y1, wx, 5, SHUTTERED, { ...GLASS, f: C('bark', 2), S: shut(1) });
+      decal(g, 'x', x1, 0, 6, SHUTTERED, { ...GLASS, f: C('bark', 1), S: shut(0) });
+      decal(g, 'x', x1, 0, 17, PANE, { ...GLASS, f: C('bark', 1) });
+      if (L4.extra === 'flowers') {
+        decal(g, 'y', y1 + 0.06, wx + 0.06, 3, ['.rlrlrlr.', 'lrlrlrlrl', 'bbbbbbbbb'], { l: C('foliage', 4), r: C('heart', 5), b: C('bark', 4) });
+      }
       // Roof: back slope, chimney through it, front slope.
-      const rx0 = x0 - 0.12, rx1 = x1 + 0.12, ry0 = y0 - 0.16, ry1 = y1 + 0.16, ze = 15, zr = 30;
-      const L = rx1 - rx0, ym = 0;
-      face(g, [rx0, ry0, ze], [L, 0, 0], [0, ym - ry0, zr - ze], mat.thatch(4));
-      face(g, [rx1, ry0, ze], [0, ym - ry0, zr - ze], [0, 0, -2], C('thatch', 2));
-      box(g, -0.48, -0.34, -0.27, -0.12, 16, 36, { front: mat.fieldstone(4, 'stone', false), side: mat.fieldstone(2, 'stone', false), top: C('ink', 1) });
-      face(g, [rx1, ym, zr], [0, ry1 - ym, ze - zr], [0, 0, -2], C('thatch', 2));
-      face(g, [rx0, ym, zr], [L, 0, 0], [0, ry1 - ym, ze - zr], mat.thatch(5));
-      face(g, [rx0, ry1, ze], [L, 0, 0], [0, 0, -2], C('thatch', 2));
-      // Water butt by the door.
-      barrel(g, 0.28, y1 + 0.22, 0, 6, 'bark');
+      const rx0 = x0 - 0.1, rx1 = x1 + 0.1, ry0 = y0 - 0.16, ry1 = y1 + 0.16, ze = 16, zr = 30;
+      const L = rx1 - rx0, ym = 0, r = L4.roof, rim = C('tile', 1);
+      face(g, [rx0, ry0, ze], [L, 0, 0], [0, ym - ry0, zr - ze], mat.tiles(r - 1));
+      face(g, [rx1, ry0, ze], [0, ym - ry0, zr - ze], [0, 0, -2], rim);
+      const c = L4.chimney, top = c > 0 ? 39 : 34; // the right end lies lower on screen: a taller stack keeps the height
+      box(g, c - 0.11, -0.34, c + 0.11, -0.12, 26, top, { front: C('stone', 4), side: C('stone', 3) });
+      box(g, c - 0.14, -0.37, c + 0.14, -0.09, top, top + 2, { front: C('stone', 5), side: C('stone', 4), top: C('ink', 1) });
+      face(g, [rx1, ym, zr], [0, ry1 - ym, ze - zr], [0, 0, -2], rim);
+      face(g, [rx0, ym, zr], [L, 0, 0], [0, ry1 - ym, ze - zr], mat.tiles(r));
+      face(g, [rx0, ry1, ze], [L, 0, 0], [0, 0, -2], rim);
+      // The extra by the door.
+      if (L4.extra === 'awning' && g.clip > 14) {
+        const stripe = (u) => (Math.floor(u / 2) % 2 ? C('plaster', 7) : shut(1));
+        face(g, [dx - 0.28, y1, 13], [0.56, 0, 0], [0, 0.36, -3], stripe);
+        face(g, [dx - 0.28, y1 + 0.36, 10], [0.56, 0, 0], [0, 0, -2], (u) => (Math.floor(u / 2) % 2 ? C('plaster', 5) : shut(-1)));
+      } else if (L4.extra === 'porch' && g.clip > 14) {
+        const px0 = dx - 0.3, px1 = dx + 0.3, py = y1 + 0.38;
+        for (const x of [px0 + 0.05, px1 - 0.05]) line(s, ...P(s, x, py - 0.04, 0), ...P(s, x, py - 0.04, 10), C('bark', 3));
+        face(g, [px0, y1, 15], [px1 - px0, 0, 0], [0, py - y1, -5], mat.tiles(r - 1));
+        face(g, [px0, py, 10], [px1 - px0, 0, 0], [0, 0, -1], rim);
+      } else if (L4.extra === 'bush') {
+        shrub(g, wx, y1 + 0.2);
+      }
+      if (L4.extra === 'flowers' || L4.extra === 'awning') barrel(g, x1 + 0.2, y0 + 0.14, 0, 5, 'bark');
     },
   };
 }
+
+/** Round flowering bush at the foot of a wall. */
+function shrub(g, x, y) {
+  const { s } = g;
+  const [cx, cy] = P(s, x, y, 0);
+  const X = Math.round(cx), Y = Math.round(cy);
+  const map = ['..566...', '.56r65..', '5665556.', '56r55r54', '45555544', '.344443.'];
+  map.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') px(s, X - 4 + c, Y - map.length + r + 1, ch === 'r' ? C('heart', 6) : C('foliage', Number(ch) - 1)); }));
+}
+
+const RIVAL_PANE = { ...GLASS, f: C('clay', 4) };
+const RIVAL_PANE_SIDE = { ...GLASS, f: C('clay', 3) };
 
 function rivalHouse() {
   const x0 = -0.6, x1 = 0.6, y0 = -0.6, y1 = 0.6, zw = 15;
@@ -405,15 +449,16 @@ function rivalHouse() {
     apron: aprons.cobbles, body: [x0, y0, x1, y1, zw],
     draw(g) {
       box(g, x0, y0, x1, y1, 0, zw, {
-        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: mat.slab(6, STONE_R),
       });
-      // Small arched door and a slit window.
-      arch(g, 'y', y1, -0.05, 0.25, 0, 9);
-      arch(g, 'x', x1, 0.05, 0.12, 7, 5);
+      // Arched door, arched panes.
+      arch(g, 'y', y1, -0.3, 0.36, 0, 10);
+      decal(g, 'y', y1, 0.24, 5, ARCHED, RIVAL_PANE);
+      for (const y of [0.27, -0.27]) decal(g, 'x', x1, y, 5, ARCHED, RIVAL_PANE_SIDE);
       dome(g, 0, 0, zw, 0.42, 10);
-      jar(g, 0.4, y1 + 0.25);
+      jar(g, 0.12, y1 + 0.2);
     },
   };
 }
@@ -424,7 +469,7 @@ function arch(g, axis, at, c, w, z0, h) {
     const r = f.lu / 2, dx = u - r, top = f.lv - r * 0.9;
     if (v > top && dx * dx + ((v - top) / 0.9) ** 2 > r * r) return 0;
     const edge = Math.abs(dx) > r - 1 || (v > top && dx * dx + ((v - top) / 0.9) ** 2 > (r - 1) ** 2);
-    return edge ? C('clay', 3) : C('ink', 1);
+    return edge ? C('clay', 4) : C('ink', 1);
   };
   if (axis === 'y') face(g, [c - w / 2, at + 0.001, z0], [w, 0, 0], [0, 0, h], paint);
   else face(g, [at + 0.001, c + w / 2, z0], [0, -w, 0], [0, 0, h], paint);
@@ -454,10 +499,10 @@ function playerStore() {
     apron: aprons.yard, body: [x0, y0, x1, y1, zw],
     draw(g, o) {
       const { s } = g;
-      box(g, x0 - 0.05, y0 - 0.05, x1 + 0.05, y1 + 0.05, -3, 3, { front: mat.fieldstone(4), side: mat.fieldstone(2), top: C('stone', 5) });
-      box(g, x0, y0, x1, y1, 3, zw, { front: mat.planks(4), side: mat.planks(2) });
+      box(g, x0 - 0.05, y0 - 0.05, x1 + 0.05, y1 + 0.05, -3, 3, { front: mat.fieldstone(4), side: mat.fieldstone(3), top: C('stone', 5) });
+      box(g, x0, y0, x1, y1, 3, zw, { front: mat.planks(5), side: mat.planks(3) });
       // Plank gable on the front (+y) end.
-      face(g, [x0, y1, zw], [x1 - x0, 0, 0], [(x1 - x0) / 2, 0, 10], mat.planks(4), true);
+      face(g, [x0, y1, zw], [x1 - x0, 0, 0], [(x1 - x0) / 2, 0, 10], mat.planks(5), true);
       // Wide double door standing open, sacks inside.
       face(g, [x0 + 0.22, y1 + 0.001, 3], [0.56, 0, 0], [0, 0, 9], (u, v, f) => {
         if (u < 1 || u > f.lu - 1 || v > f.lv - 1) return C('bark', 1);
@@ -465,7 +510,8 @@ function playerStore() {
         return C('ink', 1);
       });
       const rx0 = x0 - 0.18, rx1 = x1 + 0.18, ry0 = y0 - 0.1, ry1 = y1 + 0.12;
-      gableY(g, rx0, rx1, ry0, ry1, 9, 24, mat.shingles(3), mat.shingles(5), C('bark', 1));
+      gableY(g, rx0, rx1, ry0, ry1, 9, 24, mat.tiles(3), mat.tiles(4), C('tile', 1));
+      decal(g, 'y', y1, (x0 + x1) / 2, 13, PANE, { ...GLASS, f: C('bark', 1) });
       // Wood on the right: the log stack between its posts.
       for (const [x, y] of [[0.36, -0.86], [0.86, -0.86]]) line(s, ...P(s, x, y, 0), ...P(s, x, y, 11), C('bark', 2));
       logStack(g, 0.62, -0.5, 0.62, o.char);
@@ -511,7 +557,9 @@ function rivalStore() {
       const pts = [];
       for (let k = 0; k <= N; k++) { const a = Math.PI * (k / N); pts.push([x1, yc - Math.cos(a) * (rv - 0.04), zw + Math.sin(a) * (hv - 1)]); }
       if (zw + 2 <= g.clip) polygon(s, pts.map(([x, y, z]) => P(s, x, y, z)), C(STONE_R, 3));
-      arch(g, 'y', y1, -0.3, 0.32, 0, 9);
+      arch(g, 'y', y1, -0.42, 0.36, 0, 9);
+      decal(g, 'y', y1, 0.02, 4, ARCHED, RIVAL_PANE);
+      decal(g, 'x', x1, yc, 9, ARCHED, RIVAL_PANE_SIDE);
       // Wood on the right in a low sandstone bay.
       box(g, 0.34, -0.9, 0.9, -0.8, 0, 8, { front: mat.blocks(4, STONE_R, 3, 5), side: mat.blocks(3, STONE_R, 3, 5), top: C(STONE_R, 6) });
       logStack(g, 0.62, -0.5, 0.6, o.char);
@@ -526,42 +574,49 @@ function rivalStore() {
   };
 }
 
+/** A rock with leaning flat sides: front and side facets, each split by one slanting edge, and a lit top. */
+function crag(g, x0, y0, x1, y1, z0, z1, lean, ramp, b) {
+  const a = [x0, y1, z0], c = [x1, y1, z0], d = [x1, y0, z0];
+  const A = [x0 + lean, y1 - lean, z1], B = [x1 - lean, y1 - lean, z1], D = [x1 - lean, y0 + lean / 2, z1], E = [x0 + lean, y0 + lean / 2, z1];
+  const tri = (p, q, r, v) => face(g, p, q.map((k, i) => k - p[i]), r.map((k, i) => k - p[i]), v, true);
+  tri(a, c, A, C(ramp, b)); tri(c, B, A, C(ramp, b + 1));
+  tri(c, d, B, C(ramp, b - 2)); tri(d, D, B, C(ramp, b - 1));
+  tri(A, B, D, C(ramp, b + 2)); tri(A, D, E, C(ramp, b + 2));
+}
+
 // The mine (step 3): a prebuilt adit into a rocky knoll, timbered, with rails running out to an ore
 // heap. `empty` (worked out) boards the entrance and leaves the heap bare. Player: grey rock and
 // timber; rival: sandstone, clay and ink only, as every rival building (the alignment never repaints it).
 function mine(owner) {
   return () => {
     const rival = owner === 'rival';
-    const stone = rival ? STONE_R : 'rock', timber = rival ? 'clay' : 'bark';
-    const rough = (b) => mat.fieldstone(b, stone, !rival);
+    const stone = rival ? STONE_R : 'rock', timber = rival ? 'clay' : 'bark', soft = rival ? 0 : 1;
     return {
-      apron: rival ? aprons.cobbles : (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
-        const n = hash(x, y, 63);
-        if (edge < 0.08 && n % 2) return C('grass', 3);
-        if (n % 9 === 0) return C(stone, 3); // spoil chips
-        return C('dirt', 3 + (n % 5 === 0 ? 1 : 0));
-      }),
+      apron: rival ? aprons.cobbles : aprons.yard,
       body: [-0.9, -0.9, 0.7, 0.1, 22],
       draw(g, o) {
         const { s } = g;
-        // The knoll: uneven masses of rough stone, highest at the back left, a shoulder on the right.
-        box(g, -0.92, -0.92, 0.72, 0.1, 0, 9, { front: rough(4), side: rough(2), top: C(stone, 5) });
-        box(g, -0.9, -0.9, -0.05, -0.15, 9, 20, { front: rough(4), side: rough(2), top: C(stone, 5) });
-        box(g, 0.05, -0.9, 0.62, -0.35, 9, 15, { front: rough(4), side: rough(2), top: C(stone, 6) });
-        box(g, -0.75, -0.9, -0.35, -0.5, 20, 25, { front: rough(5), side: rough(3), top: C(stone, 6) });
-        if (!rival) for (const [x, y, z] of [[-0.6, -0.3, 20], [0.3, -0.5, 15], [0.5, -0.1, 9], [-0.55, -0.6, 25]]) { // grass on the ledges
+        // The knoll: a few big faceted rocks, highest at the back left, a shoulder on the right.
+        crag(g, -0.75, -0.92, -0.05, -0.2, 0, 26, 0.16, stone, 4 - soft);
+        crag(g, 0.0, -0.92, 0.78, -0.2, 0, 17, 0.16, stone, 5 - soft);
+        crag(g, -0.95, -0.7, 0.3, 0.12, 0, 17, 0.12, stone, 4 - soft);
+        crag(g, 0.22, -0.5, 0.8, 0.16, 0, 9, 0.12, stone, 5 - soft);
+        if (!rival) for (const [x, y, z] of [[-0.5, -0.12, 17], [0.42, -0.6, 17], [0.55, -0.12, 9]]) { // grass on the ledges
           const [a, b] = P(s, x, y, z);
-          px(s, a, b - 1, C('grass', 4)); px(s, a + 1, b - 1, C('grass', 3)); px(s, a - 1, b, C('grass', 3));
+          for (let k = -2; k < 3; k++) px(s, a + k, b, C('grass', 4));
+          for (let k = -1; k < 2; k++) px(s, a + k, b - 1, C('grass', 5));
         }
         // The adit in the front face: a dark mouth (boarded once worked out) in a timber frame whose
         // posts and lintel stand proud of the rock.
-        const ax0 = -0.5, ax1 = 0.0, ay = 0.1, ah = 12;
+        const ax0 = -0.56, ax1 = -0.06, ay = 0.12, ah = 12;
         face(g, [ax0, ay + 0.001, 0], [ax1 - ax0, 0, 0], [0, 0, ah], (u, v, f) => {
           if (o.empty) return Math.floor(v / 2.5) % 2 ? C(timber, 3) : C(timber, 2);
           return C('ink', v > f.lv - 3 ? 1 : 0);
         });
         for (const x of [ax0, ax1]) box(g, x - 0.05, ay, x + 0.05, ay + 0.1, 0, ah + 1, { front: C(timber, 4), side: C(timber, 2), top: C(timber, 5) });
         box(g, ax0 - 0.1, ay, ax1 + 0.1, ay + 0.12, ah, ah + 3, { front: C(timber, 4), side: C(timber, 2), top: C(timber, 6) });
+        // A lantern on the rock beside the frame; the worked-out mine keeps none.
+        if (!o.empty) lantern(g, 'y', ay + 0.06, 0.17, 9);
         // Rails out of the adit to the front edge, on sleepers.
         for (let k = 0; k < 5; k++) { const yy = 0.28 + k * 0.15; line(s, ...P(s, -0.38, yy, 0), ...P(s, -0.1, yy, 0), C(timber, 2)); }
         for (const dx of [-0.34, -0.14]) line(s, ...P(s, dx, 0.22, 0), ...P(s, dx, 0.96, 0), C('ink', 4));
@@ -581,41 +636,36 @@ function mine(owner) {
 const PEDESTALS = MIRACLES.map((m) => TUNING.orbs.pedestals[m]).sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
 
 function playerTemple() {
-  const T1 = 1.05, T2 = 0.72, T3 = 0.42;
-  const mossTop = (b) => (u, v, f, x, y) => {
-    const n = hash(x, y, 71);
-    if (n % 5 === 0 || (n % 3 === 0 && (x + y) % 2)) return C('moss', b - 1);
-    return mat.slab(b, 'stone', 8)(u, v, f, x, y);
-  };
+  const S = 0.47, Z0 = 12, Z1 = 27; // shrine half width, floor and wall top
+  const gold = (n) => C('creature-accent', n); // gold for a good god, embers for an evil one
   const pedestal = (g, x, y) => {
-    box(g, x - 0.1, y - 0.1, x + 0.1, y + 0.1, 0, 5, { front: mat.blocks(4, 'stone', 2, 4), side: mat.blocks(2, 'stone', 2, 4), top: C('stone', 5) });
-    box(g, x - 0.14, y - 0.14, x + 0.14, y + 0.14, 5, 7, { front: C('stone', 5), side: C('stone', 3), top: C('stone', 6) });
+    box(g, x - 0.1, y - 0.1, x + 0.1, y + 0.1, 0, 5, { front: C('stone', 5), side: C('stone', 3), top: C('stone', 5) });
+    box(g, x - 0.14, y - 0.14, x + 0.14, y + 0.14, 5, 7, { front: C('stone', 6), side: C('stone', 4), top: C('stone', 7) });
   };
   return {
-    apron: aprons.flags, body: [-T1, -T1, T1, T1, 26],
+    apron: aprons.flags, body: [-1.12, -1.12, 1.12, 1.12, 26],
     draw(g) {
+      const { s } = g;
       // Pedestals behind the shrine first.
       for (const [x, y] of PEDESTALS) if (x + y < 0) pedestal(g, x, y);
-      box(g, -T1, -T1, T1, T1, 0, 7, { front: mat.fieldstone(4), side: mat.fieldstone(2), top: mossTop(5) });
-      box(g, -T2, -T2, T2, T2, 7, 14, { front: mat.blocks(5, 'stone', 3, 6), side: mat.blocks(3, 'stone', 3, 6), top: mossTop(6) });
-      // Shrine house with a dark arched doorway and a stepped stone cap.
-      box(g, -T3, -T3, T3, T3, 14, 26, { front: mat.blocks(5, 'stone', 4, 5), side: mat.blocks(3, 'stone', 4, 5) });
-      if (g.clip >= 15) {
-        const door = (u, v, f) => {
-          const r = f.lu / 2, dx = u - r, top = f.lv - r;
-          if (v > top && dx * dx + (v - top) ** 2 > r * r) return 0;
-          return Math.abs(dx) > r - 1 ? C('stone', 2) : C('ink', 0);
-        };
-        face(g, [-0.13, T3 + 0.001, 14], [0.26, 0, 0], [0, 0, 9], door);
-        face(g, [T3 + 0.001, 0.09, 18], [0, -0.18, 0], [0, 0, 4], (u, v, f) => (u < 1 || u > f.lu - 1 ? C('stone', 2) : C('ink', 1)));
-      }
-      box(g, -T3 - 0.06, -T3 - 0.06, T3 + 0.06, T3 + 0.06, 26, 28, { front: C('stone', 6), side: C('stone', 4), top: C('stone', 6) });
-      box(g, -0.26, -0.26, 0.26, 0.26, 28, 31, { front: mat.blocks(5, 'stone', 3, 4), side: mat.blocks(3, 'stone', 3, 4), top: C('stone', 6) });
-      box(g, -0.12, -0.12, 0.12, 0.12, 31, 35, { front: C('stone', 5), side: C('stone', 3), top: C('stone', 7) });
-      // Stair up the front face, beside the front-left pedestal.
-      for (let k = 4; k >= 0; k--) {
-        const fy = 1.42 - k * 0.14;
-        box(g, 0.14, k === 4 ? T2 : fy - 0.14, 0.52, fy, 0, 3 * (k + 1) - 1, { front: C('stone', 2), side: C('stone', 1), top: C('stone', 5) });
+      // Three broad steps.
+      [1.12, 0.92, 0.72].forEach((r, k) => box(g, -r, -r, r, r, k * 4, k * 4 + 4, { front: C('stone', 5), side: C('stone', 3), top: mat.slab(6, 'stone') }));
+      // The shrine: white walls between corner pillars, a tall glazed door, two panes on the side.
+      const wall = (b) => (u, v, f) => C('stone', b + (u < 2.5 || u > f.lu - 2.5 ? 2 : 0) - (v > f.lv - 1 ? 1 : 0));
+      box(g, -S, -S, S, S, Z0, Z1, { front: wall(5), side: wall(3) });
+      decal(g, 'y', S, 0, Z0, ['.fffff.', 'ffgggff', 'fgGgggf', ...Array(7).fill('fgggggf'), 'ttttttt'], { ...GLASS, f: C('stone', 2), t: C('stone', 7) });
+      for (const y of [0.18, -0.18]) decal(g, 'x', S, y, Z0 + 3, ['.fff.', 'fGggf', 'fgggf', 'fgggf', 'fgggf', 'fgggf', 'fffff'], { ...GLASS, f: C('stone', 2) });
+      // Gold band, tiled roof rising to a gold ball.
+      const e = 0.56, ze = Z1 + 2, zr = ze + 12;
+      box(g, -e, -e, e, e, Z1, ze, { front: gold(5), side: gold(3), top: C('tile', 2) });
+      const slope = (A, B, b) => face(g, A, B, [-A[0], -A[1], zr - ze], (u, v) => C('tile', b - (v % 4 < 1 ? 1 : 0)), true);
+      slope([e, -e, ze], [-2 * e, 0, 0], 2);
+      slope([-e, -e, ze], [0, 2 * e, 0], 3);
+      slope([-e, e, ze], [2 * e, 0, 0], 4);
+      slope([e, e, ze], [0, -2 * e, 0], 2);
+      if (zr <= g.clip) {
+        const [cx, cy] = P(s, 0, 0, zr);
+        ['.65.', '6654', '5543', '.43.', '.44.'].forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') px(s, cx - 2 + c, cy - 4 + r, gold(Number(ch))); }));
       }
       for (const [x, y] of PEDESTALS) if (x + y >= 0) pedestal(g, x, y);
     },
@@ -630,19 +680,21 @@ function rivalTemple() {
       // Bell tower at the back corner, then the hall, the great dome and the door.
       const tx0 = -1.42, tx1 = -0.86;
       box(g, tx0, tx0, tx1, tx1, 0, 42, {
-        front: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1.5 ? C('ink', 1) : v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1 ? C('ink', 1) : v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: C(STONE_R, 6),
       });
+      decal(g, 'y', tx1, (tx0 + tx1) / 2, 31, ARCHED, RIVAL_PANE);
+      decal(g, 'x', tx1, (tx0 + tx1) / 2, 31, ARCHED, RIVAL_PANE_SIDE);
       dome(g, (tx0 + tx1) / 2, (tx0 + tx1) / 2, 42, 0.27, 6);
       box(g, -0.95, -0.95, 1.0, 1.0, 0, H, {
-        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: mat.slab(6, STONE_R, 8),
       });
       arch(g, 'y', 1.0, 0.02, 0.36, 0, 12);
-      arch(g, 'x', 1.0, 0.45, 0.14, 7, 6);
-      arch(g, 'x', 1.0, -0.4, 0.14, 7, 6);
+      for (const x of [-0.55, 0.6]) decal(g, 'y', 1.0, x, 6, TALL, RIVAL_PANE);
+      for (const y of [0.6, 0.02, -0.55]) decal(g, 'x', 1.0, y, 6, TALL, RIVAL_PANE_SIDE);
       dome(g, 0.02, 0.02, H, 0.7, 16);
       jar(g, 0.55, 1.22);
       jar(g, -0.5, 1.22);
@@ -661,13 +713,14 @@ const MODELS = {
 
 /** Recolors a painted mass as charred: wood and thatch to soot, stone and plaster blackened. */
 function charMass(mass) {
-  const soot = new Set(['bark', 'thatch', 'plaster', 'grain', 'sand'].map((n) => RAMP[n]));
+  const soot = new Set(['bark', 'thatch', 'plaster', 'grain', 'sand', 'foliage', 'heart'].map((n) => RAMP[n]));
   for (let i = 0; i < mass.data.length; i++) {
     const v = mass.data[i];
     if (!v) continue;
     const r = rampOfIndex(v), sh = shadeOfIndex(v);
     const x = i % mass.w, y = (i - x) / mass.w;
-    if (soot.has(r)) mass.data[i] = C('ink', Math.max(1, sh - 3) + (hash(x, y, 81) % 4 === 0 ? 1 : 0));
+    if (r === RAMP.glass) mass.data[i] = C('ink', 1); // no lamp burns in a ruin
+    else if (soot.has(r)) mass.data[i] = C('ink', Math.max(1, sh - 3) + (hash(x, y, 81) % 4 === 0 ? 1 : 0));
     else mass.data[i] = 1 + r * SHADES + Math.max(1, sh - 3);
   }
 }
@@ -716,7 +769,7 @@ function wreckage(g, body, seed) {
     const [p, q] = P(s, ...a), [r, t] = P(s, ...b);
     line(s, p, q - 1, r, t - 1, C('bark', 1));
   }
-  for (let k = 0; k < 22; k++) {
+  for (let k = 0; k < 12; k++) {
     const n = hash(k, seed, 91);
     const wx = x0 - 0.1 + ((n % 100) / 100) * (x1 - x0 + 0.2), wy = y0 + (((n >>> 8) % 100) / 100) * (y1 - y0 + 0.3);
     const [x, y] = P(s, wx, wy, 0);
@@ -738,10 +791,10 @@ function ghost(done, mass, fw, fh) {
     if (!v) continue;
     const sil = !at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1);
     const nb = [at(x + 1, y), at(x, y + 1)];
-    const inner = nb.some((w) => w && (rampOfIndex(w) !== rampOfIndex(v) || Math.abs(shadeOfIndex(w) - shadeOfIndex(v)) >= 2));
+    const inner = nb.some((w) => w && shadeOfIndex(w) <= shadeOfIndex(v) - 2);
     if (sil) s.data[y * s.w + x] = hi;
-    else if (inner && (x + y) % 3) s.data[y * s.w + x] = mid;
-    else if ((x % 4 === 0 && y % 2 === 0) || ((x + 2) % 4 === 0 && y % 2 === 1 && (x + y) % 8 === 3)) s.data[y * s.w + x] = lo;
+    else if (inner) s.data[y * s.w + x] = mid;
+    else if ((x + 2 * y) % 8 === 0 && y % 2 === 0) s.data[y * s.w + x] = lo;
   }
   // Dashed footprint outline and corner stakes.
   const hx = fw / 2, hy = fh / 2;
@@ -760,6 +813,15 @@ function ghost(done, mass, fw, fh) {
     px(s, x, y, mid); px(s, x, y - 1, hi); px(s, x, y - 2, hi);
   }
   return s;
+}
+
+/** Timber, sacks and rubble of the rival in ramps that never shift with the player's alignment. */
+const RIVAL_RAMPS = new Map([['bark', 'ui-ink'], ['sand', STONE_R], ['stone', STONE_R]].map(([a, b]) => [RAMP[a], b]));
+function holdRamps(s) {
+  for (let i = 0; i < s.data.length; i++) {
+    const v = s.data[i], to = v && RIVAL_RAMPS.get(rampOfIndex(v));
+    if (to) s.data[i] = C(to, shadeOfIndex(v));
+  }
 }
 
 /** Renders a model at a stage. Returns the trimmed sprite. */
@@ -794,6 +856,7 @@ function render(kind, model, opts) {
     lumber(top, model.body[0] + 0.15, model.body[3] + 0.32);
   }
   if (stage === 'wrecked') wreckage(top, model.body, KINDS[kind].fw * 7 + (opts.owner === 'rival' ? 1 : 0));
+  if (opts.owner === 'rival') holdRamps(out);
   return trim(out);
 }
 
@@ -803,8 +866,7 @@ function apronAsh(ground) {
     const v = ground.data[i];
     if (!v) continue;
     const x = i % ground.w, y = (i - x) / ground.w;
-    const n = hash(x, y, 97);
-    if (n % 3 === 0) ground.data[i] = C('ink', 2 + (n % 2));
+    if (Math.sin(x * 0.35 + 1) + Math.sin(y * 0.8 + x * 0.2) > 0.5) ground.data[i] = C('ink', 2);
     else ground.data[i] = 1 + rampOfIndex(v) * SHADES + Math.max(0, shadeOfIndex(v) - 2);
   }
 }
@@ -819,31 +881,17 @@ function field(opts) {
   const growth = Math.max(0, Math.min(1, Math.round((Number(opts.growth) || 0) * 4) / 4));
   const s = canvas(fw, fh, 20);
   const H = fw / 2 - 0.06;
-  const ROWS = 11, rowW = (2 * H) / ROWS;
+  const ROWS = 8, rowW = (2 * H) / ROWS;
   const tilledTo = stage === 'building' ? 0.15 : H; // building: only the back part dug so far
   // Soil: furrows along world x (ridges lit on their upper edge).
   apron(s, fw, fh, (wx, wy, x, y, edge) => {
-    const n = hash(x, y, 101);
-    if (wy > tilledTo) return n % 3 ? C('grass', 3 + (n % 2)) : C('dirt', 4);
-    const t = ((wy + H) / rowW) % 1;
+    if (wy > tilledTo) return edge < 0.05 ? 0 : C('dirt', 5);
     if (edge < 0.05) return C('dirt', 2);
-    const base = t < 0.35 ? 5 : t < 0.7 ? 4 : 2;
-    return C('dirt', base - (n % 9 === 0 ? 1 : 0));
+    const t = ((wy + H) / rowW) % 1;
+    return C('dirt', t < 0.5 ? 4 : 3);
   }, 0.0);
   const g = ctx(s);
 
-  const plants = [];
-  if (stage === 'done' && growth > 0) {
-    for (let r = 0; r < ROWS; r++) {
-      const wy = -H + (r + 0.3) * rowW;
-      for (let k = 0; k < 15; k++) {
-        const j = hash(r, k, 103);
-        const wx = -H + 0.1 + (k + (j % 100) / 250) * ((2 * H - 0.2) / 15);
-        plants.push([wx, wy, j]);
-      }
-    }
-    plants.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
-  }
   // Border: back edges first, crops, then front edges.
   const post = (x, y, h) => {
     const [a, b] = P(s, x, y, 0);
@@ -864,12 +912,12 @@ function field(opts) {
   const stoneRun = (a, b) => { if (owner !== 'rival') return; for (let k = 0; k <= 24; k++) post(a[0] + ((b[0] - a[0]) * k) / 24, a[1] + ((b[1] - a[1]) * k) / 24, 2); };
   if (fence) {
     if (owner === 'rival') { stoneRun([-B, -B], [B, -B]); stoneRun([-B, -B], [-B, B]); }
-    else { rail([-B, -B], [B, -B], 3); rail([-B, -B], [-B, B], 3); edgePosts([-B, -B], [B, -B], 6); edgePosts([-B, -B], [-B, B], 6); }
+    else { rail([-B, -B], [B, -B], 3); rail([-B, -B], [-B, B], 3); edgePosts([-B, -B], [B, -B], 4); edgePosts([-B, -B], [-B, B], 4); }
   }
-  for (const [wx, wy, j] of plants) cropPlant(s, ...P(s, wx, wy, 0), growth, j);
+  if (stage === 'done' && growth > 0) for (let r = 0; r < ROWS; r++) cropRow(s, -H + (r + 0.3) * rowW, H - 0.08, growth, r);
   if (fence) {
     if (owner === 'rival') { stoneRun([B, -B], [B, B]); stoneRun([-B, B], [B, B]); }
-    else { rail([B, -B], [B, B], 3); rail([-B, B], [B, B], 3); edgePosts([B, -B], [B, B], 6); edgePosts([-B, B], [B, B], 6); }
+    else { rail([B, -B], [B, B], 3); rail([-B, B], [B, B], 3); edgePosts([B, -B], [B, B], 4); edgePosts([-B, B], [B, B], 4); }
   }
   if (stage === 'building') {
     // Stakes and a string line marking out the rest, a spade stuck in the soil.
@@ -884,13 +932,12 @@ function field(opts) {
     for (let i = 0; i < s.data.length; i++) {
       const v = s.data[i];
       if (!v) continue;
-      const x = i % s.w, y = (i - x) / s.w, n = hash(x, y, 107);
-      const r = rampOfIndex(v);
-      if (r === RAMP.dirt || r === RAMP.grass) s.data[i] = n % 4 === 0 ? C('ink', 3) : C('ink', 1 + (n % 2));
-      else s.data[i] = C('ink', 1);
+      const x = i % s.w, y = (i - x) / s.w, r = rampOfIndex(v);
+      const ash = Math.sin(x * 0.2 + 1) + Math.sin(y * 0.4 + x * 0.1) > 1;
+      s.data[i] = r === RAMP.dirt ? C('ink', ash ? 3 : shadeOfIndex(v) > 3 ? 2 : 1) : C('ink', 1);
     }
     // Burnt stubble.
-    for (let k = 0; k < 70; k++) {
+    for (let k = 0; k < 36; k++) {
       const n = hash(k, 3, 109);
       const [x, y] = P(s, ((n % 1000) / 1000) * 2.6 - 1.3, (((n >>> 10) % 1000) / 1000) * 2.6 - 1.3, 0);
       px(s, x, y - 1, C('ink', 3)); if (k % 3 === 0) px(s, x, y - 2, C('ink', 2));
@@ -906,34 +953,34 @@ function field(opts) {
   return trim(s);
 }
 
-/** One crop plant at its base pixel. */
-function cropPlant(s, x, y, growth, j) {
-  x = Math.floor(x); y = Math.floor(y) - 1;
-  const lean = j % 3 === 0 ? 1 : 0;
-  if (growth <= 0.25) {
-    // Sprouts: a pale shoot with a leaf on every other plant.
-    if (j % 2) return;
-    px(s, x, y, C('grass', 4));
-    px(s, x, y - 1, C('grass', 6));
-    if (j % 4 === 0) px(s, x + 1, y - 1, C('grass', 5));
-    return;
+/**
+ * One row of crop along world x at y = wy, painted column by column so it reads as a clean strip:
+ * spaced sprouts, a low green row, a tall row turning gold, then ripe grain with pale heads.
+ */
+function cropRow(s, wy, half, growth, r) {
+  const [a] = P(s, -half, wy), [b] = P(s, half, wy);
+  for (let x = Math.ceil(a); x < b; x++) {
+    const y = Math.floor(s.ay + ((x + 0.5 - s.ax) / 16 + 2 * wy) * 8);
+    const k = (x + r * 2) % 4; // four columns to a plant: two full, one short, one gap
+    const col = (shades) => shades.forEach(([ramp, sh], i) => px(s, x, y - i, C(ramp, sh)));
+    if (growth <= 0.25) {
+      if (k === 0) col([['foliage', 4], ['grass', 5]]);
+      else if (k === 1) col([['foliage', 3]]);
+    } else if (growth <= 0.5) {
+      if (k === 0) col([['foliage', 3], ['foliage', 4], ['grass', 4]]);
+      else if (k === 1) col([['foliage', 3], ['foliage', 4], ['grass', 4], ['grass', 5]]);
+      else if (k === 2) col([['foliage', 3], ['foliage', 4], ['foliage', 5]]);
+      else col([['foliage', 2], ['foliage', 3]]);
+    } else if (growth <= 0.75) {
+      if (k === 0) col([['foliage', 3], ['foliage', 4], ['grass', 3], ['grass', 4], ['grass', 5]]);
+      else if (k === 1) col([['foliage', 3], ['foliage', 4], ['grass', 4], ['grass', 5], ['grain', 5]]);
+      else if (k === 2) col([['foliage', 3], ['foliage', 4], ['grass', 3], ['grass', 4]]);
+      else col([['foliage', 2], ['foliage', 3], ['foliage', 4]]);
+    } else if (k === 0) col([['grain', 1], ['grain', 2], ['grain', 3], ['grain', 4], ['grain', 5]]);
+    else if (k === 1) col([['grain', 1], ['grain', 3], ['grain', 4], ['grain', 5], ['grain', 5], ['grain', 6]]);
+    else if (k === 2) col([['grain', 1], ['grain', 2], ['grain', 3], ['grain', 4], ['grain', 5]]);
+    else col([['grain', 1], ['grain', 2], ['grain', 3], ['grain', 3]]);
   }
-  if (growth <= 0.5) {
-    px(s, x, y, C('grass', 3)); px(s, x, y - 1, C('grass', 4)); px(s, x, y - 2, C('grass', 6)); px(s, x + 1, y - 1, C('grass', 5));
-    if (j % 2) px(s, x - 1, y - 2, C('grass', 5));
-    return;
-  }
-  if (growth <= 0.75) {
-    for (let k = 0; k < 4; k++) px(s, x + (k === 3 ? lean : 0), y - k, C('grass', 3 + k * 0.7));
-    px(s, x - 1, y - 2, C('grass', 5));
-    px(s, x + lean, y - 4, C('grain', 4));
-    return;
-  }
-  for (let k = 0; k < 5; k++) px(s, x + (k >= 4 ? lean : 0), y - k, C('grain', 2 + k * 0.6));
-  px(s, x + lean, y - 5, C('grain', 6));
-  px(s, x + lean + 1, y - 5, C('grain', 5));
-  px(s, x + lean, y - 6, C('grain', 7));
-  if (j % 2) px(s, x - 1, y - 3, C('grain', 4));
 }
 
 // ---- exports -----------------------------------------------------------------------------------
@@ -944,12 +991,13 @@ function normalize(opts = {}) {
     stage: STAGES.includes(opts.stage) ? opts.stage : 'done',
     growth: opts.growth,
     empty: opts.empty ? true : undefined,
+    look: Number.isInteger(opts.look) ? ((opts.look % LOOKS.length) + LOOKS.length) % LOOKS.length : 0,
   };
 }
 
 const building = (kind) => (opts) => {
   const o = normalize(opts);
-  return render(kind, MODELS[kind][o.owner](), o);
+  return render(kind, MODELS[kind][o.owner](o), o);
 };
 
 /** Temple pedestal offsets in tiles from the footprint center (for scenarios and checks). */
@@ -971,6 +1019,6 @@ for (const owner of ['player', 'rival']) {
   for (const stage of ['blueprint', 'building', 'wrecked']) fieldPv.push({ owner, stage, growth: 0 });
 }
 export const previews = {
-  house: allStages, store: allStages, temple: allStages, field: fieldPv,
+  house: [...allStages, ...[1, 2, 3].flatMap((look) => STAGES.map((stage) => ({ owner: 'player', stage, look })))], store: allStages, temple: allStages, field: fieldPv,
   mine: ['player', 'rival'].flatMap((owner) => [{ owner, stage: 'done' }, { owner, stage: 'done', empty: true }]),
 };

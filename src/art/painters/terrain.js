@@ -57,9 +57,7 @@ const isLeaf = (v) => v >= F(0) && v <= F(7);
 
 // Crown lumps of a full broadleaf: [dx, dy, rx, ry, hi] in units of the crown radius, back to front.
 const BROAD_LUMPS = [
-  [0.5, -0.55, 0.42, 0.36, 5], [-0.25, -0.7, 0.45, 0.38, 6], [-0.85, -0.2, 0.38, 0.34, 6],
-  [0.95, 0.0, 0.36, 0.32, 5], [-0.45, 0.05, 0.46, 0.38, 6], [0.3, -0.1, 0.48, 0.4, 5],
-  [-0.9, 0.35, 0.32, 0.26, 5], [0.75, 0.38, 0.34, 0.27, 4], [-0.05, 0.4, 0.42, 0.3, 5],
+  [0.55, 0.2, 0.6, 0.5, 4], [0.5, -0.4, 0.55, 0.5, 5], [-0.6, 0.2, 0.62, 0.5, 5], [-0.25, -0.45, 0.72, 0.6, 6],
 ];
 
 function broadTree(growth) {
@@ -77,20 +75,8 @@ function broadTree(growth) {
     line(s, cx - 1, cy + 1, cx - Math.round(r * 0.5), cy - Math.round(r * 0.35), B(4));
     line(s, cx + 1, cy + 2, cx + Math.round(r * 0.55), cy - Math.round(r * 0.2), B(2));
   }
-  const lumps = growth >= 0.75 ? BROAD_LUMPS : BROAD_LUMPS.filter((_, i) => i % 3 !== 2);
-  for (const [dx, dy, lx, ly, hi] of lumps) lump(s, cx + Math.round(dx * r), cy + Math.round(dy * r * 0.8), lx * r, ly * r, hi);
+  for (const [dx, dy, lx, ly, hi] of BROAD_LUMPS) lump(s, cx + Math.round(dx * r), cy + Math.round(dy * r * 0.8), lx * r, ly * r, hi);
   shadeUnderside(s, isLeaf);
-  // Holes in the crown showing a limb: weathered, not a perfect ball.
-  if (growth >= 0.75) {
-    const hx = cx + Math.round(r * 0.45), hy = cy + Math.round(r * 0.05);
-    px(s, hx, hy, B(2)); px(s, hx + 1, hy, F(0)); px(s, hx, hy + 1, F(1));
-    px(s, cx - Math.round(r * 0.55), cy - Math.round(r * 0.1), F(1));
-  }
-  // Leaf glints on the lit side.
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (get(s, x, y) === F(6) && hash(x * 7 + y, 3) < 0.3) px(s, x, y, F(7));
-    else if (get(s, x, y) === F(4) && hash(x, y * 5 + 1) < 0.12) px(s, x, y, F(3));
-  }
   return outline(trim(s), F(0));
 }
 
@@ -127,12 +113,6 @@ function pineTree(growth) {
       px(tier, x, y, F(sh));
     }
     stamp(s, tier, 0, 0);
-  }
-  // Needle texture: a few bright and dark flecks.
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const v = get(s, x, y);
-    if (v === F(4) && hash(x, y * 13) < 0.18) px(s, x, y, F(5));
-    else if (v === F(3) && hash(x * 3, y) < 0.15) px(s, x, y, F(2));
   }
   return outline(trim(s), F(0));
 }

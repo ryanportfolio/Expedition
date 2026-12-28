@@ -21,7 +21,8 @@
 // A tick hook re-casts each miracle on its own sim-time period, so all four stay alive for as long as
 // the scene runs, and keeps OPEN_SITES house blueprints open in the player town, so its builders
 // keep hauling from the stores to sites (a finished site is replaced at the next free spot). Last, it hands the game to the real-time rAF loop (game.start(), the same loop
-// main.js runs) and sets window.__perf.ready.
+// main.js runs), sets the sky to sunset, when shadows and lamplight are both drawn, and sets
+// window.__perf.ready.
 //
 // The page-side profiler (window.__perf) wraps the game's own entry points (game.frame, game.tick,
 // renderer.render, each system's draw, fx.draw, the draw list's draw, display.present) without
@@ -35,6 +36,7 @@
 //
 // Under scripts/browser-check.mjs the scenario asserts the scene is complete, takes one screenshot
 // while the sim is paused (the pixel check needs a still buffer), then starts the loop and returns.
+import { DAY } from '../../render/daylight.js';
 import { TUNING } from '../../miracles/tuning.js';
 import { FX } from '../../miracles/fx.js';
 import { VILLAGE } from '../../village/config.js';
@@ -327,5 +329,6 @@ export default async function perf(t, game) {
   // ---- hand over to the real-time loop
   prof.counts = counts;
   game.start();
+  game.motion.setDayTime(0.1 * DAY); // sunset from here on: long shadows and lamplight together
   prof.ready = true;
 }

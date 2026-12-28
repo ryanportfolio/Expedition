@@ -17,6 +17,8 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/engine/input.js` | Pointer, buttons, drag, velocity, wheel and keys, fed by DOM listeners or by the synthetic API. |
 | `src/engine/display.js` | Pixel scale and view size math, and presenting the view buffer on the canvas. |
 | `src/engine/camera.js` | Pan (keys, edge, middle drag), wheel zoom about the pointer, clamping to the map. |
+| `src/render/light.js`, `src/render/daylight.js` | Shadows on the ground, the colour of the hour, lamplight after dark, darker view edges. The hours pass only in the real-time loop. |
+| `src/scenery/` | Props round the houses (flowers, fences, lamps, a stall), placed from the buildings that stand. Drawn only; nothing in the sim knows them. |
 | `src/motion/` | How things move on screen in the real-time loop: positions between ticks, eased walking, falling trees, dust, smoke, the swinging load in the hand. Reads the sim and never changes it. |
 | `src/world/iso.js` | Projection, inverse, depth order and height-aware picking. |
 | `src/world/world.js` | Tile grid, bilinear `heightAt`, entity store with a spatial grid, `loadMap`. |
