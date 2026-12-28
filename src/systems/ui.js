@@ -290,6 +290,8 @@ export function create(game) {
     if (!playing() || scene()) return false;
     const p = pointer();
     if (!p) return false;
+    // with something in the hand, the very rim of the window moves the view whatever lies over it
+    if (handFull() && (p.x <= 1 || p.y <= 1 || p.x >= layer.w - 2 || p.y >= layer.h - 2)) return false;
     const L = currentLayout(), near = 8;
     const say = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].face, L.advice[w].box].filter(Boolean) : []));
     return [...panelRects(L), ...L.edges.map((e) => e.rect), ...say].some((r) => contains({ x: r.x - near, y: r.y - near, w: r.w + 2 * near, h: r.h + 2 * near }, p.x, p.y));
