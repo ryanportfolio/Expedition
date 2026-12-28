@@ -257,6 +257,7 @@ for (const story of STORIES) {
   B.start('goose'); // what was going on there is gone after a load
   check(B.load(JSON.parse(text)) === true, 'a save loads');
   const back = B.save(), sent = JSON.parse(text);
+  for (const d of [back, sent]) for (const e of d.folk) delete e.id; // another town: some of their numbers are taken there
   for (const k of Object.keys(sent)) check(JSON.stringify(back[k]) === JSON.stringify(sent[k]), `what comes back saves the same (${k})`);
   check(JSON.stringify(b.state.tales) === JSON.stringify(a.state.tales), 'open, done and the best score are back');
   const things = (g) => JSON.stringify([...g.systems.tales.director.stage.folk].filter((e) => e.role === 'keepsake').map((e) => JSON.stringify([e.part, e.x, e.y, e.tip])).sort());

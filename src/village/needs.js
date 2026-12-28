@@ -434,7 +434,7 @@ export function createNeeds(game, S) {
     load(s) {
       if (!s) { this.clear(); return; }
       ({ list, nextId, wait, recent, due } = s);
-      for (const n of list) if (n.state === 'held') n.state = 'on'; // whoever hung from the hand has been set down
+      for (const n of list) if (n.state === 'held') due.push({ id: n.id }); // whoever hung from the hand is set down on dry ground (src/save/save.js): saved
     },
     update(dt) {
       if (due.length) for (const d of due.splice(0)) {

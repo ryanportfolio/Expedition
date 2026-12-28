@@ -262,7 +262,7 @@ export function createDirector(game) {
     const folk = [], index = new Map();
     const keep = (e) => {
       if (!c.live(e)) return null;
-      if (!index.has(e)) { index.set(e, folk.length); folk.push({ kind: e.kind, ...plain(e, SKIP) }); }
+      if (!index.has(e)) { index.set(e, folk.length); const f = game.systems.hand?.state?.flights?.get(e.id), h = flung.get(e.id); folk.push({ kind: e.kind, ...plain(e, SKIP), id: e.id, ...(f && e.airborne ? { flight: { vx: f.vx, vy: f.vy, vz: f.vz, thrown: f.thrown, bounces: f.bounces, landed: f.landed, fromX: f.fromX, fromY: f.fromY, how: h ? { ...h } : null } } : null) }); }
       return index.get(e);
     };
     const open = live.filter((t) => !t.ended), stay = over.filter((t) => t.ended);
@@ -273,7 +273,7 @@ export function createDirector(game) {
     for (const e of c.folk) if (e.role === 'keepsake') keep(e);
     // those about to join the town have as good as joined
     const joining = [...c.folk].filter((e) => c.live(e) && e.joins && !index.has(e)).map((e) => ({ x: e.x, y: e.y }));
-    return { v: 1, clock, nextAt, best: st.tales.best, done: st.tales.done.map((d) => ({ ...d })), offers: [...offers].map(([id, o]) => [id, { ...o }]), folk, tales, joining };
+    return { v: 1, dice: c.dice, clock, nextAt, best: st.tales.best, done: st.tales.done.map((d) => ({ ...d })), offers: [...offers].map(([id, o]) => [id, { ...o }]), folk, tales, joining };
   }
   /** Puts a save() back on the map that is loaded now. False, and nothing changed, when it is not one. */
   function load(data) {
@@ -287,7 +287,19 @@ export function createDirector(game) {
     st.tales.best = Number(data.best) || 0;
     st.tales.done = data.done.map((d) => ({ ...d }));
     offers = new Map(data.offers ?? []);
-    const folk = data.folk.map((o) => { const { kind, x, y, ...rest } = JSON.parse(JSON.stringify(o)); return c.add(null, rest.role, kind, x, y, rest); });
+    let next = world.nextId; // everybody comes back under their own number, so whoever is born next gets the one they would have had
+    const folk = data.folk.map((o) => {
+      const { kind, x, y, flight, id, ...rest } = JSON.parse(JSON.stringify(o));
+      world.nextId = Number.isInteger(id) && id < next && !world.get(id) ? id : next;
+      const e = c.add(null, rest.role, kind, x, y, rest);
+      world.nextId = next = Math.max(next, world.nextId); // never back under a number that is taken
+      if (flight) {
+        const { how, vx, vy, vz, thrown, ...more } = flight;
+        game.systems.hand.launch(e, vx, vy, vz, thrown);
+        Object.assign(game.systems.hand.state.flights.get(e.id), more);
+        if (how) flung.set(e.id, how);
+      }
+      return e; });
     for (const o of data.tales) {
       const def = known.get(o.id);
       if (!def) continue;
@@ -301,6 +313,7 @@ export function createDirector(game) {
       if (t.ended) over.push(t); else live.push(t);
     }
     for (const p of data.joining ?? []) c.settler(p.x, p.y);
+    c.dice = data.dice ?? null; // last: putting the cast back may have rolled them
     publish();
     return true;
   }

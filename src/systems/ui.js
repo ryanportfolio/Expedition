@@ -176,7 +176,7 @@ export function create(game) {
   }
   // ---- what is on offer: more of it as the town grows (FROM in src/ui/build.js). Kept with the game.
   const offered = () => (st.offer ??= { known: [], fresh: [] });
-  const known = (kind) => !FROM[kind] || game.island > 0 || offered().known.includes(kind);
+  const known = (kind) => !FROM[kind] || game.world.island > 0 || offered().known.includes(kind);
   function learn(kind) {
     if (known(kind)) return;
     offered().known.push(kind);
@@ -1013,6 +1013,8 @@ export function create(game) {
       size = s?.size ?? 0; came = s?.came ?? 0;
       news = banner = judge = dropped = stats = null;
       banners = []; tray = null; lifted.clear(); cancelBuild();
+      for (const k of Object.keys(roofList)) delete roofList[k];
+      larder.length = 0; progress.clear(); waits = { at: -9, list: [] };
       flights = []; crowd = null; swayed = Number.isFinite(st.belief) ? st.belief : 0;
       guide.load(s?.guide ?? {});
     },

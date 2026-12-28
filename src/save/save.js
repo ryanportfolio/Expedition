@@ -63,7 +63,13 @@ export function restore(game, data) {
   fromTables(data.tables, (kind, props) => { order.push({ kind, props }); });
   order.sort((a, b) => a.props.id - b.props.id);
   for (const m of order) {
-    const { id, x, y, type } = m.props;
+    const { id, type } = m.props;
+    let { x, y } = m.props;
+    // what the hand held, or what was in the air, may have hung a little over the edge
+    if (Number.isFinite(x) && Number.isFinite(y) && (m.props.held || m.props.airborne)) {
+      x = m.props.x = Math.max(0.01, Math.min(world.w - 0.01, x));
+      y = m.props.y = Math.max(0.01, Math.min(world.h - 0.01, y));
+    }
     if (!Number.isInteger(id) || !Number.isFinite(x) || !Number.isFinite(y) || !world.inBounds(Math.floor(x), Math.floor(y))) throw new Error('save: an entity off the map');
     if (m.kind === 'building' && !KINDS[type]) throw new Error('save: an unknown building');
     world.nextId = id;

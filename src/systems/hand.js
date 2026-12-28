@@ -210,7 +210,7 @@ export function create(game) {
   const covered = () => game.paused;
   let lateUp = false; // the button came up behind one of them: it counts at the next tick
   events.on('pointer-up', ({ button }) => {
-    if (button === 0 && covered()) lateUp = true;
+    if (button === 0 && covered()) lateUp = !!(press || gesture || (hand.held.length && !hand.stowed)); // a click on the menu is not about the orb waiting in the hand
     else if (button === 0) leftUp();
     else if (button === 2) rightUp();
     updatePose();
@@ -299,7 +299,7 @@ export function create(game) {
   function rightUp() {
     const to = order, sel = game.state.selectedCreature;
     order = null;
-    if (!to || covered() || sel == null || !world.get(sel)) return;
+    if (!to || input.cancelling || covered() || sel == null || !world.get(sel)) return;
     events.emit('tether', { creatureId: sel, x: to.x, y: to.y });
     game.state.selectedCreature = null;
   }
@@ -1001,6 +1001,7 @@ export function create(game) {
     load(s) {
       setHeld([]);
       press = gesture = order = clicked = null;
+      lateUp = false; keep.id = tickled.id = null;
       game.state.selectedCreature = null;
       hand.flights.clear(); hand.sinking.clear();
       for (const [id, f] of s?.flights ?? []) hand.flights.set(id, f);

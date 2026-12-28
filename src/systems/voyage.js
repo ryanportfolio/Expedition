@@ -144,7 +144,7 @@ export function create(game) {
       if (st.won && !feast.state && !ship.state && wait === null && game.systems.village?.ready) wait = REST;
       if (wait !== null && !feast.state && (wait -= dt) <= 0) { ship.begin(); wait = null; }
       if (flag && flag.t < 60) flag.t += dt;
-      if (!sea) ship.update(dt);
+      if (!sea && st.screen !== 'title') ship.update(dt); // a saved departure waits until the player goes on
       nature.update(dt, !!sea || !!feast.state || !!st.scene || st.screen === 'title');
       weather.update(dt, game.world.sky, nature.storm);
       if (sea) {

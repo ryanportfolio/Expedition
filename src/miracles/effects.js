@@ -143,7 +143,7 @@ export function createEffects(game, { getFire, getShow, blame }) {
         const at = openSpot(x, y, r), wait = B.first + i * every, melon = kind === 'melon';
         getShow().drop(kind, at.x, at.y, wait);
         later(wait, () => {
-          game.world.spawn(melon ? 'grain' : kind, { x: at.x, y: at.y, z: ground(at.x, at.y), vx: 0, vy: 0, vz: 0, amount, grabbable: true, carriedBy: null, madeBy: 'village', ...(melon ? { sprite: getSprite('melon') } : null) });
+          game.world.spawn(melon ? 'grain' : kind, { x: at.x, y: at.y, z: ground(at.x, at.y), vx: 0, vy: 0, vz: 0, amount, grabbable: true, carriedBy: null, madeBy: 'village', ...(melon ? { heap: 'melon', sprite: getSprite('melon') } : null) });
         });
       });
       later(B.first + drops.length * every, () => { game.events.emit('bounty', { x, y, r }); if (!due) bless(x, y, r); });
@@ -332,10 +332,11 @@ export function createEffects(game, { getFire, getShow, blame }) {
 
   function spawnFizzle(x, y, z) { spawn(FX.fizzle(seed()), x, y, z); }
 
-  const save = () => ({ time, rains, twisters });
+  const save = () => ({ time, follow, rains, twisters });
   function load(s) {
     queue.length = rains.length = flashes.length = 0;
     time = s?.time ?? 0;
+    follow = s?.follow ?? -Infinity;
     twisters = s?.twisters ?? [];
     for (const r of s?.rains ?? []) { rains.push(r); getShow().rain(r.x, r.y, r.until - time, r.big); }
   }

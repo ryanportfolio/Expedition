@@ -518,6 +518,8 @@ export function createVillageSim(game) {
   /** While the village is very small and has a temple, a settler arrives there every settlerInterval. */
   function settlers(vill, pop, dt) {
     const t = vill.temple;
+    const at = game.systems.voyage;
+    if (at?.atSea || at?.ship?.state?.phase === 'arriving') { vill.settleT = 0; return; } // the settlers are on their way ashore
     if (pop >= T.settlerMinPop || !live(t) || !holdsTemple(vill)) { vill.settleT = 0; return; }
     vill.settleT += dt;
     if (vill.settleT < T.settlerInterval) return;

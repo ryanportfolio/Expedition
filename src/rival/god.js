@@ -424,7 +424,9 @@ export function createGod(game) {
       s.wary = true; // from now on it looks out for them
       if (bad) { s.sting = R.sting; s.grudge = Math.min(1, s.grudge + 0.18); }
       if ((s.mode === 'come' || s.mode === 'prank') && s.told[0] !== -1 && s.prank?.id !== 'flame') { // while it was out! It drops everything and runs
-        s.lootKind = null; pranks.undo(); c.sign(anchor(), 'shouts', { up: 52, life: 1.6 }); say('yelp'); end(); return;
+        const e = c.drop();
+      if (e) pranks.back(e, s.lootKind);
+      s.lootKind = null; pranks.undo(); c.sign(anchor(), 'shouts', { up: 52, life: 1.6 }); say('yelp'); end(); return;
       }
     }
     if (!bad) answer.outGift(x, y, 8);
@@ -564,6 +566,7 @@ export function createGod(game) {
       Object.assign(s, rest);
       rng.state = dice ?? 1;
       for (const e of world.query({ kind: 'relic' })) if (e.madeBy === 'rival' && PICTURE[e.part]) e.sprite = PICTURE[e.part](); // a save keeps no pictures
+      for (const e of world.query({ kind: 'beast' })) if (!e.sprite && e.part === 'frog') e.sprite = getSprite('rival-loot', { what: 'frog' }); else if (!e.sprite && e.part === 'sheep') e.sprite = getSprite('tale-sheep', {});
       if (s.mode === 'tug') { s.mode = 'leave'; s.route = null; } // the save has put down what the hand held
       if (s.mode === 'sail') s.mode = 'guest';
     },

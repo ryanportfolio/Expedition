@@ -76,6 +76,7 @@ export function createRenderer(game) {
       if (systems.voyage?.paint(ctx)) { // a picture in place of the world
         overlays.length = 0;
         systems.ui.draw(ctx);
+        systems.audio?.draw(ctx); // it writes its music a second ahead, here too
         for (const fn of overlays) fn(ctx);
         display.present(view.image);
         return ctx;

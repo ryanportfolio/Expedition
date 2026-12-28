@@ -43,6 +43,9 @@ export function createStage(game) {
   const c = {
     game, world, folk, live, free, dist, ground, isWater, walkable, sim,
     get rng() { return (rng ??= createRng(1 + game.rng.int(0x7ffffffe))); },
+    /** Where the stage's own dice stand, or null before the first roll. */
+    get dice() { return rng?.state ?? null; },
+    set dice(v) { rng = null; if (Number.isInteger(v)) { rng = createRng(1); rng.state = v; } },
     /** The middle of the player's town. */
     get home() { const v = sim()?.village('player'); return v ? { x: v.cx, y: v.cy } : null; },
     get giant() { const e = game.systems.creature?.entity; return live(e) ? e : null; },

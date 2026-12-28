@@ -318,7 +318,7 @@ export function createPranks(c) {
     bolt: {
       from: 9,
       when() {
-        const h = home(), t = world.query({ kind: 'tree', x: h.x, y: h.y, r: 15 }).filter((o) => (o.growth ?? 1) >= 1 && !o.split && !o.held).sort((a, b) => c.dist(a, h.x, h.y) - c.dist(b, h.x, h.y));
+        const h = home(), t = world.query({ kind: 'tree', x: h.x, y: h.y, r: 15 }).filter((o) => (o.growth ?? 1) >= 1 && !o.struck && !o.held).sort((a, b) => c.dist(a, h.x, h.y) - c.dist(b, h.x, h.y));
         const o = t.length ? t[rng.int(Math.min(6, t.length))] : null;
         return o ? { x: o.x + 1.4, y: o.y + 1.4, of: o.id, bx: o.x, by: o.y } : null;
       },

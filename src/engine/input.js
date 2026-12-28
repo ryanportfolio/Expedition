@@ -71,7 +71,8 @@ export function createInput(events) {
       const p = input.pointer;
       samples.length = 0;
       p.vsx = p.vsy = p.vx = p.vy = 0;
-      for (const [b, n] of BUTTONS) if (p.buttons & b) input.up(n);
+      input.cancelling = true; // the buttons come up, but nobody let go of them
+      try { for (const [b, n] of BUTTONS) if (p.buttons & b) input.up(n); } finally { input.cancelling = false; }
     },
     addWheel(dy) {
       // the camera keeps a remainder under one zoom step; turning the wheel the other way drops it

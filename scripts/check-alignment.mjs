@@ -568,6 +568,14 @@ function session(seed) {
   for (const v of folk.slice(2)) game.world.remove(v.id);
   run(game, 1.5);
   check(al.nearly && al.expect('x', 0.5, r.x, r.y) > before, 'with two people left it is: the next deed brings them');
+  game.events.emit('act', { actor: 'player', verb: 'cast', target: 'rain', weight: 0.3, x: r.x, y: r.y, need: 1, awe: 1 });
+  check(al.converted, 'and so does the right answer to a trouble');
+  const kind = newGame(4), ak = kind.systems.alignment, q = ak.ring();
+  ak.tuning.splendourPull = 0;
+  run(kind, 1.5);
+  ak.impress(0.95, 'impress');
+  act(kind, 'player', -0.4, q.x, q.y);
+  check(kind.state.won && kind.state.wonHow === 'impress', 'one cruel deed at the very end does not undo a kind win');
 }
 
 console.log(`check-alignment: ${passes} passed, ${fails.length} failed`);

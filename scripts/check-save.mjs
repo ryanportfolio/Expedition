@@ -295,5 +295,57 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(createSaves(newGame(1)).now() === false, 'without a store nothing is kept');
 }
 
+// ---- moments that used to come back wrong
+{
+  // two people in the hand at the very edge of the map: the second hangs over it
+  const a = newGame(3), [p, q] = people(a);
+  for (const e of [p, q]) e.held = true;
+  a.world.move(p, 40.5, 0.015, 3); a.world.move(q, 40.7, -0.184, 3);
+  const b = newGame(3);
+  let ok = true;
+  try { restore(b, JSON.parse(save(a))); } catch { ok = false; }
+  check(ok && [p, q].every((e) => { const v = b.world.get(e.id); return v && !v.held && b.world.inBounds(Math.floor(v.x), Math.floor(v.y)); }), 'someone held over the edge of the map is set down on it');
+}
+{
+  // a lost child in the air, and the dice of the tales
+  const a = newGame(1);
+  a.state.screen = 'play';
+  run(a, 5);
+  const t = a.systems.tales.start('child');
+  if (check(t, 'the lost child is on stage')) {
+    const k = t.cast.child, z = k.z;
+    a.systems.tales.director.stage.rng.next();
+    a.world.move(k, k.x, k.y, z + 8);
+    a.systems.hand.launch(k, 2, 0, 0, true);
+    run(a, 0.1);
+    const b = newGame(1);
+    restore(b, JSON.parse(save(a)));
+    b.state.screen = 'play';
+    check(a.world.nextId === b.world.nextId && b.world.get(k.id)?.role === 'child', 'the cast of a tale keeps its numbers, and so does whoever is born next');
+    const k2 = b.systems.tales.live.find((o) => o.id === 'child')?.cast.child;
+    check(Number.isInteger(b.systems.tales.director.stage.dice) && a.systems.tales.director.stage.dice === b.systems.tales.director.stage.dice, 'the dice of the tales stand where they stood');
+    for (let i = 0; i < 20; i++) { run(a, 1 / 30); run(b, 1 / 30); }
+    check(k2 && k2.z < z + 7 && Math.abs(k2.z - k.z) < 0.01, `the child goes on falling (${k.z.toFixed(2)}, loaded ${k2?.z.toFixed(2)})`);
+  }
+}
+{
+  // the count of the other village, a struck tree, and a departure that waits behind the title
+  const a = newGame(2);
+  a.state.screen = 'play';
+  run(a, 2.5);
+  for (const v of people(a, 'rival').slice(1)) a.world.remove(v.id);
+  const tree = a.world.query({ kind: 'tree' })[0];
+  tree.struck = true;
+  const b = newGame(2);
+  restore(b, JSON.parse(save(a)));
+  check(a.systems.alignment.last === b.systems.alignment.last && b.world.get(tree.id).struck === true, 'the head count and a tree struck by lightning are kept');
+  b.state.won = true;
+  b.systems.voyage.ship.begin();
+  b.state.screen = 'title';
+  const phase = b.systems.voyage.ship.state.phase, progress = b.systems.voyage.ship.state.progress;
+  run(b, 5);
+  check(b.systems.voyage.ship.state.phase === phase && b.systems.voyage.ship.state.progress === progress, 'nothing is built or sails behind the title');
+}
+
 console.log(`${passes} passed, ${fails.length} failed`);
 process.exitCode = fails.length ? 1 : 0;

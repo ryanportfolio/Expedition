@@ -141,6 +141,7 @@ export function create(game) {
       avoid.clear(); paused.clear(); wet.clear();
       dung.clear(); flights.clear();
       soul = newSoul();
+      feedbackShow = poseOverride = beck = null;
       review = null; lastDeed = null; bed = null; grown = 0; hello = 0; petted = 0; toll = null; tolled.length = 0; notes.length = 0;
       look.reset();
     }

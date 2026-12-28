@@ -102,8 +102,9 @@ export function create(game) {
   /** Adds to belief, sends a group over for each step it crosses, and wins the village once full. */
   function gain(add, kind) {
     const m = mix();
-    m[kind] += add;
     syncBelief();
+    add = Math.min(add, 1 - known); // the deed that ends it fills the bar, no more: it must not outweigh all that came before
+    m[kind] += add;
     setBelief(Math.min(1, known + add));
     if (known >= 1) { convert(); return; }
     const now = beliefStep(known, tuning.steps);
@@ -192,7 +193,9 @@ export function create(game) {
     if (!r || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
     if (p.need) { // the right thing at the right moment, wherever in their village that was
       const how = weight > 0 ? 'impress' : 'scare', before = known;
-      gain(patience() * Math.max(tuning.needGain, tuning.needMore * Math.abs(weight) * tuning.beliefGain * (p.awe > 0 ? p.awe : 1)), how);
+      const add = patience() * Math.max(tuning.needGain, tuning.needMore * Math.abs(weight) * tuning.beliefGain * (p.awe > 0 ? p.awe : 1));
+      turn(add, how);
+      gain(known >= last() ? 1 : add, how);
       if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
       return;
     }
@@ -285,7 +288,7 @@ export function create(game) {
     expect(key, weight, x, y, { awe = 1, need = false } = {}) {
       if (converted || !ring()) return 0;
       const plain = Math.abs(weight) * tuning.beliefGain * awe;
-      if (need) return Math.min(1 - known, patience() * Math.max(tuning.needGain, tuning.needMore * plain));
+      if (need) return Math.min(1 - known, known >= last() ? 1 : patience() * Math.max(tuning.needGain, tuning.needMore * plain));
       if (!(weight !== 0) || !watched(x, y)) return 0;
       return Math.min(1 - known, known >= last() ? 1 : plain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * rush());
     },
@@ -299,7 +302,7 @@ export function create(game) {
     get nearly() { return !converted && known >= last(); },
     /** True when their people have had enough of this deed for now. */
     jaded: (key) => tiredOf(key) >= tuning.hardened,
-    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired, most }),
+    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired, most, folk, countT }),
     /** Takes save()'s state back. With null it starts afresh from what game.state holds. */
     load(s) {
       ({ display, lutTimer, converted, sweepT, bank, known, reached, finest } = s ?? {
@@ -307,7 +310,7 @@ export function create(game) {
         reached: beliefStep(belief(), tuning.steps), finest: 0,
       });
       tired = s?.tired ?? {};
-      most = s?.most ?? 0; folk = most; countT = 0;
+      most = s?.most ?? 0; folk = s?.folk ?? most; countT = s?.countT ?? 0;
       ringCache = null;
     },
 

@@ -59,7 +59,7 @@ export function createHome(game, { later, getShow }) {
   }
 
   function fish(x, y, amount) {
-    world.spawn('grain', { x, y, z: world.heightAt(x, y), vx: 0, vy: 0, vz: 0, amount: Math.round(amount), grabbable: true, carriedBy: null, madeBy: 'village', sprite: getSprite('fish-heap') });
+    world.spawn('grain', { x, y, z: world.heightAt(x, y), vx: 0, vy: 0, vz: 0, amount: Math.round(amount), grabbable: true, carriedBy: null, madeBy: 'village', heap: 'fish-heap', sprite: getSprite('fish-heap') });
   }
   /** Dry open tiles by the water within r of (x, y), nearest first. */
   function beach(x, y, r) {
@@ -90,7 +90,7 @@ export function createHome(game, { later, getShow }) {
     hearth(j) { getShow().bless(j.x, j.y, 2); },
     lanterns(j, big) { getShow().lanterns(j.x, j.y, big ? 34 : 18); },
     catch(j, big) {
-      const b = world.get(j.on[0]), quay = beach(b.x, b.y, 7);
+      const b = world.get(j.on[0]) ?? j, quay = beach(b.x, b.y, 7);
       for (let i = 0; i < 4; i++) later(0.9 + i * 0.35, () => {
         const at = quay.length ? quay[Math.min(quay.length - 1, i * 2 + game.rng.int(2))] : { x: b.x + 1.6, y: b.y + 1.6 };
         getShow().flop(at.x, at.y);

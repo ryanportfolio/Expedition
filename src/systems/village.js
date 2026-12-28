@@ -15,6 +15,7 @@ import { godLook } from '../village/wonder.js';
 import { isDark, isLate, pick } from '../village/day.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
+import { split } from '../miracles/sprouts.js';
 import { conditionOf } from '../village/ruin.js';
 import { spriteInView } from '../render/renderer.js';
 import { idx, SHADES } from '../art/palette.js';
@@ -170,11 +171,13 @@ export function create(game) {
           const g = Math.floor((e.growth ?? 1) * 4) / 4;
           if ((e.sprite && e.spriteGrowth === g) || !near(e)) continue;
           e.spriteGrowth = g;
-          e.sprite = getSprite('tree', { species: e.species, growth: g, variant: e.id & 3 });
+          const whole = getSprite('tree', { species: e.species, growth: g, variant: e.id & 3 });
+          e.split = !!e.struck; // lightning has been at it (src/miracles/show.js)
+          e.sprite = e.struck ? split(whole) : whole;
         } else if (e.kind === 'decor') {
           if (!e.sprite) e.sprite = getSprite(e.type, { look: e.look });
         } else if (e.madeBy === 'village' && !e.sprite) {
-          e.sprite = getSprite(e.kind);
+          e.sprite = getSprite(e.heap ?? e.kind); // heap: melons, fish
         }
       }
       if (ctx?.list && ctx.toView) { marvels.draw(ctx); needs.draw(ctx); signs.draw(ctx); } // last: they read the sprites just picked

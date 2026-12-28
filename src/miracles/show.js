@@ -213,6 +213,7 @@ export function createShow(game, { isWet }) {
     },
     /** Tree e was hit: it cracks down the middle. */
     splitTree(e) {
+      e.struck = true; // kept with the game; the picture (split) is made again after loading
       if (e.sprite && !e.split) { e.split = true; e.sprite = split(e.sprite); }
       burst(e.x, e.y, 16, { up: 110, wide: 80, colors: COLORS.wood, size: 2, v: 12, life: 1.1 });
     },
