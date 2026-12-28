@@ -227,14 +227,18 @@ function copy(ctx, src, sw, sx0, sy0, dx, dy, vx0, vx1, vy0, vy1, step) {
 }
 
 /**
- * Paints up to `max` not yet painted chunks of a chunked cache in the ring one chunk wide round the
- * view (nearest the view's middle first), so a camera pan finds them ready. Returns the number painted.
+ * Paints up to `max` not yet painted chunks of a chunked cache round the view (nearest the view's
+ * middle first), so a camera pan finds them ready: a ring one chunk wide, or as far as `reach` px [x, y]
+ * from its edges, for a view about to be zoomed out. Returns the number painted.
  */
-export function prefetchTerrain(ctx, cache, max = 1) {
+export function prefetchTerrain(ctx, cache, max = 1, [reachX, reachY] = [0, 0]) {
   if (cache.data || max <= 0) return 0;
   const dx = ctx.camX - cache.ox, dy = ctx.camY - cache.oy;
-  const ci0 = Math.floor(dx / CHUNK) - 1, ci1 = Math.floor((dx + ctx.w - 1) / CHUNK) + 1;
-  const cj0 = Math.floor(dy / CHUNK) - 1, cj1 = Math.floor((dy + ctx.h - 1) / CHUNK) + 1;
+  let rx = Math.max(1, Math.ceil(reachX / CHUNK)), ry = Math.max(1, Math.ceil(reachY / CHUNK));
+  // never more than are kept at once, or they would push each other out for ever
+  if ((ctx.w / CHUNK + 2 + 2 * rx) * (ctx.h / CHUNK + 2 + 2 * ry) > cache.keep * 0.9) rx = ry = 1;
+  const ci0 = Math.floor(dx / CHUNK) - rx, ci1 = Math.floor((dx + ctx.w - 1) / CHUNK) + rx;
+  const cj0 = Math.floor(dy / CHUNK) - ry, cj1 = Math.floor((dy + ctx.h - 1) / CHUNK) + ry;
   const mx = (ci0 + ci1) / 2, my = (cj0 + cj1) / 2, todo = [];
   for (let cj = Math.max(0, cj0); cj <= Math.min(cache.rows - 1, cj1); cj++)
     for (let ci = Math.max(0, ci0); ci <= Math.min(cache.cols - 1, ci1); ci++)

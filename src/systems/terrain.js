@@ -25,6 +25,7 @@ import { buildIsland } from '../world/island.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
+import { SCALES } from '../engine/display.js';
 import { createTerrainChunks } from '../terrain/cache.js';
 import { createKept, drawKept, drawTerrain, prefetchTerrain } from '../terrain/pass.js';
 
@@ -111,12 +112,17 @@ export function create(game) {
     const time = game.motion?.reduced ? 0 : game.clock.time; // water and grass hold still for those who ask for it
     return renderer.firstPass === pass ? drawKept(ctx, c, time, kept, renderer.clearColor) : drawTerrain(ctx, c, time);
   };
+  /** How far past the view's edges the next zoom step out could show, whatever the pointer is on. */
+  const zoomReach = ({ w, h }) => {
+    const { devW, devH, scale } = game.display, next = SCALES[SCALES.indexOf(scale) - 1];
+    return next ? [Math.floor(devW / next) - w, Math.floor(devH / next) - h] : [0, 0];
+  };
   // Timed per frame: the window copy and any chunks painted for it (and the one prefetched).
   const pass = (ctx) => {
     syncRocks(); // before the renderer collects entity sprites, so a new map's rocks show at once
     const c = current();
     const t0 = performance.now();
-    if (!drawGround(ctx, c)) prefetchTerrain(ctx, c, 1);
+    if (!drawGround(ctx, c)) prefetchTerrain(ctx, c, 1, game.warm ? zoomReach(ctx) : undefined);
     stats.chunks = c.built;
     stats.paintMs = c.paintMs;
     stats.lastMs = performance.now() - t0;

@@ -2,6 +2,7 @@
 // the real-time loop or hand control to a scenario (?scenario=<name>&seed=<n>).
 import { createGame } from './game.js';
 import { installDevHooks } from './dev/hooks.js';
+import { createWarmUp } from './render/warm.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = Number(params.get('seed'));
@@ -65,5 +66,6 @@ if (scenario) {
   installPlayBootstrap();
   game.state ??= {};
   game.state.screen = 'title';
+  game.warm = createWarmUp(game);
   game.start();
 }

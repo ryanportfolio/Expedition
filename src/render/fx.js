@@ -71,6 +71,10 @@ export function compositeAt(f, runs, view, left, top) {
     if (l === 0) {
       if (ca === 0) continue;
       if (ca === 255) { bg[d] = c; continue; }
+    } else if (ca === 0 || ca === 255) {
+      const k = ca ? c : bg[d], R = (k & 255) + (l & 255), G = ((k >>> 8) & 255) + ((l >>> 8) & 255), B = ((k >>> 16) & 255) + (l >>> 16);
+      bg[d] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+      continue;
     }
     let r = c & 255, g = (c >>> 8) & 255, b = (c >>> 16) & 255;
     if (ca !== 255) {
@@ -105,6 +109,10 @@ function compositeRuns(f, out, bg, runs) {
         continue;
       }
       if (ca === 255) { bg[i] = c; continue; }
+    } else if (ca === 0 || ca === 255) { // light on its own, or on solid colour: whole numbers throughout
+      const k = ca ? c : bg[i], R = (k & 255) + (l & 255), G = ((k >>> 8) & 255) + ((l >>> 8) & 255), B = ((k >>> 16) & 255) + (l >>> 16);
+      bg[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+      continue;
     }
     let r, g, b;
     if (ca === 255) {

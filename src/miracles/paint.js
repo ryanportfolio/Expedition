@@ -77,12 +77,30 @@ export function glow(ctx, cx, cy, rx, ry, r, g, b) {
   }
 }
 
+const filled = new WeakMap(); // picture -> its solid runs: row, first column, column past the last
+function runsOf(pic) {
+  let runs = filled.get(pic);
+  if (runs) return runs;
+  const out = [];
+  for (let y = 0; y < pic.h; y++) for (let x = 0; x < pic.w; x++) if (pic.data[y * pic.w + x]) {
+    const from = x;
+    while (x < pic.w && pic.data[y * pic.w + x]) x++;
+    out.push(y, from, x);
+  }
+  filled.set(pic, (runs = Int32Array.from(out)));
+  return runs;
+}
 /** Draws a baked picture { w, h, ax, ay, data: Uint32Array (0 = clear) } with its anchor at (vx, vy). */
 export function stampRgb(ctx, pic, vx, vy, flip = false) {
   const { buf, w, h } = ctx, left = flip ? vx - (pic.w - 1 - pic.ax) : vx - pic.ax, top = vy - pic.ay;
-  const x0 = Math.max(0, -left), x1 = Math.min(pic.w, w - left);
-  for (let y = Math.max(0, -top), end = Math.min(pic.h, h - top); y < end; y++) {
-    const src = y * pic.w, out = (top + y) * w + left;
-    for (let x = x0; x < x1; x++) { const c = pic.data[src + (flip ? pic.w - 1 - x : x)]; if (c) buf[out + x] = c; }
+  const { data } = pic, W = pic.w, runs = runsOf(pic);
+  // column c of the picture lands on `left` + c, or counted from the other side when it is flipped
+  const c0 = flip ? Math.max(0, left + W - w) : Math.max(0, -left), c1 = flip ? Math.min(W, left + W) : Math.min(W, w - left);
+  for (let k = 0; k < runs.length; k += 3) {
+    const y = top + runs[k];
+    if (y < 0) continue;
+    if (y >= h) return;
+    const src = runs[k] * W;
+    for (let c = Math.max(c0, runs[k + 1]), end = Math.min(c1, runs[k + 2]), out = y * w + (flip ? left + W - 1 - c : left + c), d = flip ? -1 : 1; c < end; c++, out += d) buf[out] = data[src + c];
   }
 }
