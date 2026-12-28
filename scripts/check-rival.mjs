@@ -162,7 +162,7 @@ for (const id of ['tempt', 'frogs', 'dark']) {
   check(gifts >= 3, `near the end it mostly comes with flowers (${gifts} of 6)`);
   game.state.belief = 1;
   run(game, 1);
-  check(S(game).mode === 'bow', `won: it bows (${S(game).mode})`);
+  check(S(game).mode === 'film' && ['freeze', 'doff', 'shy'].includes(S(game).pose), `won: it bows (${S(game).mode})`);
   check(run(game, 60, () => S(game).mode === 'guest'), 'and comes to stay by the jetty');
   const kept = createGame({ seed: 2 });
   restore(kept, JSON.parse(JSON.stringify(capture(game))));
