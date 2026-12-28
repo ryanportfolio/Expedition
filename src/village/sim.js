@@ -1124,14 +1124,11 @@ export function createVillageSim(game) {
       else if (isSite(b)) consider(rectDist(b, x, y), 'builder', b.id);
       else if (b.type === 'field' && b.stage === 'done') consider(rectDist(b, x, y), 'farmer', b.id);
       else if (b.type === 'mine' && b.ore >= 1) consider(rectDist(b, x, y), 'miner', b.id);
-      else if (HOMES.includes(b.type) && b.stage === 'done') consider(rectDist(b, x, y), 'breeder', b.id);
     }
     // Trees stand everywhere, so a tree wins only when it is a tile closer than any building target.
     for (const t of world.query({ kind: 'tree', x, y, r: R })) if (!t.held) consider(Math.min(R, Math.hypot(t.x - x, t.y - y) + 1), 'forester', t.id);
-    // Villagers stand by every workplace, and a group put out of the hand lands side by side, so an
-    // adult counts only where no workplace is in reach, and only one standing on the ground.
-    if (!best) for (const o of world.query({ kind: 'villager', x, y, r: R }))
-      if (o !== v && o.owner === v.owner && o.job !== undefined && !o.dying && !o.held && !o.airborne && !air.has(o.id)) consider(Math.hypot(o.x - x, o.y - y), 'breeder', null);
+    // Homes stand next to everything, so one counts only right at its door with no workplace in reach.
+    if (!best) for (const b of own(v.owner)) if (b.hp > 0 && HOMES.includes(b.type) && b.stage === 'done' && rectDist(b, x, y) <= T.homeReach) consider(rectDist(b, x, y), 'breeder', b.id);
     return best;
   }
 

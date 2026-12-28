@@ -71,6 +71,7 @@ export const VILLAGE = {
   spreadClear: 2,
   rainSprout: 0.5,
   assignInterval: 2,
+  homeReach: 1, // a drop this close to a home, with no workplace in reach, starts a family there
   dropRadius: 2, // hand drop within this distance of a target reassigns
   birthInterval: { player: 22, rival: 40 },
   // Breeders (a hand-set job, step 4): each one shortens the time between births by breederBoost

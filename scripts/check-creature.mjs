@@ -342,7 +342,7 @@ for (const phase of ['walk', 'do']) {
 // ---- manners
 /** Clock and all: night comes by the game's own clock, which game.tick alone does not move. */
 const runClock = (game, sec, each) => { for (let i = 0; i < sec * 30; i++) { game.clock.run(1, game.tick); if (each?.(i) === false) return i / 30; } return sec; };
-const inHouse = (game) => { const e = game.systems.creature.entity; return buildingsOf(game, 'player').some((b) => b.type !== 'field' && game.systems.creature.care.edge(b, e.x, e.y) === 0); };
+const inHouse = (game) => { const e = game.systems.creature.entity; return buildingsOf(game, 'player').some((b) => b.type !== 'field' && e.x > b.tx + 0.1 && e.y > b.ty + 0.1 && e.x < b.tx + b.fw - 0.1 && e.y < b.ty + b.fh - 0.1); }; // brushing a wall is no harm
 for (const seed of [1, 2, 3]) {
   const game = bootGame(seed), cs = game.systems.creature;
   let first = null, inside = 0, moves = 0, at = { ...cs.entity }, nights = new Set(), slept = 0;

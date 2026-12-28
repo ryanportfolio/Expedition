@@ -617,6 +617,7 @@ section('the hand in bulk', () => {
   // The store's thirds as the hand reads them (storeKindAt): left ore, middle grain, right wood.
   const third = (b, k) => { const o = over(b); return { sx: o.sx + 20 * k, sy: o.sy }; };
   const woodSide = (b) => third(b, 1), oreSide = (b) => third(b, -1);
+  game.settings.set('edgePan', false); // a tree near the edge of the view must not slide it away
   camera.centerOn(store.x, store.y, world.heightAt(store.x, store.y));
   step(1 / 30);
   const seen = { shake: [], pour: [] };
@@ -775,8 +776,9 @@ section('the hand in bulk', () => {
     moveTo(over(store)); step(0.2); s.up(0); step(1 / 30);
     ok(!H.held.length && store[kind] === before, `dropped back on the store, the ${kind} goes back in (${store[kind]})`);
   }
+  for (const v of world.query({ kind: 'villager' })) { v.path = null; v.work = null; v.wait = 60; } // no miner brings a load meanwhile
   // An ore rock: a press held still drains its ore; one pulled up and dropped on the store goes in whole.
-  const oreRocks = [0, 1].map((i) => sp('rock', store.x + 3 + i * 3, store.y - 4, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }), size: 2, ore: true, grabbable: true, hp: 1 }));
+  const oreRocks = [0, 1].map((i) => sp('rock', store.x + 1 + i * 3, store.y + 4, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }), size: 2, ore: true, grabbable: true, hp: 1 }));
   step(1 / 30);
   const oreA = oreIn(oreRocks[0]);
   moveTo(middle(oreRocks[0])); s.down(0);

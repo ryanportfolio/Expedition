@@ -483,16 +483,19 @@ export function create(game) {
     if (verb === 'wander') {
       if (farFromHome()) ({ x: cx, y: cy } = home());
       const R = tether ? T.tetherRadius : T.wanderRadius;
-      let ox = (game.rng.next() * 2 - 1) * R, oy = (game.rng.next() * 2 - 1) * R;
-      // While tethered the target stays within tetherRadius of the point, as the tunable says: the two
-      // draws span a square, whose corners reach 1.41 * R. Round 43: on the creature trial's seed 7 a
-      // tethered wander ended 3.61 tiles from the point and the creature stayed there (sleep, play and
-      // poop are done in place), so "stayed near the tether point" failed. Free wandering is unchanged.
-      const od = Math.hypot(ox, oy);
-      if (tether && od > R) { ox *= R / od; oy *= R / od; }
-      const tx = Math.floor(cx + ox), ty = Math.floor(cy + oy);
-      const g = paths.goalNear(f, tx + 0.5, ty + 0.5, 1.5);
-      if (g >= 0) goal = g;
+      goal = tileOf(entity); // nowhere better than here, should every spot below lie inside a building
+      for (let n = 0; n < 4; n++) {
+        let ox = (game.rng.next() * 2 - 1) * R, oy = (game.rng.next() * 2 - 1) * R;
+        // While tethered the target stays within tetherRadius of the point, as the tunable says: the two
+        // draws span a square, whose corners reach 1.41 * R. Round 43: on the creature trial's seed 7 a
+        // tethered wander ended 3.61 tiles from the point and the creature stayed there (sleep, play and
+        // poop are done in place), so "stayed near the tether point" failed. Free wandering is unchanged.
+        const od = Math.hypot(ox, oy);
+        if (tether && od > R) { ox *= R / od; oy *= R / od; }
+        const tx = Math.floor(cx + ox), ty = Math.floor(cy + oy);
+        const g = paths.goalNear(f, tx + 0.5, ty + 0.5, 1.5);
+        if (g >= 0 && !(toll?.[g] >= T.toll.building)) { goal = g; break; }
+      }
     }
     act.path = paths.pathTo(f, goal) ?? [];
     note(c.key, 'choose');
