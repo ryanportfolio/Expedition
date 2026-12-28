@@ -5,6 +5,9 @@
 // a 20-event `landed` burst in one tick must be cut to one thud, far sounds are skipped, KeyM mutes,
 // and no AudioContext exists without a user gesture. Screenshot: a waveform sheet of every sound.
 import { SOUNDS, SOUND_IDS } from '../../audio/sounds.js';
+import { NATURE } from '../../audio/nature.js';
+import { createMixer } from '../../audio/mixer.js';
+import { playRequest } from '../../audio/player.js';
 import { buildIsland } from '../../world/island.js';
 import { rgba } from '../../render/buffer.js';
 
@@ -15,8 +18,9 @@ const AUDIBLE_PEAK = 0.05;
 const CLIP = 1.0;
 const TAIL_SILENT = 1e-4;
 const ONSET = 0.15; // s until the first sample over 0.01 (swells start soft)
+const SLOW = new Set(['giant-snore', 'miracle-meteor']); // creep in on purpose
 /** Sounds whose synthesis changes with intensity: rendered at both ends. */
-const SCALED = new Set(['release', 'landed', 'splash', 'stroke', 'slap']);
+const SCALED = new Set(['release', 'landed', 'landed-rock', 'splash', 'stroke', 'slap', 'swing']);
 
 async function renderSound(id, intensity) {
   const dur = SOUNDS[id].duration(intensity);
@@ -57,7 +61,7 @@ export default async function audio(t, game) {
       t.assert(m.peak > AUDIBLE_PEAK, `${tag}: audible peak (${m.peak.toFixed(3)} > ${AUDIBLE_PEAK})`);
       t.assert(m.peak < CLIP, `${tag}: no clipping (peak ${m.peak.toFixed(3)} < ${CLIP})`);
       t.assert(m.tail < TAIL_SILENT, `${tag}: silent after its stated ${r.dur.toFixed(2)}s (tail peak ${m.tail.toExponential(1)})`);
-      t.assert(m.onset >= 0 && m.onset < ONSET, `${tag}: starts promptly (onset ${m.onset.toFixed(3)}s)`);
+      t.assert(m.onset >= 0 && (m.onset < ONSET || SLOW.has(id)), `${tag}: starts promptly (onset ${m.onset.toFixed(3)}s)`);
     }
   }
   // intensity changes the sound where the map scales it
@@ -71,6 +75,30 @@ export default async function audio(t, game) {
     let md = first.data.length === again.data.length ? 0 : Infinity;
     for (let i = 0; md < Infinity && i < again.data.length; i++) md = Math.max(md, Math.abs(first.data[i] - again.data[i]));
     t.assert(md < 1e-5, `${id}: a second render matches (max diff ${md.toExponential(1)})`);
+  }
+
+  // a landing varies from one to the next, but never by much
+  {
+    const at = async (seed) => { const ctx = new OfflineAudioContext(1, RATE, RATE); SOUNDS.chop.play(ctx, ctx.destination, { seed }); return (await ctx.startRendering()).getChannelData(0); };
+    const a = await at(1), b = await at(2);
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff = Math.max(diff, Math.abs(a[i] - b[i]));
+    t.assert(diff > 0.02, `two chops differ (${diff.toFixed(3)})`);
+  }
+  for (const [id, def] of Object.entries(NATURE)) {
+    const ctx = new OfflineAudioContext(1, Math.ceil((def.duration + TAIL) * RATE), RATE);
+    def.play(ctx, ctx.destination, { seed: 4 });
+    const m = measure({ dur: def.duration, data: (await ctx.startRendering()).getChannelData(0) });
+    t.assert(m.rms > RMS_FLOOR && m.peak < CLIP && m.tail < TAIL_SILENT, `${id}: heard, unclipped, over in time (rms ${m.rms.toFixed(3)} peak ${m.peak.toFixed(2)} tail ${m.tail.toExponential(1)})`);
+  }
+  // the desk under far more than the game allows at once: every sound together, twice, at full volume
+  {
+    const ctx = new OfflineAudioContext(2, 4 * RATE, RATE), mixer = createMixer(ctx);
+    for (let i = 0; i < 2; i++) for (const sound of SOUND_IDS) playRequest(mixer, { sound, gain: 1, intensity: 1, seed: i + 1 }, 0.05);
+    const buf = await ctx.startRendering();
+    let peak = 0;
+    for (let c = 0; c < 2; c++) for (const v of buf.getChannelData(c)) peak = Math.max(peak, Math.abs(v));
+    t.assert(peak > 0.5 && peak < 0.98, `every sound twice at once does not clip (peak ${peak.toFixed(3)})`);
   }
 
   // ---- part 2: the live system
@@ -91,12 +119,12 @@ export default async function audio(t, game) {
   const villager = W.spawn('villager', { x: home.x, y: home.y + 2 });
   const at = { x: home.x, y: home.y, z: hz };
   const cases = [
-    ['grab', { entityId: rock.id, ...at, vx: 0, vy: 0, vz: 0 }, ['grab']],
+    ['grab', { entityId: rock.id, ...at, vx: 0, vy: 0, vz: 0 }, ['grab-rock']],
     ['release', { entityId: rock.id, ...at, vx: 9, vy: -3, vz: 4 }, ['release']],
-    ['landed', { entityId: rock.id, speed: 8 }, ['landed']],
+    ['landed', { entityId: rock.id, speed: 8 }, ['landed-rock']],
     ['landed', { entityId: wet.id, speed: 8, x: home.x, y: home.y, water: true }, ['splash']],
     ['stroke', { creatureId: giant.id, strength: 0.8 }, ['stroke']],
-    ['slap', { creatureId: giant.id, strength: 1 }, ['slap']],
+    ['slap', { creatureId: giant.id, strength: 1 }, ['slap', 'giant-sad']],
     ['miracle-cast', { miracle: 'rain', ...at }, ['miracle-rain']],
     ['miracle-cast', { miracle: 'fire', ...at }, ['miracle-fire']],
     ['miracle-cast', { miracle: 'heal', ...at }, ['miracle-heal']],
@@ -104,7 +132,7 @@ export default async function audio(t, game) {
     ['miracle-fizzle', { miracle: 'rain', cost: 15, power: 3, ...at }, ['miracle-fizzle']],
     ['building-destroyed', { buildingId: -1, kind: 'house', ...at }, ['building-destroyed']],
     ['building-placed', { buildingId: hut.id, kind: 'hut' }, ['building-placed']],
-    ['building-complete', { buildingId: hut.id, kind: 'hut' }, ['building-complete']],
+    ['building-complete', { buildingId: hut.id, kind: 'hut' }, ['building-complete', 'voice-cheer']],
     ['villager-died', { id: villager.id, cause: 'thrown' }, ['villager-died']],
     ['village-converted', { village: 'rival' }, ['village-converted']],
   ];
@@ -136,7 +164,7 @@ export default async function audio(t, game) {
     for (let i = 0; i < 20; i++) game.events.emit('landed', { entityId: rock.id, speed: i === 7 ? 11 : 3 + (i % 4) });
     t.step(game.clock.step);
     const got = sys.history.slice(n0);
-    t.assert(got.length === 1 && got[0].sound === 'landed', `20 landed in one tick -> 1 thud (got ${got.length})`);
+    t.assert(got.length === 1 && got[0].sound === 'landed-rock', `20 landed in one tick -> 1 thud (got ${got.length})`);
     t.assert(sys.stats.requested - r0 === 20 && sys.stats.interval - i0 === 19, `19 of 20 dropped by the min interval (${sys.stats.interval - i0})`);
     t.assert(got[0] && got[0].intensity > 0.9, `the strongest landing plays (intensity ${got[0]?.intensity.toFixed(2)})`);
     t.step(1);

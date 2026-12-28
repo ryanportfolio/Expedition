@@ -149,6 +149,7 @@ export function createLook(game) {
     const at = groundAt(entity, [f[1] === 'w' ? -19 : 19, f[0] === 'n' ? -3 : 3]);
     game.motion.dust(...at, { n, power: 2 });
     game.motion.shake(3, ...at);
+    game.systems.audio?.hit?.('landed-rock', ...at, 0.6, 0.6);
   }
 
   /** Once per sim tick, after the sim has moved on. */
@@ -192,6 +193,7 @@ export function createLook(game) {
       const at = groundAt(entity, plantOffset(gaitPose(), dir, facingWas, side));
       game.motion.dust(...at, { n: weak ? 2 : 4, power: 0.6 });
       game.motion.shake(1, ...at);
+      game.systems.audio?.hit?.('giant-step', ...at);
     } else if (wasMoving && !moving) game.motion.dust(...groundAt(entity, [0, 0]), { n: 3, power: 0.5 });
     stepped = steps;
     walked = moving;

@@ -331,6 +331,7 @@ export function createMotion(game) {
       particles.chips(v.x + side, v.y - side, v.z + 0.6, { n: 2, kind: v.job === 'miner' ? 'stone' : 'wood' });
       const o = v.target != null ? world.get(v.target) : null;
       if (o?.kind === 'tree') jolts.set(o, JOLT_TIME);
+      game.systems.audio?.hit?.(v.job === 'miner' ? 'pick' : v.job === 'forester' ? 'chop' : 'hammer', v.x, v.y, v.z);
     }
   }
 
