@@ -63,7 +63,7 @@
 import * as splash from 'pixelfx/fx/water/splash';
 import { HAND, isGrabbable, releaseVelocity, bulkRate, heftOf, PILE_KINDS } from '../hand/tunables.js';
 import { stepBody, predictLanding } from '../hand/flight.js';
-import { pickEntity, pickReach, sortOf, distanceTo } from '../hand/pick.js';
+import { hitsEntity, pickEntity, pickReach, sortOf, distanceTo } from '../hand/pick.js';
 import { MIRACLE_RAMP, areaOf, affects, createCircle, drawArc, drawTip } from '../hand/aim.js';
 import { TUNING } from '../miracles/tuning.js';
 import { createAside } from '../hand/aside.js';
@@ -100,6 +100,7 @@ export function create(game) {
     x: 0, y: 0, z: 0, ground: 0,
     petting: null, // id of the giant being stroked
     pose: 'hand-open',
+    right: true, // it is drawn coming from the right
     heldId: null, // the first held entity (the one a single grab holds)
     held: [], // ids of everything in the hand, all of one kind
     stowed: false, // a group kept in the hand with the button up
@@ -114,7 +115,7 @@ export function create(game) {
     sinking: new Map(), // id -> { t }
   };
   let carry = null; // lagged anchor the held objects ride round
-  let grabT = 0, slapT = 0, strokeT = 0;
+  let grabT = 0, slapT = 0, strokeT = 0, strokedAt = -99;
   let gesture = null; // left press without a grab: { pressedId, creatureId, dragged, stroked, lastSx, lastSy }
   // left press with the hand at work: { mode: 'pending' (on a tree, undecided) | 'grab' | 'draw' |
   // 'put' (a stowed group) | 'shaken', t, ... }
@@ -153,12 +154,20 @@ export function create(game) {
   function pickNow() {
     const b = buildingUnder((o) => sim().handSource(o));
     const e = pickReach(world, camera, p.sx, p.sy, canTouch, near(), { scale: game.display.scale, keepId: hand.hoverId, crowdReach: b && b.type !== 'field' ? HAND.storeReach : Infinity });
-    if (e) return { e };
+    // close beside the giant a press is meant for him, unless somebody or something small is there
+    const c = !e || !HAND.catch[sortOf(e)].reach ? giantNear() : null;
+    if (c || e) return { e: c ?? e };
     if (!b) return {};
     const kind = b.type === 'store' ? sim().handSource(b, { kind: storeKindAt(b) }) : sim().handSource(b);
     return kind ? { b, kind } : {};
   }
   const pickCreature = () => pickEntity(world, camera, p.sx, p.sy, (e) => e.kind === 'creature', near());
+  /** The giant, when the pointer is on him or within strokeNear screen px of him. */
+  function giantNear() {
+    const c = game.systems.creature?.entity ?? world.query({ kind: 'creature' })[0];
+    if (!c || world.get(c.id) !== c || !p.hit) return null;
+    return hitsEntity(c, p.sx, p.sy, camera, { ...HAND, pickPad: Math.round(HAND.strokeNear / game.display.scale) }, world.drawnAt?.(c) ?? c) ? c : null;
+  }
   const isWater = (x, y) => {
     const t = world.tile(Math.floor(x), Math.floor(y));
     return !t || t.ground <= HAND.waterGround;
@@ -233,7 +242,7 @@ export function create(game) {
       // the press may still turn out to be a rub across the creature or a click: it keeps a gesture
       if (kind) press = { mode: 'draw', t: 0, kind, trees: false, stores: b.type !== 'field' };
     }
-    gesture = { pressedId: e ? e.id : null, creatureId: e ? e.id : null, dragged: false, stroked: false, lastSx: p.sx, lastSy: p.sy };
+    gesture = { pressedId: e ? e.id : null, creatureId: e ? e.id : null, dragged: false, stroked: false, on: e?.kind === 'creature', far: 0, lastSx: p.sx, lastSy: p.sy };
     tracker.reset();
   }
 
@@ -799,11 +808,15 @@ export function create(game) {
       gesture.lastSx = p.sx;
       gesture.lastSy = p.sy;
       if (gx || gy) {
-        const c = pickCreature();
+        const c = giantNear();
         if (c) { gesture.creatureId = c.id; strokeT = HAND.strokePose; }
-        const r = tracker.move(gx, gy, hand.time, !!c);
-        if (r && gesture.creatureId != null && world.get(gesture.creatureId)) {
+        let r = tracker.move(gx, gy, hand.time, !!c);
+        // a rub that starts on him counts from its first few px
+        if (c || gesture.on) gesture.far += Math.hypot(gx, gy) * game.display.scale;
+        if (!r && gesture.on && !gesture.stroked && gesture.far >= HAND.strokeFirst) r = { strength: Math.min(1, Math.max(0.2, Math.hypot(p.vsx, p.vsy) / HAND.strokeFullSpeed)) };
+        if (r && hand.time - strokedAt >= HAND.strokeGap && gesture.creatureId != null && world.get(gesture.creatureId)) {
           gesture.stroked = true;
+          strokedAt = hand.time;
           strokeT = HAND.strokePose;
           events.emit('stroke', { creatureId: gesture.creatureId, strength: r.strength });
         }
@@ -930,7 +943,7 @@ export function create(game) {
         faces(c2);
         const v = c2.toView(drawn.x, drawn.y, drawn.z);
         aside.step(drawn.sprite, v.vx + (drawn.dx ?? 0), v.vy + (drawn.dy ?? 0), hand.pose === 'hand-stroke' ? [] : c2.keep, motion.frameTime, !list.length && (hand.pose === 'hand-open' || hand.pose === 'hand-point'));
-        drawn.flip = aside.flip; drawn.alpha = aside.alpha;
+        drawn.flip = hand.right = aside.flip; drawn.alpha = aside.alpha;
       }
       drawTop(c2, drawn, shown, tag);
       if (hand.pose === 'hand-stroke') for (const paint of c2.front) paint(c2);

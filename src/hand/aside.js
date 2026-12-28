@@ -1,6 +1,6 @@
 // The hand keeps out of the way. Whatever says something this frame (a thought or speech bubble, the giant's
 // face and the notes by its head) puts its rectangle in ctx.keep; when the hand would lie on one it comes from
-// the other side instead, and where both sides are taken it goes thin as breath. Looks only.
+// the other side instead (its own side is the right), and where both sides are taken it goes thin as breath. Looks only.
 import { mix } from '../miracles/paint.js';
 
 const THIN = 92; // of 256: how much of the hand is left where nothing helps
@@ -19,23 +19,24 @@ function covered(b, vx, vy, keep) {
 }
 
 export function createAside() {
-  let flip = false, alpha = 256, clear = 0;
+  let turned = false, alpha = 256, clear = 0; // turned: it comes from the left just now
   return {
-    get flip() { return flip; }, get alpha() { return alpha; },
-    /** Decides for sprite s with its anchor at view (vx, vy). `turns` false: it may only go thin (it holds or
+    /** True while it comes from the right: the sprites are drawn mirrored. */
+    get flip() { return !turned; }, get alpha() { return alpha; },
+    /** Decides for sprite s with its anchor at view (vx, vy). `turns` false: it keeps its side and may only go thin (it holds or
      * strokes something). `dt` real seconds. */
     step(s, vx, vy, keep, dt, turns) {
-      const usual = covered(bodyOf(s, false), vx, vy, keep) > TOUCH, other = covered(bodyOf(s, true), vx, vy, keep) > TOUCH;
+      const usual = covered(bodyOf(s, true), vx, vy, keep) > TOUCH, other = covered(bodyOf(s, false), vx, vy, keep) > TOUCH;
       clear = usual ? 0 : clear + dt;
-      const want = !turns ? false : usual && !other ? true : flip && !other ? clear < BACK : false;
+      const want = !turns ? turned : usual && !other ? true : turned && !other ? clear < BACK : false;
       const thin = (want ? other : usual) ? THIN : 256;
       // it changes sides while thin, so it never jumps across at full strength
-      const goal = want !== flip ? 0 : thin;
+      const goal = want !== turned ? 0 : thin;
       alpha += (goal - alpha) * (1 - Math.exp(-RATE * 1.6 * dt));
       if (Math.abs(goal - alpha) < 4) alpha = goal;
-      if (want !== flip && alpha < 90) flip = want;
+      if (want !== turned && alpha < 90) turned = want;
     },
-    reset() { flip = false; alpha = 256; clear = 0; },
+    reset() { turned = false; alpha = 256; clear = 0; },
   };
 }
 

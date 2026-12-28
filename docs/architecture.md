@@ -26,7 +26,7 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/voyage/` | What comes after a village is won: the feast, the ship, the night at sea, each island's weather and natural event. |
 | `src/motion/` | How things move on screen in the real-time loop: positions between ticks, eased walking, falling trees, dust, smoke, the swinging load in the hand. Reads the sim and never changes it. |
 | `src/motion/impact.js` | What a throw looks like: streaks, the mark where it will land, somersaults and the roll after, dust, scars, water rings, the soul of someone killed, the blink and shake of a heavy blow. Drawn only; the sim puts someone thrown where they stop at once (`slideFrom` in `src/systems/hand.js`). |
-| `src/hand/morph.js`, `src/hand/aside.js`, `src/hand/idle.js` | The hand's in-between poses, bent by code from the six baked ones; how it changes sides or thins out over bubbles and the giant's face (`ctx.keep`); and what answers an empty hand (trees, water, crops, the bell). |
+| `src/hand/morph.js`, `src/hand/aside.js`, `src/hand/idle.js` | The hand's in-between poses, bent by code from the six baked ones; how it draws itself in over people and animals (`src/hand/shy.js`: a small hand baked per zoom, 40 screen px clear of the pointer and off its target), changes sides or thins out over bubbles and the giant's face (`ctx.keep`); and what answers an empty hand (trees, water, crops, the bell). |
 | `src/world/iso.js` | Projection, inverse, depth order and height-aware picking. |
 | `src/world/world.js` | Tile grid, bilinear `heightAt`, entity store with a spatial grid, `loadMap`. |
 | `src/render/blit.js` | Sprite blit in the shared sprite format. |

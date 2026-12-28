@@ -491,7 +491,18 @@ section('stroke, slap, select and tether', () => {
     step(0.6);
     return { strokes: f.since(n).filter((e) => e.type === 'stroke'), pose };
   };
-  ok(rub([1, -1, 1]).strokes.length === 0, 'drag with 2 reversals over the creature: no stroke');
+  ok(rub([1]).strokes.length === 1, 'one short move with the button down on the creature is already a stroke');
+  ok(rub([]).strokes.length === 0, 'a press without a move is none');
+  game.state.selectedCreature = null;
+  { // beside him: his box is 40 px wide, so 25 px off is 5 px (15 on screen) past his side
+    const n = f.log.length, m = middle(c), q = { sx: m.sx + 25, sy: m.sy };
+    moveTo(q);
+    ok(hand.target === c, 'a few px beside the creature he is what a press takes');
+    s.down(0); for (let i = 0; i < 4; i++) { s.move(q.sx + 3 * i, q.sy); step(1 / 30); } s.up(0); step(0.6);
+    ok(f.since(n).filter((e) => e.type === 'stroke').length === 1, 'and a rub that starts there counts');
+    moveTo({ sx: m.sx + 40, sy: m.sy });
+    ok(hand.target !== c, 'farther off he is not');
+  }
   const three = rub([1, -1, 1, -1]);
   ok(three.strokes.length === 1 && three.strokes[0].creatureId === c.id && three.strokes[0].strength >= 0.2 && three.strokes[0].strength <= 1, `3 reversals: one stroke ${JSON.stringify(three.strokes[0])}`);
   ok(three.pose === 'hand-stroke', `pose while stroking: ${three.pose}`);
@@ -499,7 +510,7 @@ section('stroke, slap, select and tether', () => {
   ok(game.state.selectedCreature === null, 'stroking does not select the creature');
   // a rub away from the creature strokes nothing
   const away = f.log.length;
-  moveTo(f.camera.worldToView(OX + 18.5, OY + 38.5, world.heightAt(OX + 18.5, OY + 38.5)));
+  moveTo(f.camera.worldToView(OX + 16.5, OY + 40.5, world.heightAt(OX + 16.5, OY + 40.5)));
   s.down(0);
   const p = game.input.pointer;
   for (const dir of [1, -1, 1, -1, 1]) for (let i = 0; i < 3; i++) { s.move(p.sx + 4 * dir, p.sy); step(1 / 30); }

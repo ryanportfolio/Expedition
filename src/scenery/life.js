@@ -283,6 +283,12 @@ export function createLife(game, motes, wild) {
 
   return {
     herds, flocks, gulls, leap,
+    /** The grazing or paddling animal within reach of a hand at (x, y), or null. */
+    at(x, y) {
+      let best = null, bd = 1.1;
+      for (const h of herds) for (const a of h.list) { const d = Math.hypot(a.x - x, a.y - y); if (d < bd) { bd = d; best = a; } }
+      return best;
+    },
     /** How many animals have been patted. */
     get pats() { return pats; },
     clear() { herds.length = flocks.length = gulls.length = perches.length = shedders.length = jumps.length = scares.length = 0; mapHeight = null; sea = null; seaIn = 0; },

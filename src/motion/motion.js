@@ -11,12 +11,14 @@
 //
 // Order: beginTick() and endTick(dt) wrap one sim tick; frame(alpha, realDt) runs once before each
 // render, with alpha the share of the next tick already elapsed. Then at(e) is where e is drawn.
-import { pickSurface } from '../world/iso.js';
+import { pickSurface, worldToScreen } from '../world/iso.js';
 import { createParticles } from './particles.js';
 import { createFelled } from './felled.js';
 import { HAND, heftOf } from '../hand/tunables.js';
 import { bakedHand } from '../hand/draw.js';
 import { between as inBetween, resting, stroking, STEPS, RIPPLE } from '../hand/morph.js';
+import { SHRINK, nearHand, sized, backOff } from '../hand/shy.js';
+import { sortOf } from '../hand/pick.js';
 import { createImpact } from './impact.js';
 import { createIdle } from '../hand/idle.js';
 import { ROT_STEP, rotateSprite, squashSprite, stretchSprite, swaySprite } from './sprite-fx.js';
@@ -34,7 +36,9 @@ const HAND_LIFT_RATE = [24, 9]; // 1/s: how fast the hand closes on its new heig
 const GRIP = [0.92, 0.62]; // share of the held load's lag behind the hand that is taken out, light and heavy; the swing shows the rest
 const POSE_STEP = 0.017; // s each in-between frame of a change of pose shows
 const RIPPLE_STEP = 0.19; // s each frame of the resting fingers shows
-const REST = [-2, 1], REST_RATE = 20; // view px the open hand waits back, reaching in when there is something to take; 1/s
+const SHY = new Set(['tale', 'person', 'beast', 'orb']); // what the open hand draws itself in for (sortOf in src/hand/pick.js)
+const SHRINK_TIME = 0.13, GROW_TIME = 0.08, SHY_HOLD = 0.3; // s to draw in, to grow back, and that it stays small after leaving someone
+const REST = [2, 1], REST_RATE = 20; // view px the open hand waits back, to its own side and down, reaching in when there is something to take; 1/s
 const POP_TIME = 0.17; // s: a thing snatched up is squashed, then stretched
 const LET_GO = 0.08; // s: how fast a released thing closes on its real path
 const SQUASH_TIME = 0.26;
@@ -74,7 +78,7 @@ export function createMotion(game) {
   let fist = new WeakMap(); // thing in the giant's fist -> the same, as last drawn
   const swing = { a: 0, a0: 0, v: 0 };
   let pops = new Map(); // thing just picked up -> seconds left of its pop
-  const pose = { name: null, from: null, k: STEPS, t: 0, dx: 0, dy: 0, reach: 0 }; // the pose shown, the one it comes from, steps done
+  const pose = { name: null, from: null, k: STEPS, t: 0, dx: 0, dy: 0, reach: 0, shy: 0, shyT: 0 }; // shy: 0 full size .. 1 small // the pose shown, the one it comes from, steps done
   let crumbs = 0;
 
   const clockOfDay = () => { const v = game.systems.village; return v?.ready ? v.sim.dayTime() : motion.time; };
@@ -282,7 +286,11 @@ export function createMotion(game) {
     }
     pose.reach = hand.pose === 'hand-open' && hand.hoverId != null ? Math.min(1, pose.reach + realDt / 0.07) : Math.max(0, pose.reach - realDt / 0.12);
     const back = hand.pose === 'hand-open' && hand.hoverId == null ? 1 : 0, k = 1 - Math.exp(-REST_RATE * realDt);
-    let tx = REST[0] * back, ty = REST[1] * back;
+    const right = hand.right !== false, near = nearHand(display.scale), box = near && hand.pose === 'hand-open' ? shyOf(hand) : null;
+    pose.shyT = box ? SHY_HOLD : hand.pose === 'hand-open' && !hand.held.length ? pose.shyT - realDt : 0;
+    pose.shy = pose.shyT > 0 ? Math.min(1, pose.shy + realDt / SHRINK_TIME) : Math.max(0, pose.shy - realDt / GROW_TIME);
+    let tx = REST[0] * back * (right ? 1 : -1), ty = REST[1] * back;
+    if (near && pose.shyT > 0) { const o = backOff(near, right, display.scale, box?.length ? box : null); tx = o.dx; ty = o.dy; }
     const c = hand.pose === 'hand-stroke' && hand.petting != null ? world.get(hand.petting) : null, crown = c?.sprite?.crown;
     if (crown) { // along the top of its head, wherever on the body the pointer rubs: the face stays free
       const q = motion.at(c), at = camera.worldToView(q.x, q.y, q.z ?? 0), p = game.input.pointer;
@@ -292,8 +300,25 @@ export function createMotion(game) {
     pose.dx = mix(pose.dx, tx, k);
     pose.dy = mix(pose.dy, ty, k);
   }
-  /** The hand's sprite this frame: a baked pose, one in between, or the fingers at rest. */
+  /** Who the empty open hand is small for: their box in view px from the pointer, or null. */
+  function shyOf(hand) {
+    const p = game.input.pointer, e = hand.hoverId != null ? world.get(hand.hoverId) : null;
+    const it = e && SHY.has(sortOf(e)) ? motion.item(e) : e ? null : game.scenery.life.at?.(hand.x, hand.y);
+    if (!it?.sprite) return null;
+    const v = worldToScreen(it.x, it.y, it.z ?? 0), s = it.sprite;
+    const x = Math.round(v.sx - cam.x) - p.sx, y = Math.round(v.sy - cam.y) - p.sy, x0 = x - (it.flipX ? s.w - 1 - s.ax : s.ax);
+    return [x0 - 2, y - s.ay - 2, x0 + s.w + 1, y - s.ay + s.h + 1]; // with its outline
+  }
+  /** The hand's sprite this frame: at its size for now. */
   function handNow(hand) {
+    if (pose.shy <= 0) return handFull(hand);
+    const near = nearHand(display.scale), step = Math.ceil(pose.shy * SHRINK);
+    if (step >= SHRINK && hand.pose === 'hand-open') return near;
+    const full = handFull(hand), small = near ? near.w / full.w : 1;
+    return sized(full, 1 - (1 - Math.max(0.5, small)) * (step / SHRINK));
+  }
+  /** A baked pose, one in between, or the fingers at rest. */
+  function handFull(hand) {
     const small = display.scale >= 4, get = (p) => bakedHand(p, small), time = motion.time + alpha / 30;
     if (pose.k < STEPS && pose.from) return inBetween(pose.from, hand.pose, pose.k, small, get);
     if (hand.pose === 'hand-open') return pose.reach > 0.5 ? resting(0, true, small, get) : reduced?.matches ? get('hand-open') : resting(Math.floor(time / RIPPLE_STEP) % RIPPLE, false, small, get);
@@ -318,7 +343,7 @@ export function createMotion(game) {
   }
 
   function reset() {
-    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.name = pose.from = null; pose.k = STEPS; pose.dx = pose.dy = 0; impact.clear(); idle.clear();
+    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.name = pose.from = null; pose.k = STEPS; pose.dx = pose.dy = pose.shy = pose.shyT = 0; impact.clear(); idle.clear();
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
     moved.clear(); particles.clear(); felled.clear(); game.scenery.clear();

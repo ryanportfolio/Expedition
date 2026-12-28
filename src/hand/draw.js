@@ -129,7 +129,7 @@ export function drawTop(ctx, hand, held, tag = null) {
   if (!pinched) load();
   const v = ctx.toView(hand.x, hand.y, hand.z);
   const sprite = hand.sprite ?? handSprite(hand.pose, ctx.game?.display.scale), flip = !!hand.flip, alpha = hand.alpha ?? 256;
-  const hx = v.vx + (flip ? -1 : 1) * (hand.dx ?? 0), hy = v.vy + (hand.dy ?? 0);
+  const hx = v.vx + (hand.dx ?? 0), hy = v.vy + (hand.dy ?? 0);
   if (alpha >= 256) blitOpaque(ctx, sprite, hx, hy, handLut(ctx.lut), flip);
   else if (alpha > 0) blitThin(ctx, sprite, hx, hy, handLut(ctx.lut), flip, Math.round(alpha));
   if (pinched) load();

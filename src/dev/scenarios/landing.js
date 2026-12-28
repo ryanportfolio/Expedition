@@ -103,12 +103,12 @@ export default async function landing(t, game) {
   input.synth.move(display.w >> 1, display.h >> 1);
   tick(5);
   const over = systems.ui.draw;
-  systems.ui.draw = (ctx) => { over.call(systems.ui, ctx); ctx.overlay((c) => c.keep.push([(display.w >> 1) - 50, (display.h >> 1) + 5, (display.w >> 1) - 20, (display.h >> 1) + 30])); };
+  systems.ui.draw = (ctx) => { over.call(systems.ui, ctx); ctx.overlay((c) => c.keep.push([(display.w >> 1) + 20, (display.h >> 1) + 5, (display.w >> 1) + 50, (display.h >> 1) + 30])); };
   for (let i = 0; i < 40; i++) { tick(); game.renderer.render(); }
   const h = game.motion.hand();
-  t.assert(h.flip === true && h.alpha === 256, `with a bubble on its side the hand comes from the other one (flip ${h.flip}, ${h.alpha})`);
+  t.assert(h.flip === false && h.alpha === 256, `with a bubble on its side the hand comes from the other one (flip ${h.flip}, ${h.alpha})`);
   systems.ui.draw = over;
   for (let i = 0; i < 60; i++) { tick(); game.renderer.render(); }
-  t.assert(game.motion.hand().flip === false, 'and goes back when it has gone');
+  t.assert(game.motion.hand().flip === true, 'and goes back when it has gone');
   game.motion.enable(false);
 }

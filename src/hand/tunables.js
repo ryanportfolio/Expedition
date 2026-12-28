@@ -61,6 +61,8 @@ export const HAND = {
   queryRadius: 10, // tiles around the pointer's ground point searched for candidates
 
   // ---- stroke and slap
+  strokeNear: 20, // screen px: a rub may start, and wander, this far beside the giant
+  strokeFirst: 8, strokeGap: 0.5, // screen px of rubbing until the first stroke counts; s between two strokes
   strokeWindow: 1.2, // seconds
   strokeReversals: 3, // direction reversals over the creature inside the window
   strokeMinTravel: 3, // view px a move must cover before it counts as a direction
