@@ -61,11 +61,11 @@ const MIRACLE_TIP = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, [m.name, m
 const WANT = { homes: ['More beds!', 'house'], food: ['More food!', 'field'], fun: ['Some fun!', 'tavern'], beauty: ['Something pretty!', 'garden'], faith: ['A place to pray!', 'shrine'] };
 /** Sizes of the player's town worth stopping for. */
 const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A big village', 'Smoke from every chimney.'], [50, 'A town', 'Fifty people. They argue about parking carts.'], [75, 'A proud town', 'Travellers slow down to look.'], [100, 'A city', 'One hundred people, one god.']];
-const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
+const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', idle: 'Villager', child: 'Child' };
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering', build: 'putting up' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
-const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer', breeder: 'A new parent' };
+const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer' };
 /** A brain action key ('eat:grain') in words. */
 export function actionText(key) {
   const [verb, target] = String(key).split(':');
@@ -300,7 +300,7 @@ export function create(game) {
   events.on('stroke', () => { judge = 'stroke'; });
   events.on('slap', () => { judge = 'slap'; });
   // a slow drop sets a villager's job for good (dropAssign in src/village/sim.js): say which one, or a
-  // miss by a few px turns a worshipper into a parent and nobody knows
+  // miss by a few px turns a worshipper into a farmer and nobody knows
   let dropped = null;
   const lifted = new Map(); // villager id -> the job the player had given them when the hand took them
   events.on('grab', (p) => {

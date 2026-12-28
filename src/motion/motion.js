@@ -40,6 +40,8 @@ const NOTICE = 2.6; // tiles: idle villagers this close to the hand turn to it
 const STANDING = new Set(['idle', 'work', 'pray']);
 const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8 }; // reactions (src/village/react.js): frames a second
 
+/** Poses people take when they are not at work (src/village/lives.js): frames a second. */
+const LEISURE = { sit: 0.7, sip: 1.1, dance: 4.5, chat: 1.5, fish: 0, sweep: 3.2, water: 5, plant: 3, douse: 0, mourn: 0.5, stretch: 2.6, reach: 4, doze: 0.6 };
 const mix = (a, b, k) => a + (b - a) * k;
 /** 0..1 from an entity id, so neighbours never move in step. */
 function unit(id, salt = 0) {
@@ -69,6 +71,7 @@ export function createMotion(game) {
   const pose = { sprite: null, dx: 0, dy: 0 }; // the hand's sprite last frame, and how far it is still from its place
   let crumbs = 0;
 
+  const clockOfDay = () => { const v = game.systems.village; return v?.ready ? v.sim.dayTime() : motion.time; };
   const motion = {
     enabled: false,
     time: 0,
@@ -77,10 +80,11 @@ export function createMotion(game) {
     /** True when the player's system asks for less movement; also stops flashes and camera glides. */
     get reduced() { return !!reduced?.matches; },
     get alpha() { return alpha; },
-    /** Seconds into the first day, for the light (src/render/daylight.js). */
-    dayTime: () => motion.time + dayShift,
+    /** Seconds into the first day, for the light (src/render/daylight.js): the village keeps the time, so the
+     * light and what people do agree. */
+    dayTime: () => clockOfDay() + dayShift,
     /** Moves the clock of the sky, not the game: dev and scenarios. */
-    setDayTime(s) { dayShift = s - motion.time; },
+    setDayTime(s) { dayShift = s - clockOfDay(); },
 
     enable(on = true) {
       motion.enabled = on;
@@ -359,10 +363,18 @@ export function createMotion(game) {
     }
     if (FEELING[e.pose]) { look.frame = Math.floor(time * FEELING[e.pose] + u * 4) % 4; look.facing = e.facing; return look; }
     if (t.moving) {
-      if (STANDING.has(e.pose)) look.pose = e.carry ? 'carry' : 'walk'; // still arriving
+      if (STANDING.has(e.pose) || LEISURE[e.pose] !== undefined) look.pose = e.carry ? 'carry' : 'walk'; // still arriving
       look.frame = Math.floor((t.gait / STRIDE) * 4) % 4;
       return look;
     }
+    const rate = LEISURE[e.pose];
+    if (rate !== undefined) {
+      if (e.pose === 'douse') look.frame = Math.max(0, Math.min(3, Math.floor((1 - (e.work?.t ?? 0) / 0.9) * 4))); // one throw
+      else if (e.pose === 'fish') { const c = (time * 0.22 + u) % 1; look.frame = c < 0.45 ? 0 : c < 0.85 ? 1 : c < 0.93 ? 2 : 3; }
+      else look.frame = Math.floor(time * rate + u * 4) % 4;
+      return look;
+    }
+    if (e.pose === 'bucket') { look.frame = 1; return look; }
     if (e.pose === 'flee') { look.frame = Math.floor(time * 9 + u * 4) % 4; return look; } // cornered
     if (e.pose === 'carry') { look.frame = 1; return look; }
     if (e.pose === 'pray' || (e.pose === 'work' && e.job === 'worshipper')) { look.frame = Math.floor(time * 1.6 + u * 4) % 4; return look; }
@@ -414,7 +426,7 @@ export function createMotion(game) {
   /** Smoke from the chimney of every finished house in view, each on its own beat. */
   function chimneys(dt) {
     for (const b of world.query({ kind: 'building' })) {
-      if (b.type !== 'house' || b.owner !== 'player' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
+      if (b.type !== 'house' || b.dark || b.owner !== 'player' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
       const beat = motion.time / SMOKE_EVERY + unit(b.id);
       if (Math.floor(beat) === Math.floor(beat - dt / SMOKE_EVERY) || !seen(b.x, b.y, b.z)) continue;
       const c = chimneyTop(b.sprite);

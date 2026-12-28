@@ -76,7 +76,7 @@ const JOB_TAG = {
   forester: { text: 'chop', sprite: ['ui-target', { target: 'tree' }] },
   builder: { text: 'build', sprite: ['ui-target', { target: 'building' }] },
   miner: { text: 'mine', sprite: ['ui-target', { target: 'rock' }] },
-  breeder: { text: 'family', sprite: ['ui-target', { target: 'villager' }] },
+  home: { text: 'home', sprite: ['want', { need: 'homes' }] },
 };
 const STILL = Object.freeze({ vx: 0, vy: 0, vz: 0, speed: 0, thrown: false });
 

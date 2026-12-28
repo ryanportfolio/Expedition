@@ -193,7 +193,7 @@ export function createLight() {
         key += `,${left},${top},${ring}`;
       };
       for (const l of lamps) add(l.x, l.y, l.z, LAMP);
-      for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
+      for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && !b.dark && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
       if (key !== glowFor) {
         glowFor = key;
         if (glow.length !== w * h) glow = new Uint8Array(w * h);

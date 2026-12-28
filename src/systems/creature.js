@@ -391,6 +391,7 @@ export function create(game) {
       if (close && (b.type !== 'temple' || b.hp - T.smashDamage >= VILLAGE.templeMinHp - 1e-9)) add('smash:building', b, { use: U.orderRough });
     }
     for (const v of near('villager')) {
+      if (v.inside) continue;
       if (!(v.hp > 0) || v.dying > 0 || !free(v)) continue;
       if (care.ours(v)) add('play:villager', v);
       add('eat:villager', v);

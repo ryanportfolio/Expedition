@@ -8,10 +8,12 @@
 // API: setup(), placeBlueprint(kind, tx, ty[, owner]) -> building id or null (reason in
 // lastReason), validate(kind, tx, ty[, owner]) -> { ok, reason }, stats().
 import { createVillageSim } from '../village/sim.js';
-import { createSigns, HAPPY } from '../village/signs.js';
+import { createSigns } from '../village/signs.js';
+import { isDark, isLate, pick } from '../village/day.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
 import { spriteInView } from '../render/renderer.js';
+import { idx, SHADES } from '../art/palette.js';
 
 /** Px round the view inside which sprites are picked afresh: more than any village sprite grows by
  * between two picks (a blueprint becoming a building, a villager changing pose). */
@@ -23,6 +25,15 @@ const riseOf = (b) => Math.min(2, Math.floor((3 * b.progress) / (KINDS[b.type]?.
 const fedOf = (b) => { const need = b.woodCost + b.oreCost; return need > 0 ? Math.ceil((3 * (b.woodHave + b.oreHave)) / need) : 0; };
 /** What the player's statues show: a kind god, a cruel one, or one not sure yet. */
 const godLook = (a) => (a > 0.25 ? 'kind' : a < -0.25 ? 'cruel' : 'calm');
+
+/** A home's sprite with nobody up: its panes in plain dark glass, which lamplight does not touch. */
+const GLASS = idx('glass', 0), PANE = idx('ink', 0);
+const unlit = new WeakMap();
+function darkened(s) {
+  let d = unlit.get(s);
+  if (!d) unlit.set(s, (d = { ...s, data: s.data.map((c) => (c >= GLASS && c < GLASS + SHADES ? PANE + Math.min(3, (c - GLASS) >> 1) : c)) }));
+  return d;
+}
 
 export function create(game) {
   const sim = createVillageSim(game);
@@ -53,7 +64,7 @@ export function create(game) {
     update(dt) { sim.update(dt); },
     draw(ctx) {
       if (!sim.ready) return;
-      const happy = { player: sim.village('player').town.mood >= HAPPY, rival: sim.village('rival').town.mood >= HAPPY };
+      const night = isDark(sim.day), late = isLate(sim.day), today = sim.lives.dayNumber();
       const near = (e) => !ctx?.cull || !e.sprite || spriteInView(e, ctx.camX, ctx.camY, ctx.w, ctx.h, SPRITE_PAD);
       // getSprite serializes its options into a sorted key on every call; with hundreds of villagers
       // in view that was most of this draw, so the sprite is looked up again only when what it is
@@ -62,19 +73,17 @@ export function create(game) {
       const motion = game.motion?.enabled ? game.motion : null;
       for (const e of game.world.entities.values()) {
         if (e.kind === 'villager' && e.job !== undefined) {
+          if (e.inside) { if (e.sprite) { e.sprite = null; picked.delete(e); } continue; } // at home, behind a lit window
           // glow: a job the hand set shows its colour (step 4).
           const glow = !!e.byHand;
           if (!near(e)) continue;
-          if (e.migrant && ctx?.list) carryBundle(ctx, e);
+          if ((e.migrant || (e.shift && !e.task && e.path)) && ctx?.list) carryBundle(ctx, e);
           // In the real-time loop the motion layer picks the pose: steps follow the drawn path.
-          let { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
-          // Music at the tavern: a happy town dances, arms up and round about.
-          if (e.visit && pose === 'idle' && !e.path && happy[e.owner] && game.world.get(e.visit)?.type === 'tavern') {
-            const beat = Math.floor(game.clock.time * 3 + e.id * 0.37);
-            pose = beat & 1 ? 'pray' : 'idle'; frame = beat & 3; facing = beat & 2 ? 'se' : 'sw'; breath = 0;
-          }
-          if (same(e, `${e.job}|${pose}|${frame}|${facing}|${e.owner}|${glow}|${breath || 0}`)) continue;
-          e.sprite = getSprite('villager', { job: e.job, pose, frame, facing, owner: e.owner, glow, breath: breath || undefined });
+          const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
+          // Time off: the tools stay at home. The watchman carries a lantern.
+          const off = e.rest || undefined, lamp = (e.watch && night && (pose === 'walk' || pose === 'idle')) || undefined, hue = e.job === 'child' ? e.id % 3 : undefined;
+          if (same(e, `${e.job}|${pose}|${frame}|${facing}|${e.owner}|${glow}|${breath || 0}|${off}|${lamp}|${hue}`)) continue;
+          e.sprite = getSprite('villager', { job: e.job, pose, frame, facing, owner: e.owner, glow, breath: breath || undefined, off, lamp, hue });
         } else if (e.kind === 'building' && e.madeBy === 'village') {
           if (!near(e)) continue;
           const opts = { owner: e.owner, stage: e.stage };
@@ -92,8 +101,11 @@ export function create(game) {
             // under the corner, so a villager standing exactly on it still draws on top.
             e.sortDepth = e.tx + e.ty - 1e-3;
           }
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}`)) continue;
+          // The windows light up as people come home, and some go out late at night.
+          e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4));
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${e.dark}`)) continue;
           e.sprite = getSprite(e.type, opts);
+          if (e.dark) e.sprite = darkened(e.sprite);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
           // Saplings grow (step 3): the sprite follows the growth stage the painter draws (quarters).
           // A plain number compare first: the island holds over a thousand trees, nearly all grown.
