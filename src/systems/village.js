@@ -11,6 +11,7 @@ import { createVillageSim } from '../village/sim.js';
 import { createSigns, HAPPY } from '../village/signs.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
+import { conditionOf } from '../village/ruin.js';
 import { spriteInView } from '../render/renderer.js';
 
 /** Px round the view inside which sprites are picked afresh: more than any village sprite grows by
@@ -81,6 +82,8 @@ export function create(game) {
           // A village won over keeps the houses it was built with.
           if (e.home && e.home !== e.owner) opts.owner = e.home;
           if (e.look) opts.look = e.look;
+          if (e.stage === 'done' && e.hp < 1) opts.hurt = conditionOf(e) || undefined;
+          if (e.stage === 'wrecked') opts.ruin = e.ruin;
           if (e.stage === 'building') opts.rise = riseOf(e);
           if (e.stage === 'blueprint') opts.fed = fedOf(e);
           if (e.type === 'statue' && opts.owner === 'player') opts.mood = godLook(game.state.alignment ?? 0);
@@ -92,7 +95,7 @@ export function create(game) {
             // under the corner, so a villager standing exactly on it still draws on top.
             e.sortDepth = e.tx + e.ty - 1e-3;
           }
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}`)) continue;
           e.sprite = getSprite(e.type, opts);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
           // Saplings grow (step 3): the sprite follows the growth stage the painter draws (quarters).

@@ -152,5 +152,6 @@ export const COLORS = {
   violet: ['#ffffff', '#e4d4ff', '#b08cf0', '#6f3cc0'].map(hex),
   stone: ['#8a7a70', '#6a5c56', '#4e4240'].map(hex),
   wood: ['#a47c52', '#7c5838', '#5a3c28'].map(hex),
+  tile: ['#e07a4a', '#c0552c', '#8a3a20'].map(hex),
   dust: ['#d8c49a', '#c2a878', '#a88e64'].map(hex),
 };

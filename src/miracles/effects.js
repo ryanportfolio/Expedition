@@ -25,11 +25,31 @@ export function createEffects(game, { getFire, getShow }) {
     return false;
   }
 
+  // Each returns when its act counts: { at: seconds from now, awe() }. The bar pays when the thing lands.
+  const A = TUNING.awe;
+  const seen = (x, y, r) => game.world.query({ kind: 'villager', x, y, r: r + 6 }).filter((v) => v.hp > 0 && !(v.dying > 0)).length * A.seen;
+  const standing = (x, y, r) => game.world.query({ kind: 'building', x, y, r: r + 2 }).filter((b) => b.hp > 0 && b.stage !== 'wrecked' && edge(b, x, y) <= r).map((b) => [b, b.hp]);
+  /** What a blow did to the buildings listed before it. */
+  const toll = (list) => list.reduce((n, [b, hp]) => n + (b.hp <= 0 ? A.fallen + (b.type === 'temple' ? A.temple : 0) : b.hp < hp - 0.05 ? A.hurt : 0), 0);
+  let follow = -Infinity;
+
+  /** Kind miracles in the other village: the crowd is told, the spot stays blessed, a few leave at once. */
+  function bless(x, y, r) {
+    getShow().bless(x, y, r);
+    const ring = game.systems.alignment?.ring?.(), sim = game.systems.village?.sim, F = TUNING.follow;
+    if (!ring || !sim?.ready || game.state.won || Math.hypot(x - ring.x, y - ring.y) > ring.r || time - follow < F.rest) return;
+    if (game.world.query({ kind: 'villager', x, y, r: r + 6 }).filter((v) => v.owner === 'rival').length < F.crowd) return;
+    follow = time;
+    later(3.2, () => sim.migrate({ how: 'awe', count: F.count })); // once they have knelt and danced
+  }
+
   const apply = {
     rain(x, y) {
       const R = TUNING.rain;
       getShow().rain(x, y);
       rains.push({ x, y, r: R.radius, until: time + R.duration });
+      later(1, () => bless(x, y, R.radius));
+      return { at: 1, awe: () => 1 + seen(x, y, R.radius) };
     },
     fire(x, y) {
       const F = TUNING.fire;
@@ -37,9 +57,11 @@ export function createEffects(game, { getFire, getShow }) {
       later(F.igniteDelay, () => {
         for (const e of game.world.query({ x, y, r: F.radius })) getFire().ignite(e, F.startBurning);
       });
+      return { at: F.igniteDelay, awe: () => 1 + standing(x, y, F.radius).length * A.hurt + seen(x, y, F.radius) };
     },
     heal(x, y) {
       const H = TUNING.heal;
+      let good = 0;
       spawn(FX.heal(Math.round(H.radius * PX_PER_TILE), seed()), x, y);
       getShow().heal(x, y);
       later(H.delay, () => {
@@ -59,19 +81,24 @@ export function createEffects(game, { getFire, getShow }) {
           if (e.kind === 'villager' && e.dying > 0 && !e.held) {
             // the dying get up again: a heal in time undoes the worst
             e.dying = 0; e.hp = H.amount; e.burning = 0; e.grabbable = true; e.pose = 'idle'; e.wait = 1;
+            good += A.saved;
             getShow().mended(e, true);
             game.events.emit('villager-saved', { id: e.id, x: e.x, y: e.y });
           } else if (HEALS.has(e.kind) && typeof e.hp === 'number' && e.hp > 0) {
+            if (e.hp < 0.98) good += A.mended;
             if (e.hp < 1) getShow().mended(e, e.hp < 0.5 && e.kind === 'villager');
             e.hp = Math.min(1, e.hp + H.amount);
             if (e.kind === 'villager' && e.hunger > 0) e.hunger = 0; // fed and rested
           }
         }
         game.events.emit('heal', { x, y, r: H.radius, amount: H.amount });
+        bless(x, y, H.radius);
       });
+      return { at: H.delay, awe: () => 1 + good + seen(x, y, H.radius) };
     },
     lightning(x, y) {
       const L = TUNING.lightning;
+      let done = 0;
       spawn(FX.lightning(seed()), x, y);
       getShow().lightning(x, y, L.strokes[0]);
       L.strokes.forEach((t, i) => {
@@ -79,18 +106,21 @@ export function createEffects(game, { getFire, getShow }) {
           flashes.push({ at: time, until: time + L.flashTime, k: L.flash[i] ?? 0.3 });
           getShow().strike(x, y, i);
           if (i > 0) return;
+          const before = standing(x, y, L.damageRadius);
           const tree = game.world.query({ kind: 'tree', x, y, r: L.damageRadius }).sort((a, b) => dist2(a, x, y) - dist2(b, x, y) || a.id - b.id)[0];
           if (tree) { getShow().splitTree(tree); tree.hp = Math.min(tree.hp ?? 1, 0.7); }
+          for (const [b] of before) { b.hp = Math.max(0, b.hp - (edge(b, x, y) <= 0 ? L.directDamage : L.buildingDamage)); if (edge(b, x, y) <= 0) getShow().crack(b, x, y); }
           for (const e of game.world.query({ x, y, r: L.damageRadius })) {
             const d2 = dist2(e, x, y);
             if (e.kind === 'villager' && d2 <= L.killRadius ** 2 && typeof e.hp === 'number') e.hp = 0;
-            if (e.kind === 'building' && typeof e.hp === 'number') e.hp = Math.max(0, e.hp - L.buildingDamage);
             if (d2 <= L.igniteRadius ** 2) getFire().ignite(e, TUNING.fire.startBurning);
           }
+          done = toll(before);
           wounds(x, y, L.damageRadius);
           game.events.emit('strike', { x, y, r: L.damageRadius, power: 1 });
         });
       });
+      return { at: L.strokes[0], awe: () => 1 + done + seen(x, y, L.damageRadius) };
     },
     bounty(x, y) {
       const B = TUNING.bounty;
@@ -102,28 +132,56 @@ export function createEffects(game, { getFire, getShow }) {
           game.world.spawn(kind, { x: at.x, y: at.y, z: ground(at.x, at.y), vx: 0, vy: 0, vz: 0, amount, grabbable: true, carriedBy: null, madeBy: 'village' });
         });
       });
-      later(B.first + B.drops.length * B.every, () => game.events.emit('bounty', { x, y, r: B.radius }));
+      later(B.first + B.drops.length * B.every, () => { game.events.emit('bounty', { x, y, r: B.radius }); bless(x, y, B.radius); });
+      return { at: B.first, awe: () => 1 + 1.5 * seen(x, y, B.radius) };
     },
     meteor(x, y) {
       const M = TUNING.meteor;
+      let done = 0;
       getShow().meteor(x, y, M.fall);
       later(M.fall, () => {
         flashes.push({ at: time, until: time + 0.18, k: 0.6 });
         getShow().impact(x, y);
+        const before = standing(x, y, M.buildingDamage.at(-1)[0]);
+        for (const [b] of before) {
+          const d = edge(b, x, y), hit = M.buildingDamage.find(([r]) => d <= r);
+          b.blasted = true;
+          if (hit) b.hp = Math.max(0, b.hp - hit[1]);
+        }
+        done = toll(before);
+        for (const [b, hp] of before) if (b.hp < hp) getShow().shatter(b, x, y, b.hp <= 0);
         for (const e of game.world.query({ x, y, r: M.radius + 2 })) {
           const d = Math.max(0, edge(e, x, y));
           if (e.kind === 'villager' && d <= M.killRadius && typeof e.hp === 'number') e.hp = 0;
-          if (e.kind === 'building' && d <= M.radius - 1 && typeof e.hp === 'number') e.hp = Math.max(0, e.hp - M.buildingDamage);
           if (e.kind === 'tree' && d <= M.killRadius) e.hp = Math.min(e.hp ?? 1, 0.25);
-          if (d <= M.igniteRadius) getFire().ignite(e, TUNING.fire.startBurning);
+          if (d <= (e.kind === 'building' ? M.igniteBuildings : M.igniteRadius)) getFire().ignite(e, TUNING.fire.startBurning);
         }
         wounds(x, y, M.radius + 2);
+        blast(x, y);
         leaveOre(x, y, M.oreRock);
         game.events.emit('strike', { x, y, r: M.radius, power: 2 });
         game.events.emit('meteor-impact', { x, y, r: M.radius });
       });
+      return { at: M.fall, awe: () => 1 + done + seen(x, y, M.radius) };
     },
   };
+
+  /** Throws people, trees and loose things outward, through the hand's own flight, so they land, bounce,
+   * get dizzy or sink like anything thrown. Never fast enough to kill by itself (HAND.lethalSpeed). */
+  function blast(x, y) {
+    const M = TUNING.meteor, launch = game.systems.hand?.launch;
+    if (!launch) return;
+    let trees = 0;
+    for (const e of game.world.query({ x, y, r: M.blast })) {
+      const d = Math.hypot(e.x - x, e.y - y), k = 1 - d / M.blast;
+      const loose = e.kind === 'wood' || e.kind === 'grain' || e.kind === 'ore' || (e.kind === 'rock' && e.size < 3);
+      if (e.held || e.airborne || e.sinking || e.carriedBy != null || (e.kind === 'villager' ? !(e.hp > 0) || e.dying > 0 : e.kind === 'tree' ? d < 1 || (e.growth ?? 1) < 0.5 || trees >= M.blastTrees : !loose)) continue;
+      const a = d > 0.1 ? Math.atan2(e.y - y, e.x - x) : e.id * 2.4, v = (e.kind === 'tree' ? 2.5 : 3.5) + 4.5 * k, up = 6 + 5 * k;
+      if (e.kind === 'tree') { trees++; e.uprooted = true; }
+      launch(e, Math.cos(a) * v, Math.sin(a) * v, up, false);
+      if (e.kind === 'villager') game.events.emit('release', { entityId: e.id, kind: e.kind, x: e.x, y: e.y, z: e.z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: up, thrown: true, by: 'blast' });
+    }
+  }
 
   const wounds = (x, y, r) => { for (const e of game.world.query({ x, y, r })) getShow().blaze.wound(e); };
   /** Distance from (x, y) to the edge of e's footprint, or to e itself when it has none. */
@@ -193,5 +251,5 @@ export function createEffects(game, { getFire, getShow }) {
 
   function spawnFizzle(x, y, z) { spawn(FX.fizzle(seed()), x, y, z); }
 
-  return { apply, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
+  return { apply, later, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
 }

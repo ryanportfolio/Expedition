@@ -8,9 +8,10 @@
 // and the friends they lost. It moves slowly and never reaches 0.
 //
 // Splendour. One number, counted the same way for both villages: what every finished building is worth and
-// one for each person who has a bed, less when they are unhappy. Everything in it stands on the map, and
+// one for each person who has a bed, less when they are unhappy. A damaged building counts for less (ruin.js). Everything in it stands on the map, and
 // signs.js shows the rest: pennants for a happy town, flags for the finer one.
 import { KINDS, TOWN as C } from './config.js';
+import { worthOf } from './ruin.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** How much a need weighs when the town picks what to ask for. */
@@ -72,7 +73,7 @@ export function updateTown(t, s, dt) {
 
   // ---- splendour
   let sum = pop - homeless;
-  for (const b of s.done) sum += KINDS[b.type].splendour;
+  for (const b of s.done) sum += KINDS[b.type].splendour * worthOf(b);
   t.splendour = Math.round(sum * (C.moodLift[0] + C.moodLift[1] * t.mood));
   Object.assign(t, { beds, homeless, pop, shrines: n.shrine });
   return t;

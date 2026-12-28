@@ -14,6 +14,12 @@ export const MIRACLE_LIST = [
 export const MIRACLES = MIRACLE_LIST.map((m) => m.id);
 
 export const TUNING = {
+  /** How much a miracle counts for with those who see it: the `awe` of the act it emits. 1 for the bare
+   * miracle, more for what it did, for the crowd that saw it and for the way it was thrown. */
+  awe: { fallen: 0.7, hurt: 0.2, temple: 2.2, mended: 0.12, saved: 0.4, seen: 0.05, thrown: 0.3, max: 5 },
+  /** A kind miracle in the other village: this many leave for the player's town there and then, no more often
+   * than every `rest` seconds. */
+  follow: { count: 2, rest: 25, crowd: 3 },
   /** Worship power spent per cast. */
   costs: { rain: 15, heal: 20, bounty: 35, fire: 20, lightning: 30, meteor: 60 },
   /** Alignment weight of the `act` each cast emits (good positive). */
@@ -90,6 +96,7 @@ export const TUNING = {
     killRadius: 1,
     damageRadius: 1.5,
     buildingDamage: 0.5,
+    directDamage: 0.6, // to the building it hits: enough to break a corner off
     igniteRadius: 1.5,
     /** Bolt times inside the strike effect (lightning/lightning-strike strokes at 0.76, 1.04, 1.26 s).
      * The first stroke does the damage; every stroke flashes the screen. */
@@ -109,8 +116,13 @@ export const TUNING = {
     radius: 3,
     fall: 1.7, // seconds from the cast to the impact: time to see it, and to run
     killRadius: 1.4,
-    buildingDamage: 0.8,
-    igniteRadius: 2.6,
+    /** hp a building loses by the distance from the blast to its wall: what it lands on is gone, the next
+     * houses are broken, the ones behind lose tiles and windows. */
+    buildingDamage: [[0.4, 1], [1.4, 0.55], [3, 0.35], [4.6, 0.22]],
+    igniteRadius: 2.6, // trees
+    igniteBuildings: 0.9, // only what it lands on burns: the rest is for the blast
+    blast: 4.2, // people, trees and loose things this near are thrown outward
+    blastTrees: 7, // at most this many trees are torn out
     oreRock: 3, // size of the ore rock left in the crater
   },
 };

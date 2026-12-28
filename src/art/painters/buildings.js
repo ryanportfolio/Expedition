@@ -21,8 +21,10 @@
 //             and a lumber stack.
 //   blueprint a faint ghost: the done model's silhouette and edges in the pale parchment ramp,
 //             a few dots of fill, dashed footprint outline. No ink.
-//   wrecked   the model clipped low with a jagged top, charred to soot and ash, with fallen beams
-//             and rubble on a scorched apron.
+//             `hurt` 1: holes in the roof, broken panes. `hurt` 2: a corner fallen in as well.
+//   wrecked   `ruin` 'shell' (burnt out): the model clipped at half height with a ragged top, charred to
+//             soot. `ruin` 'rubble' (struck down): clipped at the ankles under a heap of its own blocks.
+//             Both with fallen beams on a scorched apron.
 // Player style: timber frame, cream plaster, terracotta tiles, stone footings, chimneys; houses come in
 // four looks (opt `look` 0..3, LOOKS). Rival style: sandstone walls, copper domes and vaults, arched doors.
 // Every window pane is painted with the 'glass' ramp, which the light pass lights up after dark. Rival buildings use only
@@ -1355,7 +1357,12 @@ function render(kind, model, opts) {
   model.apron(ground, fw, fh);
   // Footings, half the walls, all the walls: then the roof goes on and it is done.
   if (stage === 'building') { g.clip = Math.round((model.body[4] - 4) * [0.3, 0.65, 1][opts.rise]); g.jag = opts.rise < 2 ? 2 : 0; }
-  if (stage === 'wrecked') { g.clip = 7; g.jag = 5; }
+  const shell = opts.ruin !== 'rubble';
+  if (stage === 'wrecked') {
+    const tall = model.body[4], stone = kind === 'temple';
+    g.clip = shell ? Math.max(9, Math.round(tall * 0.62)) : stone ? 13 : 6;
+    g.jag = shell ? 9 : stone ? 12 : 6;
+  }
   model.draw(g, { owner: opts.owner, char: stage === 'wrecked', empty: !!opts.empty });
 
   if (stage === 'blueprint') {
@@ -1366,9 +1373,11 @@ function render(kind, model, opts) {
     return trim(out);
   }
   if (stage === 'wrecked') {
-    charMass(mass);
+    if (shell) charMass(mass); else dustMass(mass);
     apronAsh(ground);
   }
+  const seed = KINDS[kind].fw * 7 + (opts.owner === 'rival' ? 1 : 0) + opts.look * 3;
+  if (stage === 'done' && opts.hurt) batter(mass, opts.hurt, seed);
   castShadow(ground, mass);
   const out = createSprite(s0.w, s0.h, s0.ax, s0.ay);
   stamp(out, ground, 0, 0);
@@ -1378,9 +1387,89 @@ function render(kind, model, opts) {
     scaffold(top, model.body, g.clip);
     lumber(top, model.body[0] + 0.15, model.body[3] + 0.32);
   }
-  if (stage === 'wrecked') wreckage(top, model.body, KINDS[kind].fw * 7 + (opts.owner === 'rival' ? 1 : 0));
+  if (stage === 'wrecked') {
+    if (!shell) heap(top, model.body, kind, opts.owner, seed);
+    wreckage(top, model.body, seed);
+  }
+  if (stage === 'done' && opts.hurt) crumbs(top, model.body, opts.hurt * 7, opts.owner, seed);
   if (opts.owner === 'rival') holdRamps(out);
   return trim(out);
+}
+
+/** Struck down, not burnt: dulled by dust, every light out. */
+function dustMass(mass) {
+  for (let i = 0; i < mass.data.length; i++) {
+    const v = mass.data[i];
+    if (!v) continue;
+    const r = rampOfIndex(v);
+    mass.data[i] = r === RAMP.glass ? C('ink', 1) : 1 + r * SHADES + Math.max(1, shadeOfIndex(v) - 1 - (hash(i, 17) % 3 === 0 ? 1 : 0));
+  }
+}
+
+/** Knocks holes in a finished building's picture: `hurt` 1 the roof and the windows, 2 a corner too. */
+function batter(mass, hurt, seed) {
+  const { w, h, data } = mass, tops = new Int16Array(w).fill(-1);
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[y * w + x]) {
+    if (tops[x] < 0) tops[x] = y;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const W = x1 - x0 + 1, H = y1 - y0 + 1, dark = C('ink', 1), beam = C('bark', 3), rnd = (k, n) => (hash(k, seed, n) % 1000) / 1000;
+  if (W < 12 || H < 12) return;
+  for (let i = 0; i < data.length; i++) if (data[i] && rampOfIndex(data[i]) === RAMP.glass && (hurt > 1 || hash(i >> 2, seed) % 2)) data[i] = dark;
+  // the corner that fell in: cut down to a broken edge, the wall's own core showing along it
+  if (hurt > 1) {
+    const right = seed & 1, reach = Math.round(W * 0.46);
+    for (let q = 0; q < reach; q++) {
+      const x = right ? x1 - q : x0 + q, t = 1 - q / reach;
+      if (tops[x] < 0) continue;
+      const cut = Math.round(y0 + H * (0.24 + 0.34 * t) + (hash(q >> 1, seed, 5) % 5) - 2);
+      for (let y = tops[x]; y < cut; y++) data[y * w + x] = 0;
+      for (let d = 0; d < 7; d++) {
+        const i = (cut + d) * w + x;
+        if (cut + d < h && data[i]) data[i] = d < 1 ? 1 + rampOfIndex(data[i]) * SHADES + clampShade(shadeOfIndex(data[i]) + 1) : (x + d) % 5 === 0 ? beam : dark;
+      }
+      if (q % 6 === 3 && cut > 6) for (let d = 1; d < 5 + (hash(q, seed) % 4); d++) if (cut - d > tops[x] - 3) data[(cut - d) * w + x] = d > 3 ? C('bark', 4) : beam; // a rafter left standing
+    }
+  }
+  for (let k = 0; k < 1 + hurt; k++) {
+    const cx = x0 + W * (0.24 + 0.52 * ((k + rnd(k, 1)) / (1 + hurt))), r = Math.max(2.5, W * (0.055 + 0.03 * rnd(k, 3)));
+    const top = tops[Math.round(cx)], cy = top + r + 2 + H * 0.2 * rnd(k, 2);
+    if (top < 0) continue;
+    for (let y = Math.floor(cy - r - 3); y <= cy + r + 3; y++) for (let x = Math.floor(cx - r * 1.4 - 3); x <= cx + r * 1.4 + 3; x++) {
+      if (x < 0 || y < 0 || x >= w || y >= h || !data[y * w + x]) continue;
+      const d = Math.hypot((x - cx) / 1.35, y - cy) + (hash(x >> 1, y >> 1, seed) % 3) * 0.6, i = y * w + x;
+      if (d < r) data[i] = (x + 2 * y) % 7 === 0 ? beam : dark;
+      else if (d < r + 1) data[i] = 1 + rampOfIndex(data[i]) * SHADES + clampShade(shadeOfIndex(data[i]) + 1);
+      else if (d < r + 3) data[i] = 1 + rampOfIndex(data[i]) * SHADES + clampShade(shadeOfIndex(data[i]) - 2);
+    }
+  }
+}
+
+/** A heap of the building's own blocks. */
+function heap(g, body, kind, owner, seed) {
+  const [x0, y0, x1, y1] = body, big = kind === 'temple', wall = owner === 'rival' ? STONE_R : big ? 'stone' : 'plaster';
+  const list = [];
+  for (let k = 0; k < (big ? 34 : 15); k++) {
+    const a = hash(k, seed, 11) / 4294967296 * 6.283, d = Math.sqrt(hash(k, seed, 12) / 4294967296);
+    list.push([(x0 + x1) / 2 + Math.cos(a) * d * (x1 - x0) * 0.56, (y0 + y1) / 2 + Math.sin(a) * d * (y1 - y0) * 0.56, Math.round((1 - d) * (big ? 11 : 5)), k]);
+  }
+  list.sort((p, q) => p[0] + p[1] - q[0] - q[1]);
+  for (const [x, y, z, k] of list) {
+    const s = 0.07 + (hash(k, seed, 13) % 5) * (big ? 0.026 : 0.018), t = 3 + (hash(k, seed, 14) % 4), ramp = k % 5 === 0 ? (owner === 'rival' ? 'copper' : 'tile') : wall;
+    box(g, x - s, y - s * 0.8, x + s, y + s * 0.8, z, z + t, { front: C(ramp, 4), side: C(ramp, 2), top: C(ramp, 6) });
+  }
+}
+
+/** Bits that fell off, at the foot of the walls. */
+function crumbs(g, body, n, owner, seed) {
+  const { s } = g, [x0, y0, x1, y1] = body, ramp = owner === 'rival' ? STONE_R : 'stone';
+  for (let k = 0; k < n; k++) {
+    const t = (hash(k, seed, 21) % 100) / 100, side = k & 1, out = 0.08 + (hash(k, seed, 22) % 20) / 100;
+    const [x, y] = P(s, side ? x1 + out : x0 + t * (x1 - x0), side ? y0 + t * (y1 - y0) : y1 + out, 0).map(Math.round), r = k % 4 === 0 ? (owner === 'rival' ? 'copper' : 'tile') : ramp;
+    px(s, x, y, C(r, 3)); px(s, x + 1, y, C(r, 2)); px(s, x, y - 1, C(r, 6));
+    if (k % 3 === 0) { px(s, x + 1, y - 1, C(r, 5)); px(s, x - 1, y, C('ink', 1)); }
+  }
 }
 
 /** Scorches an apron: darker soil and ash flecks. */
@@ -1566,6 +1655,8 @@ function normalize(opts = {}) {
     stage: STAGES.includes(opts.stage) ? opts.stage : 'done',
     growth: opts.growth,
     empty: opts.empty ? true : undefined,
+    hurt: opts.hurt === 1 || opts.hurt === 2 ? opts.hurt : 0,
+    ruin: opts.ruin === 'rubble' ? 'rubble' : 'shell',
     rise: Number.isInteger(opts.rise) ? Math.max(0, Math.min(2, opts.rise)) : 1,
     fed: Number.isInteger(opts.fed) ? Math.max(0, Math.min(3, opts.fed)) : 0,
     mood: FIGURES[opts.mood] ? opts.mood : 'calm',
@@ -1606,7 +1697,8 @@ for (const owner of ['player', 'rival']) {
 }
 export const previews = {
   house: [...allStages, ...[1, 2, 3, 4, 5, 6].flatMap((look) => STAGES.map((stage) => ({ owner: 'player', stage, look }))), ...[1, 2, 3].map((look) => ({ owner: 'rival', stage: 'done', look }))],
-  store: allStages, temple: allStages, field: fieldPv,
+  store: allStages, field: fieldPv,
+  temple: [...allStages, ...['player', 'rival'].flatMap((owner) => [{ owner, stage: 'done', hurt: 1 }, { owner, stage: 'done', hurt: 2 }, { owner, stage: 'wrecked', ruin: 'rubble' }])],
   villa: [...allStages, { owner: 'player', stage: 'done', look: 1 }, { owner: 'rival', stage: 'done', look: 1 }, ...[0, 2].map((rise) => ({ owner: 'player', stage: 'building', rise })), { owner: 'player', stage: 'blueprint', fed: 3 }],
   tavern: allStages, shrine: allStages,
   garden: [...allStages, { owner: 'player', stage: 'done', look: 1 }, { owner: 'rival', stage: 'done', look: 1 }],

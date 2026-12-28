@@ -19,6 +19,7 @@ const CROWD = 3;
 const LOOK = 0.5; // seconds between looks at the hand and the giant
 const HAND_R = 5, HAND_REST = 14; // they point at someone in the hand this near, this often
 const GIANT_R = 3, GIANT_REST = 45;
+const TURNS = ['se', 'sw', 'nw', 'ne'];
 const HARD_LANDING = 5; // tiles/s: a landing that leaves you seeing stars
 
 const BY_ID = new Map(MIRACLE_LIST.map((m) => [m.id, m]));
@@ -29,7 +30,7 @@ function pick(id, salt) {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
-export function createReactions(game, { scare }) {
+export function createReactions(game, { scare, hurry = () => true }) {
   const { world, events } = game;
   let time = 0, look = 0, turn = 0;
 
@@ -49,15 +50,22 @@ export function createReactions(game, { scare }) {
   }
   const tell = (x, y, mood, count) => { if (count >= CROWD) events.emit('reaction', { x, y, mood, count }); };
 
+  /** Nobody only watches a kindness from afar: those farther off run in, take a place round the spot, and
+   * kneel or dance there. */
   function awe(x, y, r) {
     turn++;
-    const list = crowd(x, y, r + SEE);
-    for (const v of list) {
+    const list = crowd(x, y, r + SEE + 3);
+    list.forEach((v, i) => {
       const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn), wait = 0.25 + d * RIPPLE + k * 0.25;
       const joy = k < 0.3 ? 'heart' : k < 0.6 ? 'note' : k < 0.8 ? 'spark' : null;
-      if (d <= r + 1.5) feel(v, x, y, k < 0.35 ? [['point', 0.4, 'wonder'], ['kneel', 2.2, joy]] : [['cheer', 2 + k * 0.7, joy]], wait);
-      else feel(v, x, y, [['point', 0.8 + k * 0.5, k > 0.5 ? 'wonder' : null], ['cheer', 1 + k * 0.5, joy]], wait);
-    }
+      const then = k < 0.45 ? [['kneel', 2.6, joy], ['cheer', 1, null]] : [['dance', 3.2, joy]];
+      if (d <= 2.6 || v.migrant || v.carry) feel(v, x, y, [['point', 0.4, 'wonder'], ...then], wait);
+      else {
+        const a = (i / list.length) * Math.PI * 2, at = 1.9 + (i % 3) * 0.45;
+        feel(v, x, y, [['point', 0.35, k > 0.5 ? 'wonder' : null], ['come', 3.4], ...then], wait);
+        v.react.tx = x + Math.cos(a) * at; v.react.ty = y + Math.sin(a) * at;
+      }
+    });
     tell(x, y, 'awe', list.length);
   }
 
@@ -96,7 +104,13 @@ export function createReactions(game, { scare }) {
   events.on('landed', ({ entityId, speed = 0, water } = {}) => {
     const v = world.get(entityId);
     if (v?.kind !== 'villager' || water || !free(v)) return;
-    if (speed >= HARD_LANDING) feel(v, v.x + 1, v.y, [['dizzy', 1.9, 'spark'], ['angry', 1.5, 'anger']]);
+    if (speed < HARD_LANDING) return;
+    v.flee = 0; // whatever they were running from, first they see stars
+    feel(v, v.x + 1, v.y, [['dizzy', 1.9, 'spark'], ['angry', 1.5, 'anger']]);
+  });
+  events.on('building-destroyed', ({ buildingId } = {}) => { // the temple itself: everyone sees that
+    const b = world.get(buildingId);
+    if (b?.type === 'temple') dread(b.x, b.y, 6);
   });
   events.on('building-complete', ({ buildingId } = {}) => {
     const b = world.get(buildingId);
@@ -144,10 +158,13 @@ export function createReactions(game, { scare }) {
         f.left = next[1];
         const dx = f.x - v.x, dy = f.y - v.y;
         if (Math.abs(dx) + Math.abs(dy) > 0.05) v.facing = (dx + dy >= 0 ? 's' : 'n') + (dx - dy >= 0 ? 'e' : 'w');
+        if (next[0] === 'come') { v.path = null; v.work = null; v.wait = 0; } // they plan afresh from where they end up
         sign(v, next[2], { life: Math.min(1.8, next[1] + 0.2), wait: 0.1 });
       }
       if (f.i < 0) return false; // it has not reached them yet
       v.pose = f.steps[f.i][0];
+      if (v.pose === 'come') { v.pose = 'walk'; if (hurry(v, f.tx, f.ty, dt)) f.left = 0; }
+      if (v.pose === 'dance') { v.pose = 'cheer'; v.facing = TURNS[Math.floor(f.left * 3 + v.id) & 3]; } // round and round
       return true;
     },
   };

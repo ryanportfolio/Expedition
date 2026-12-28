@@ -55,6 +55,7 @@ export function createBlaze(game, { motes, ground, isWet }) {
   const { world } = game;
   const burning = new Map(); // entity id -> { e, t, smoke }
   const hurt = new Map(); // entity id -> building or tree that shows its damage until it is mended
+  let smoulders = []; // places that go on smoking: { x, y, z, left, every, wait, size }
   let grass = []; // burning tufts: { x, y, z, at, end, size, seed, lit }
   const pool = [];
   let used = 0, time = 0, flames = 0, look = 0;
@@ -107,12 +108,15 @@ export function createBlaze(game, { motes, ground, isWet }) {
       burning.delete(id);
       if (b.lutted) b.e.lut = undefined;
       api.wound(b.e);
+      if (b.e.kind === 'building' && !wet) api.smoulder(b.e.x, b.e.y, 24, 5, 0.4);
       if (wet) hiss(b.e.x, b.e.y, 7, b.e.kind === 'building' ? 22 : 12);
     },
 
     /** Entity e has been damaged: it stays sooty until healed, so a player sees what a heal is for. */
     wound(e) { if ((e.kind === 'building' || e.kind === 'tree') && e.hp > 0 && e.hp < WELL) hurt.set(e.id, e); },
     hurt,
+    /** A tall slow column of smoke at (x, y) for `secs`, thinning toward the end. */
+    smoulder(x, y, secs, size = 6, every = 0.22) { smoulders.push({ x, y, z: world.heightAt(x, y), left: secs, secs, every, wait: 0, size }); if (smoulders.length > 12) smoulders.shift(); },
 
     /** Fire runs through the grass from (x, y) out to about r tiles, `creep` seconds a tile, leaving
      * soot. Bare earth and sand only flare up. */
@@ -132,7 +136,7 @@ export function createBlaze(game, { motes, ground, isWet }) {
       if (grass.length > 420) grass.splice(0, grass.length - 420);
     },
 
-    clear() { burning.clear(); hurt.clear(); grass = []; },
+    clear() { burning.clear(); hurt.clear(); grass = []; smoulders = []; },
 
     update(dt) {
       time += dt;
@@ -149,6 +153,14 @@ export function createBlaze(game, { motes, ground, isWet }) {
         grass[n++] = g;
       }
       grass.length = n;
+      for (const s of smoulders) {
+        s.left -= dt; s.wait -= dt;
+        if (s.wait > 0 || isWet(s.x, s.y) || !motes.seen(s.x, s.y, s.z, 90)) continue;
+        const k = s.left / s.secs;
+        s.wait = s.every / (0.35 + 0.65 * k);
+        motes.make({ x: s.x, y: s.y, z: s.z, u: (motes.rnd(5) - 0.5) * 10, v: 4, du: 7 + motes.rnd(6) * 5, dv: 20 + motes.rnd(7) * 9, life: 3.4 + motes.rnd(8) * 1.6, size: Math.max(3, Math.round(s.size * (0.6 + 0.4 * k) + motes.rnd(9))), look: 'puff', alpha: 60 + Math.round(100 * k), colors: k > 0.5 ? COLORS.soot : COLORS.smoke, depth: 0.5 });
+      }
+      if (smoulders.length && smoulders[0].left <= 0) smoulders.shift();
       for (const b of burning.values()) {
         b.t += dt;
         const { e } = b;
