@@ -61,6 +61,8 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
     debug: {},
     scenario: null,
     saves: null, // the kept game (src/save/save.js)
+    /** Set by main.js: gets the first of everything ready between frames (src/render/warm.js). */
+    warm: null,
     running: false,
     /** While true, frame() renders but no sim time, motion or camera movement passes. tick() still works. */
     paused: false,
@@ -76,6 +78,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
     },
     /** Real-time frame: run due sim steps, then render. */
     frame(realDt) {
+      const t0 = game.warm && !game.warm.done ? performance.now() : 0;
       if (game.paused) {
         camera.hold();
         // no time passes, but the drawn hand is the pointer and must keep following the mouse
@@ -88,6 +91,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
         }
       }
       game.renderer.render();
+      if (t0) game.warm.step(performance.now() - t0);
     },
     /** Start the rAF loop (browser). */
     start() {

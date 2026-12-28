@@ -161,6 +161,15 @@ export function createMotion(game) {
     /** The draw-list item for e: itself when it stands still, else a copy at its drawn position. */
     item(e) {
       if (e.kind === 'tree') return tree(e);
+      if (e.kind === 'villager' && !e.held && !e.airborne && !grip.size && !squashed.size && e.carriedBy == null) { // the many, without the steps they do not need
+        const t = tracks.get(e);
+        if (t) {
+          const it = slot(e);
+          it.x = mix(t.px, t.x, alpha); it.y = mix(t.py, t.y, alpha); it.z = mix(t.pz, t.z, alpha) ?? 0;
+          it.sprite = e.sprite;
+          return it;
+        }
+      }
       const p = motion.at(e), sq = squashed.get(e);
       const inHand = e.held && e.carriedBy == null;
       if (p === e && !sq && !inHand) return e;

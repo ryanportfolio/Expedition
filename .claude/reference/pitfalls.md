@@ -39,3 +39,7 @@ Several pages in one Playwright context are tabs of one window: only the front t
 ## Test throws near the view's edge pan the camera away (2026-12-28)
 
 A scripted mouse left within 2 view px of the edge (`EDGE` in `src/engine/camera.js`) keeps panning, so the next `take` aims at something far off screen and the run never recovers. End every scripted throw or drop well inside the view. Cost: four reruns of one tale ending.
+
+## Node runs draw placeholder sprites unless painters are registered (2026-12-28)
+
+`import.meta.glob` in `src/art/registry.js` only works under Vite. Plain node without `registerPainters(...)` for every file in `src/art/painters/` -> each sprite = same 8 x 8 checker, only a warning says so (benches mute it). Timings came out 2x too low and "pictures match" proved nothing about real art. Register as `scripts/check-render.mjs` and `scripts/perf-stages.mjs` do. `scripts/sim-bench.mjs` still draws placeholders: use it for ticks, not render time.

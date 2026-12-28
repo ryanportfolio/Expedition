@@ -1,5 +1,6 @@
 // Renderer. Frame order:
-//   1. clear the view buffer to the background color
+//   1. clear the view buffer to the background color (left to the ground pass when that draws first,
+//      since it nearly always covers the whole view: pass.clears)
 //   2. terrain passes (registered with addTerrainPass), in registration order
 //   3. systems' draw(ctx) in spec order: they push world items into ctx.list or queue overlays
 //   4. world entities that carry a `sprite` and overlap the view are pushed into the draw list
@@ -20,9 +21,11 @@ import { worldToScreen } from '../world/iso.js';
  * pixel: the draw list rounds the anchor, and a mirrored sprite spans w columns on the other side of
  * its anchor column. */
 export function spriteInView(e, camX, camY, w, h, pad = 0) {
-  const s = e.sprite, p = worldToScreen(e.x, e.y, e.z ?? 0);
-  const vx = p.sx - camX, vy = p.sy - camY, reach = Math.max(s.ax, s.w - s.ax) + 1 + pad;
-  return vx + reach >= 0 && vx - reach < w && vy + (s.h - s.ay) + 1 + pad >= 0 && vy - s.ay - 1 - pad < h;
+  const s = e.sprite, x = e.x, y = e.y; // worldToScreen, written out: every entity goes through here every frame
+  const vx = (x - y) * 16 - camX, reach = Math.max(s.ax, s.w - s.ax) + 1 + pad;
+  if (!(vx + reach >= 0 && vx - reach < w)) return false;
+  const vy = (x + y) * 8 - (e.z ?? 0) * 8 - camY;
+  return vy + (s.h - s.ay) + 1 + pad >= 0 && vy - s.ay - 1 - pad < h;
 }
 
 /** Px the motion layer may draw an entity away from its sim position: the trail of a walker, a swinging load. */
@@ -55,7 +58,7 @@ export function createRenderer(game) {
     },
     render() {
       const { display, camera, world, fx, systems } = game;
-      if (view.w !== display.w || view.h !== display.h) view = createViewBuffer(display.w, display.h);
+      if (view.w !== display.w || view.h !== display.h) view = createViewBuffer(display.w, display.h, true);
       // In the real-time loop the motion layer gives the camera and every drawn position.
       const motion = game.motion?.enabled ? game.motion : null;
       const at = motion ? motion.camera() : camera;
@@ -77,7 +80,7 @@ export function createRenderer(game) {
         display.present(view.image);
         return ctx;
       }
-      view.data.fill(renderer.clearColor);
+      if (!terrainPasses[0]?.clears) view.data.fill(renderer.clearColor);
       for (const pass of terrainPasses) pass(ctx);
       list.clear();
       overlays.length = 0;

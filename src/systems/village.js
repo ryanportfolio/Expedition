@@ -48,7 +48,7 @@ function darkened(s) {
 export function create(game) {
   const sim = createVillageSim(game);
   const signs = createSigns(game, sim);
-  const picked = new WeakMap();
+  const picked = new WeakMap(), worn = new WeakMap();
   // Streets lie on the ground: after the land, under everything that stands on it.
   game.renderer?.addTerrainPass((ctx) => { if (sim.ready) sim.streets.draw(ctx, sim.time); });
   /** The bundle on the back of someone moving house. */
@@ -82,6 +82,15 @@ export function create(game) {
       // in view that was most of this draw, so the sprite is looked up again only when what it is
       // picked by changes (picked: entity -> the options last looked up, as a plain string).
       const same = (e, k) => { if (picked.get(e) === k && e.sprite) return true; picked.set(e, k); return false; };
+      // A villager's look is kept field by field: hundreds of them, and a string for each every frame
+      // cost more than the rest of this draw.
+      const sameLook = (e, pose, frame, facing, glow, breath, off, lamp, hue) => {
+        let w = worn.get(e);
+        if (!w) worn.set(e, (w = { pose: null, frame: 0, facing: null, job: null, owner: null, glow: false, breath: 0, off: undefined, lamp: undefined, hue: undefined }));
+        else if (e.sprite && w.pose === pose && w.frame === frame && w.facing === facing && w.job === e.job && w.owner === e.owner && w.glow === glow && w.breath === breath && w.off === off && w.lamp === lamp && w.hue === hue) return true;
+        w.pose = pose; w.frame = frame; w.facing = facing; w.job = e.job; w.owner = e.owner; w.glow = glow; w.breath = breath; w.off = off; w.lamp = lamp; w.hue = hue;
+        return false;
+      };
       const motion = game.motion?.enabled ? game.motion : null;
       for (const e of game.world.entities.values()) {
         if (e.kind === 'villager' && e.job !== undefined) {
@@ -94,7 +103,7 @@ export function create(game) {
           const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
           // Time off: the tools stay at home. The watchman carries a lantern.
           const off = e.rest || undefined, lamp = (e.watch && night && (pose === 'walk' || pose === 'idle')) || undefined, hue = e.job === 'child' ? e.id % 3 : undefined;
-          if (same(e, `${e.job}|${pose}|${frame}|${facing}|${e.owner}|${glow}|${breath || 0}|${off}|${lamp}|${hue}`)) continue;
+          if (sameLook(e, pose, frame, facing, glow, breath || 0, off, lamp, hue)) continue;
           e.sprite = getSprite('villager', { job: e.job, pose, frame, facing, owner: e.owner, glow, breath: breath || undefined, off, lamp, hue });
         } else if (e.kind === 'building' && e.madeBy === 'village') {
           if (!near(e)) continue;

@@ -38,6 +38,7 @@ export function registerPainters(mod) {
   for (const [name, fn] of Object.entries(sprites)) {
     if (typeof fn !== 'function') continue;
     painters.set(name, fn);
+    quick.clear();
     warned.delete(name);
     for (const key of cache.keys()) if (key.startsWith(`${name}|`)) cache.delete(key);
   }
@@ -63,7 +64,30 @@ function warnOnce(name, message, error) {
   else console.warn(message);
 }
 
+// The same sprite is asked for again and again with its options spelled the same way, so a key made of
+// them as they come finds it without the sorting; nested options have none (null).
+const quick = new Map();
+function quickKey(name, opts) {
+  let key = name;
+  for (const k in opts) {
+    const v = opts[k];
+    if (v === undefined) continue;
+    if (typeof v === 'string') key += `|${k}"${v}`;
+    else if (typeof v === 'object' && v !== null) return null;
+    else key += `|${k}:${v}`;
+  }
+  return key;
+}
+
 export function getSprite(name, opts = {}) {
+  const asked = quickKey(name, opts), same = asked === null ? undefined : quick.get(asked);
+  if (same) return same;
+  const sprite = findSprite(name, opts);
+  if (asked !== null && sprite !== placeholder) quick.set(asked, sprite);
+  return sprite;
+}
+
+function findSprite(name, opts) {
   const key = `${name}|${stableKey(opts ?? {})}`;
   const hit = cache.get(key);
   if (hit) return hit;

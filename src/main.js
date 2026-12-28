@@ -3,6 +3,7 @@
 import { createGame } from './game.js';
 import { installDevHooks } from './dev/hooks.js';
 import { restore } from './save/save.js';
+import { createWarmUp } from './render/warm.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = Number(params.get('seed'));
@@ -95,5 +96,6 @@ if (scenario) {
   setInterval(() => game.saves.auto(now()), 2000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.saves.now(now()); });
   window.addEventListener('pagehide', () => game.saves.now(now()));
+  game.warm = createWarmUp(game);
   game.start();
 }

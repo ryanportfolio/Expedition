@@ -55,6 +55,7 @@ export const jettyTile = findHarbour;
 
 export function createWild(game, motes) {
   const plants = [], marks = [];
+  const near = { camX: 0, camY: 0, w: 0, h: 0, of: null, plants: [] }; // the plants in view, until the view moves
   let mapHeight = null, taken = new Uint8Array(0), builtSum = -1, wait = 0, time = 0, nextId = FIRST_ID;
 
   const item = (x, y, z, name, opts, more) => ({ x, y, z, id: nextId--, sprite: getSprite(name, opts), flipX: false, casts: false, ...more });
@@ -304,8 +305,13 @@ export function createWild(game, motes) {
     draw(ctx) {
       if (game.world.height !== mapHeight) return;
       const still = game.motion.reduced, hand = game.systems.hand.state, there = game.input.pointer.inside;
-      for (const p of plants) {
-        if (taken[p.tile] || !inView(ctx, p, 20)) continue;
+      const { camX, camY, w, h } = ctx;
+      if (near.camX !== camX || near.camY !== camY || near.w !== w || near.h !== h || near.of !== plants[0]) { // thousands of plants, a few hundred in view
+        Object.assign(near, { camX, camY, w, h, of: plants[0] });
+        near.plants = plants.filter((p) => inView(ctx, p, 20));
+      }
+      for (const p of near.plants) {
+        if (taken[p.tile]) continue;
         if (p.sways && !still) {
           let k = Math.sin(time * 1.1 - p.x * 0.3 - p.y * 0.14) > 0.72 ? 1 : 0;
           const dx = p.x - hand.x, dy = p.y - hand.y;
