@@ -217,7 +217,7 @@ export function create(game) {
     if (!p || typeof p !== 'object') return;
     const weight = actWeight(p);
     if (weight === null) return;
-    if (p.actor === 'player') { syncBank(); setBank(addAct(bank, weight, tuning.scale, tuning.headroom)); }
+    if (p.actor === 'player') { syncBank(); setBank(addAct(bank, weight < 0 ? weight * tuning.darker : weight, tuning.scale, tuning.headroom)); }
     if (p.actor === 'player' || p.actor === 'creature') influence(p, weight);
   });
 
@@ -294,6 +294,8 @@ export function create(game) {
     /** How much they fear the player just now, 0 to 1. */
     get fear() { let n = 0; for (const o of Object.values(tired)) if (o.side === 'scare' && o.n > n) n = o.n; return Math.min(1, n / tuning.fearFull); },
     /** One more deed and they all come over. */
+    /** Belief from which the next deed wins. */
+    get last() { return last(); },
     get nearly() { return !converted && known >= last(); },
     /** True when their people have had enough of this deed for now. */
     jaded: (key) => tiredOf(key) >= tuning.hardened,

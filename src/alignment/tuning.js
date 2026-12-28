@@ -8,6 +8,8 @@ export const TUNING = {
   /** Alignment moved per unit of act weight: alignment = clamp(sum of weights * scale, -1, 1).
    * At 0.15, about 7 full-weight acts (17 heals, 22 rains, 11 villager kills) swing it end to end. */
   scale: 0.15,
+  /** A cruel act moves it this many times as far: people remember a meteor longer than a shower. */
+  darker: 1.7,
   /** How far past +-1 (in alignment units) the running sum may bank before it is clamped.
    * 0 = the sum saturates at the clamp, so the first evil act after a long good streak shows at
    * once; Infinity = a plain, unbounded running sum (every good act must be paid off first);
@@ -47,7 +49,7 @@ export const TUNING = {
   fewFrom: 0.45, fewTo: 0.15, lastFew: 0.8,
   /** People believe what they saw last: a kind deed turns this many times its worth of fear in the bar into wonder, and a
    * cruel one wonder into fear. The whole does not change by it. */
-  turns: 1.5,
+  turns: 0.6,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
   sight: 10,
   /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */

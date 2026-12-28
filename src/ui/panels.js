@@ -73,6 +73,10 @@ export function drawGoal(c, r, v) {
   if (f.scare > 8) icon(c, 'skull', b.x + f.impress + f.scare - 8, b.y);
   // quarter marks: progress never slips back past one that was reached
   for (const q of [1, 2, 3]) rect(c, b.x + Math.round((b.w * q) / 4), b.y + b.h - 2, 1, 2, INK[2]);
+  if (v.last) { // from this flag on one more deed brings everybody
+    const x = b.x + Math.round(b.w * v.last), there = v.belief >= v.last;
+    rect(c, x, b.y - 3, 1, b.h + 4, INK[0]); rect(c, x + 1, b.y - 3, 4, 3, there ? GOLD[3] : CLAY[2]); rect(c, x + 5, b.y - 2, 1, 1, there ? GOLD[3] : CLAY[2]);
+  }
   if (v.soon) text(c, `+${v.soon.by}%`, r.x + r.w - 9, b.y, v.soon.by <= 0 ? INK[4] : v.soon.kind ? GREEN[0] : RED[1], { align: 'r' });
   else text(c, label, r.x + r.w - 9, b.y, INK[1], { align: 'r' });
   const y = r.y + 21;

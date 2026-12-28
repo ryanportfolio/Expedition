@@ -42,7 +42,7 @@ const DT = 1 / 30;
 
 function newGame(seed = 1, { map = true } = {}) {
   const game = createGame({ seed });
-  game.systems.alignment.tuning.turns = 0; // nor does one deed recolour another
+  game.systems.alignment.tuning.turns = 0; game.systems.alignment.tuning.darker = 1; // nor does one deed recolour another
   game.systems.alignment.tuning.tired = 0; // a deed counts in full each time here; how they tire of one is in check-rival.mjs
   game.display.setDevice(1920, 1080, 1);
   if (map) {
@@ -555,7 +555,7 @@ function session(seed) {
 // ---------------------------------------------------------------- the last people, and a change of heart
 {
   const game = newGame(3), al = game.systems.alignment, r = al.ring(), T = al.tuning;
-  T.turns = 1.5; T.splendourPull = 0;
+  T.turns = 0.6; T.splendourPull = 0;
   run(game, 2);
   act(game, 'player', -1, r.x, r.y);
   const red = game.state.beliefMix.scare, all = game.state.belief;

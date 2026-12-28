@@ -168,7 +168,7 @@ export function create(game) {
     if (!k) return null;
     // a choice does not change under the pointer
     const p = playing() ? pointer() : null;
-    if (held.want && p && wantRect && contains({ x: wantRect.x - 8, y: wantRect.y - 8, w: wantRect.w + 16, h: wantRect.h + 16 }, p.x, p.y)) return held.want;
+    if (held.want && p && wantRect && contains({ x: wantRect.x - 40, y: wantRect.y - 40, w: wantRect.w + 80, h: wantRect.h + 80 }, p.x, p.y)) return held.want;
     const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[1]) ? k[1] : null;
     if (kind) learn(kind);
     const choices = [...new Set([kind, ...(w.choices ?? [])])].filter((c) => c && known(c)).slice(0, 3);
@@ -813,7 +813,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
-      soon: promise(),
+      soon: promise(), last: st.won || !((st.belief || 0) > 0.4) ? null : Math.round((game.systems.alignment?.last ?? 1) * 50) / 50,
       won: st.won === true, ship: shipView() && { ...shipView(), look: info ? Math.round(info.lean * 5) : 0, hot: hitAt(L, pointer()) === 'ashore', beat: shipView().giant === 'coming' && Math.floor(time * 5) % 2 === 0 },
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 5), ...portrait(), needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,

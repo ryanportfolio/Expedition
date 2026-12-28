@@ -1034,10 +1034,12 @@ export function create(game) {
     // there, is broken off (abort() sets down what it holds) and is not taken up again for a while. With
     // nothing under way it is the act judged that is left for a while. The tether walk is the player's
     // order, not a brain choice, and has no verb:target key.
-    const doing = kind === 'slap' && act && act.key !== 'tether' && act.key !== 'dance' && !act.whim ? act.key : null;
+    const busy = act && act.key !== 'tether' && act.key !== 'dance' && !act.whim ? act.key : null, doing = kind === 'slap' ? busy : null;
     if (kind === 'slap' && act?.whim) abort('slapped');
     if (doing && !act.recorded) { brain.recordAction(doing, time); act.recorded = true; }
     const about = review?.key ?? null;
+    // a stroke is for the job it is at or off to, which is what its label says, not for one long done
+    if (kind === 'stroke' && !about && busy && !act.recorded) { brain.recordAction(busy, time); act.recorded = true; }
     if (about) brain.completeAction(about, {}, time); // however long it has waited, the lesson counts in full
     const r = brain.feedback(kind, typeof p.strength === 'number' ? p.strength : 1, time);
     if (about) r.judged = about;

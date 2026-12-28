@@ -132,7 +132,7 @@ export const TOWN = {
   // Wants, 0 (content) to 1 (pressing). One tavern serves funPer people, one shrine faithPer; beauty is
   // counted in points (KINDS beauty), one point for every beautyPer people. Below `from` people nobody
   // misses the thing yet.
-  grainPer: 45, // grain in store per person at which nobody worries about food
+  grainPer: 36, // grain in store per person at which nobody worries about food
   funPer: 26, faithPer: 32, beautyPer: 7,
   from: { fun: 15, beauty: 13, faith: 20 },
   wantFrom: 0.2, // a need under this is not worth asking for
