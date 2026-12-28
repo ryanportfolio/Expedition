@@ -102,9 +102,15 @@ const WORDS = {
     return out;
   },
   /** "Ha-ha-ha", running down. */
-  laugh: (f, i) => Array.from({ length: 4 + (i % 2) }, (_, k) => ({ at: k * 0.15, len: 0.1, f: [f * (1.32 - k * 0.08), f * (1.16 - k * 0.08)], v: [i % 2 ? 'eh' : 'ah'], on: 'h', k: 1 - k * 0.15, soft: 0.014 })),
+  laugh: (f, i) => {
+    const r = createRng(i * 37 + 3), out = [], n = 3 + (i % 3);
+    for (let k = 0, at = 0; k < n; k++) { const len = 0.075 + 0.06 * r.next(); out.push({ at, len, f: [f * (1.3 - k * 0.07 + 0.08 * r.next()), f * (1.12 - k * 0.07)], v: [['ah', 'eh', 'oh', 'ah', 'er'][i]], on: 'h', k: (1 - k * 0.14) * (0.8 + 0.3 * r.next()), soft: 0.014 }); at += len + 0.035 + 0.045 * r.next(); }
+    return out;
+  },
   /** A new child: a hiccup of a giggle. */
   giggle: (f, i) => Array.from({ length: 4 }, (_, k) => ({ at: k * 0.105 + (k > 1 ? 0.06 : 0), len: 0.07, f: [430 + 14 * i + [0, 60, 30, 95][k], 470 + [0, 60, 30, 60][k]], v: ['ee', 'eh'], on: 'h', k: 0.75 + 0.08 * k, soft: 0.012 })),
+  /** A new child looks up: "aoo?" */
+  coo: (f, i) => [{ at: 0, len: 0.42, f: [360 + 12 * i, 390 + 12 * i, 520 + 16 * i], v: ['ah', 'oo', 'oo'], soft: 0.07 }],
   /** "Heeeave... ho!" */
   heave: (f) => [{ at: 0, len: 0.5, f: [f * 0.95, f * 1.05, f * 1.12], v: ['ee', 'eh'], on: 'h', soft: 0.06, k: 0.8 }, { at: 0.62, len: 0.26, f: [f * 1.35, f * 0.95], v: ['oh', 'oo'], on: 'h', soft: 0.02 }],
   /** On their knees: one low note, held, that opens and shuts. 110 Hz and its fifth, whoever sings. */
@@ -112,12 +118,12 @@ const WORDS = {
   /** Not a person at all: a sheep. The shiver is in the pitch and the breath. */
   baa: (f) => [{ at: 0, len: 0.75, f: Array.from({ length: 15 }, (_, i) => (190 + f * 0.25) * (i % 2 ? 1.07 : 0.96) * (1 - i * 0.008)), v: ['mm', 'eh', 'eh', 'ah'], soft: 0.05 }],
   /** "Oh... well." */
-  bye: (f) => [{ at: 0, len: 0.3, f: [f, f * 0.95], v: ['oh', 'oo'], soft: 0.06 }, { at: 0.42, len: 0.42, f: [f * 0.95, f * 1.02, f * 0.74], v: ['oo', 'eh', 'oh'], soft: 0.06 }],
+  bye: (f, i) => [{ at: 0, len: 0.62 + 0.05 * i, f: [f * 1.02, f * 1.06, f * 0.96, f * 0.82], v: ['eh', 'oh', 'oh', 'mm'], on: 'h', soft: 0.07 }],
 };
 /** Villager `i` says `word`. */
 export function person(word, i) {
   const p = PEOPLE[i % PEOPLE.length];
-  const chant = word === 'chant', child = word === 'giggle';
+  const chant = word === 'chant', child = word === 'giggle' || word === 'coo';
   return speak(WORDS[word](p.f, i), { size: chant ? 0.98 : child ? 1.42 : p.size, breath: p.breath, rough: 0.012 + 0.004 * i, seed: i * 17 + word.length, vibrato: chant ? 0.3 : 0.6 });
 }
 export const PEOPLE_WORDS = Object.keys(WORDS);

@@ -146,4 +146,4 @@ export const MIX = {
   afterLimiter: 0.72,
 };
 /** Loudest each of the island's own loops gets (src/audio/ambience.js). */
-export const LOOP_LEVEL = { sea: 0.24, wind: 0.12, leaves: 0.055, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13, gale: 0.42, hot: 0.34, rumble: 0.5, cicadas: 0.07 };
+export const LOOP_LEVEL = { sea: 0.16, wind: 0.085, leaves: 0.034, murmur: 0.2, crickets: 0.09, fire: 0.22, rain: 0.13, gale: 0.42, hot: 0.34, rumble: 0.5, cicadas: 0.07 };

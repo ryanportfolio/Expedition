@@ -34,7 +34,7 @@ export function create(game) {
   let hoverId = null, amount = 0, grabbedAt = -1, lastSpeed = 0, snoreT = 0, revelAt = 0;
   const thrown = new Map(); // entity id -> whether it left the hand at speed
   // frame side
-  let lookAt = 0, seen = null, hot = null, menu = false, warm = false, pressed = false;
+  let lookAt = 0, seen = null, hot = null, menu = false, pressed = false;
   const cues = []; // what the music is to do: [what, sim time]
 
   const sys = {
@@ -49,7 +49,7 @@ export function create(game) {
     setMuted(m) { sys.muted = !!m; },
     toggleMute() { sys.muted = !sys.muted; },
     /** A sound of something only drawn (an axe blow, a footfall), at a world point. */
-    hit(sound, x, y, z, gain = sound === 'giant-step' ? 0.4 : 0.26, intensity = 0.5) { q.push(req(sound, gain, intensity, { x, y, z: z ?? game.world.heightAt(x, y) }, 'hit')); },
+    hit(sound, x, y, z, gain = sound === 'giant-step' ? 0.3 : 0.26, intensity = 0.5) { q.push(req(sound, gain, intensity, { x, y, z: z ?? game.world.heightAt(x, y) }, 'hit')); },
 
     /** View center and half size in world px, or null without a view. */
     view() {
@@ -85,19 +85,21 @@ export function create(game) {
         const clicks = interfaceSounds();
         if (!player.ready) { cues.length = 0; return; }
         const now = player.ctx.currentTime;
-        if (!warm) warm = player.warm(now < HURRY[0] ? HURRY[1] : WARM_MS) === true;
+        player.warm(now < HURRY[0] ? HURRY[1] : WARM_MS); // costs nothing once all that was asked for is there
         player.mixer.setPaused(!!game.paused);
         if (!sys.muted) {
           for (const id of clicks) player.ui(...id);
           for (const r of reqs) {
             if (q.time - r.time > AUDIO.staleAfter) continue;
             player.play(r);
+            if (r.gain > 0.35) player.mixer.lean(now);
             if (BIG.has(r.sound) && r.gain > 0.3) player.mixer.duck(now);
           }
         }
         const mood = sys.mood();
         for (const [what, when] of cues.splice(0)) {
           if (what === 'arrive') player.music.arrive(now);
+          else if (what === 'hush') player.music.hush(now, 16, 1.6);
           else if (what === 'win') player.music.win(now, mood);
           else player.music.play(what, now, mood, Math.max(0.02, BEAT - (q.time - when) - 0.05)); // from the next step of the dance
         }
@@ -171,7 +173,9 @@ export function create(game) {
   game.events.on('village-converted', (p) => cue(p?.how === 'scare' ? 'cruel' : 'win'));
   game.events.on('migrants-arrive', () => cue('arrive'));
   game.events.on('feast', (p) => cue(p?.how === 'fear' ? 'kneel' : 'feast'));
-  game.events.on('crossing', () => cue('sea'));
+  for (const type of ['ship-ready', 'landed-ashore']) game.events.on(type, () => cue('arrive'));
+  game.events.on('nature', (p) => { if (p?.phase === 'warn') cue('hush'); }); // a storm speaks for itself
+  game.events.on('ship-sail', () => cue('sea')); // it plays from the jetty until land is in sight
   // the giant says something about what it has just done
   game.events.on('act', (p) => {
     if (p?.actor === 'creature' && Number.isFinite(p.x)) q.push(req('giant-grunt', 0.45, 0.5, { x: p.x, y: p.y, z: game.world.heightAt(p.x, p.y) }, 'act'));

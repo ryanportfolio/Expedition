@@ -191,8 +191,8 @@ function reson() {
 
 const LOOPS = {
   /** Waves that come in at uneven times, darken as they draw back, over a low bed. */
-  sea: () => loop(19, 0.7, (c) => {
-    const rng = createRng(610 + c), waves = [[0.4, 5.6, 1], [4.1, 6.4, 0.75], [8.9, 5.2, 0.95], [12.2, 6.8, 0.65], [16.3, 5.4, 0.85], [19.4, 5.6, 1]];
+  sea: () => loop(31, 0.7, (c) => {
+    const rng = createRng(610 + c), waves = [[0.4, 7.1, 0.8], [6.2, 5.0, 0.45], [9.3, 8.2, 1], [15.9, 6.1, 0.6], [18.2, 5.2, 0.35], [22.8, 7.6, 0.85], [27.7, 5.4, 0.5], [31.4, 7.1, 0.8]];
     let lp = 0, lo = 0, hi = 0;
     return (t) => {
       let e = 0;
@@ -204,7 +204,7 @@ const LOOPS = {
       lp += pole(350 + 2300 * e) * (w - lp);
       hi += pole(180) * (lp - hi);
       lo += pole(150) * (w - lo);
-      return (lp - hi) * (0.12 + 0.9 * e) + lo * 0.55;
+      return (lp - hi) * (0.1 + 0.72 * e) + lo * 0.5;
     };
   }),
   /** Wind over open ground: two bands that wander, no whistle. */

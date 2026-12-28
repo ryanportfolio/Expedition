@@ -12,7 +12,7 @@ function wave(ctx, name) {
   if (!w) waves.set(ctx, (w = {}));
   return (w[name] ??= ctx.createPeriodicWave(new Float32Array(HARMONICS[name].length), Float32Array.from(HARMONICS[name])));
 }
-const LEVEL = { harp: 0.5, lute: 0.5, thumb: 0.4, glass: 0.28, slats: 0.44, bowl: 0.34, doum: 0.42, tak: 0.24, seeds: 0.09, bells: 0.07, claps: 0.2, flute: 0.17, reed: 0.15, fiddle: 0.17, pad: 0.021 };
+const LEVEL = { harp: 0.5, lute: 0.5, thumb: 0.4, glass: 0.28, slats: 0.44, bowl: 0.34, doum: 0.42, tak: 0.17, seeds: 0.09, bells: 0.07, claps: 0.36, flute: 0.17, reed: 0.15, fiddle: 0.15, pad: 0.021 };
 const WET = { harp: 0.4, lute: 0.26, thumb: 0.34, glass: 0.6, slats: 0.3, bowl: 0.55, doum: 0.16, tak: 0.24, seeds: 0.12, bells: 0.3, claps: 0.2, flute: 0.5, reed: 0.45, fiddle: 0.3, pad: 0.55 };
 const HOLDS = new Set(['flute', 'reed', 'fiddle']);
 
@@ -40,14 +40,15 @@ function strike(ctx, amp, n, t, level) {
   s.buffer = buffer;
   s.playbackRate.value = rate * (drum ? 1 : 1 + (unit(n, 14) - 0.5) * 0.0035); // nobody is quite in tune
   f.type = 'lowpass'; // a soft pluck is duller, not just quieter
-  f.frequency.value = drum ? 4200 : (n.dark ? 420 + hz(n.midi) * 2 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5) * (0.8 + 0.4 * unit(n, 12));
+  f.frequency.value = drum ? 4200 : (n.dark ? 420 + hz(n.midi) * 2 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5) * (0.8 + 0.4 * unit(n, 12)) * (n.midi < 53 && !drum ? 0.6 : 1);
   f.Q.value = 0.3;
   if (n.inst === 'harp' || n.inst === 'lute') { // the box answers each note a little differently
     const box = ctx.createBiquadFilter();
     box.type = 'peaking';
-    box.frequency.value = 170 + 420 * unit(n, 9);
-    box.Q.value = 1.4;
-    box.gain.value = -4 + 8 * unit(n, 10);
+    const deep = n.midi < 53; // a small box is thin down there: give the low strings their body back
+    box.frequency.value = deep ? hz(n.midi) : 170 + 420 * unit(n, 9);
+    box.Q.value = deep ? 0.6 : 1.4;
+    box.gain.value = deep ? 5.5 : -4 + 8 * unit(n, 10);
     s.connect(box);
     box.connect(f);
   } else s.connect(f);
@@ -60,20 +61,20 @@ function strike(ctx, amp, n, t, level) {
 /** A bar of clapping: a handful of people, not quite together. */
 function claps(ctx, amp, n, t, level) {
   amp.gain.value = level;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
     s.buffer = bankOf(ctx).get(`clap:${Math.floor(unit(n, 40 + i) * TAKES.clap)}`);
-    s.playbackRate.value = 0.75 + 0.45 * unit(n, 50 + i);
-    g.gain.value = 0.35 + 0.5 * unit(n, 60 + i);
-    p.pan.value = (i / 5) * 1.4 - 0.7;
+    s.playbackRate.value = 0.62 + 0.62 * unit(n, 50 + i);
+    g.gain.value = 0.15 + 0.7 * unit(n, 60 + i) ** 1.5;
+    p.pan.value = (i / 7) * 1.5 - 0.75;
     s.connect(g); g.connect(p); p.connect(amp);
-    s.start(t + 0.045 * unit(n, 70 + i));
+    s.start(t + 0.1 * unit(n, 70 + i) ** 1.2);
   }
 }
 
 /** A held note. One that runs on from the note before starts past the breath or the bite of the bow. */
 function blow(ctx, amp, n, t, level) {
-  const slur = n.from != null, end = t + Math.max(0.1, n.len * (n.inst === 'fiddle' ? 0.98 : n.len > 0.7 ? 0.95 : 0.93)), s = ctx.createBufferSource();
+  const slur = n.from != null, end = t + Math.max(0.1, n.len * (n.inst === 'fiddle' ? (n.len < 0.4 ? 0.62 + 0.36 * unit(n, 7) : 0.95) : n.len > 0.7 ? 0.95 : 0.93)), s = ctx.createBufferSource();
   const { buffer, rate } = bankOf(ctx).note(n.inst, n.midi, unit(n, 13)), tune = rate * (1 + (unit(n, 14) - 0.5) * 0.005), low = ctx.createBiquadFilter(), crest = t + n.len * (0.3 + 0.3 * unit(n, 5));
   s.buffer = buffer;
   s.loop = true;
@@ -83,7 +84,7 @@ function blow(ctx, amp, n, t, level) {
   if (slur) s.playbackRate.exponentialRampToValueAtTime(tune, t + 0.05);
   low.type = 'lowpass'; // stronger is brighter, and a long note opens and closes
   low.Q.value = 0.3;
-  const open = (n.inst === 'fiddle' ? 2600 : 1500) + 3600 * n.vel;
+  const open = (n.inst === 'fiddle' ? 1700 + 2600 * n.vel : 1500 + 3600 * n.vel) * (0.85 + 0.3 * unit(n, 6));
   low.frequency.setValueAtTime(open * 0.7, t);
   low.frequency.linearRampToValueAtTime(open, crest);
   low.frequency.linearRampToValueAtTime(open * 0.6, end);

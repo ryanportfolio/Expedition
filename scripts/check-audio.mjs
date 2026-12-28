@@ -20,6 +20,7 @@ import { muteFlag } from '../src/audio/player.js';
 import { MODES, THEMES } from '../src/audio/themes.js';
 import { compose, createScore, friendly, moodOf, pitch, REST } from '../src/audio/score.js';
 import { survey } from '../src/audio/ambience.js';
+import { bankOf } from '../src/audio/bank.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
@@ -348,6 +349,18 @@ section('what the camera hears', () => {
   ok(survey(game, view(3, 8), 0.7).fire.level > 0.3, 'a burning house crackles');
 });
 
+section('the bank', () => {
+  const ctx = { sampleRate: 48000, createBuffer: (c, n, r) => ({ duration: n / r, copyToChannel() {} }) }, bank = bankOf(ctx);
+  bank.want(['tak', 'bells']);
+  while (!bank.has('bells')) bank.warm(20);
+  ok(!bank.has('gale'), 'a storm is not built before one comes');
+  bank.want(['gale']);
+  for (let i = 0; i < 200 && !bank.has('gale'); i++) bank.warm(20);
+  ok(bank.has('gale'), 'and is built when asked for');
+  const five = [0.1, 0.5, 0.9].map((turn) => { bank.get('lute:57'); bank.get('lute:60'); bank.get('lute:63'); return bank.note('lute', 60, turn).rate.toFixed(3); });
+  ok(new Set(five).size === 3, `the same note is plucked on three strings (${five.join(' ')})`);
+});
+
 section('mute and URL flag', () => {
   ok(muteFlag('?mute=1') && muteFlag('?seed=3&mute=1') && muteFlag('?mute'), '?mute=1 and ?mute mute');
   ok(!muteFlag('') && !muteFlag('?mute=0') && !muteFlag('?seed=1') && !muteFlag(undefined), 'no flag or mute=0: not muted');
@@ -517,7 +530,7 @@ section('draw without Web Audio never throws', () => {
     // every event once, the good news over the music, an hour of notes in every mood
     const said = [], warn = console.warn;
     console.warn = (m) => said.push(m);
-    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal', 'feast', 'crossing', 'nature', 'ship-ready']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
+    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal', 'feast', 'crossing', 'nature', 'ship-ready', 'ship-sail']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
     for (const [i, alignment] of [0, 0.8, -0.8].entries()) for (let t = 0; t < 400; t += 0.5) {
       g.state.alignment = alignment;
       a.player.ctx.currentTime = i * 400 + t;

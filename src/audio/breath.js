@@ -54,7 +54,7 @@ export function* sustain(kind, midi, take) {
     const deep = Math.min(1, Math.max(0, (t - after) / K.vib.over)), wave = Math.sin(TAU * vibPh);
     const scoop = kind === 'fiddle' ? -0.004 * Math.exp(-t * 40) : -0.013 * Math.exp(-t * 26); // the note settles
     const f0 = base * (1 + drift + scoop + K.vib.pitch * deep * wave);
-    if (r.next() < 0.2) airTo = 0.6 + 0.9 * r.next();
+    if (r.next() < 0.14) airTo = 0.25 + 1.9 * r.next() ** 1.7;
     air += 0.12 * (airTo - air);
     H.forEach((h, k) => {
       if (r.next() < 0.12) h.to = (r.next() - 0.5) * 2 * K.jitter * (1 + 0.35 * k);

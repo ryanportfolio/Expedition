@@ -57,7 +57,7 @@ export function createMusic(mixer, { seed = 1, firstAt = 1.5, group = null, out 
             const n = piece.notes[play.i], t = at + n.t;
             if (t > now - 0.08) playNote(ctx, play.desk, n, Math.max(t, now)); // the page was held up: what is late is left out
           }
-          if (now > at + piece.length) { play = null; nextAt = now + (group ? 4 : piece.rest); }
+          if (now > at + piece.length) { const wasForced = play.forced; play = null; nextAt = now + (group ? 4 : wasForced ? 9 : piece.rest); }
         }
       }
     },

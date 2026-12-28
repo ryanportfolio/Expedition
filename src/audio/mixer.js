@@ -66,7 +66,7 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
   door.connect(innSide);
   innSide.connect(inn);
   const songRoom = makeRoom(song, MIX.songRoom), worldRoom = makeRoom(muffle, MIX.worldRoom);
-  let paused = false;
+  let paused = false, leanTill = 0;
 
   return {
     ctx, master, out, band, bandRoom: band, sfx, ambience, ui, song, songRoom, worldRoom,
@@ -88,6 +88,14 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
       door.frequency.setTargetAtTime(500 + 5200 * k * k, t, 0.8);
       innSide.pan.setTargetAtTime(pan * 0.6, t, 0.8);
       aside.gain.setTargetAtTime(1 - 0.96 * Math.min(1, k * 2.2), t, 1.1);
+    },
+    /** The island's own noise steps back while something close by is heard. */
+    lean(t = ctx.currentTime) {
+      if (t < leanTill) return;
+      leanTill = t + 0.5;
+      ambience.gain.cancelScheduledValues(t);
+      ambience.gain.setTargetAtTime(MIX.ambience * 0.55, t, 0.06);
+      ambience.gain.setTargetAtTime(MIX.ambience, t + 0.9, 0.7);
     },
     /** The music makes way for a big moment. */
     duck(t = ctx.currentTime, depth = 0.45, hold = 1.2) {

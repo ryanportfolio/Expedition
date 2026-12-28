@@ -92,7 +92,7 @@ export function survey(game, view, share = 0) {
 function atSea(close, light) {
   const none = { level: 0, pan: 0 };
   return { close: 0.8, ...light, night: 1, dawn: 0, sheep: [], herds: [], talk: [], inn: { ...none, guests: 0 }, yard: { k: 0.8, pan: 0, phase: 'sea' }, sky: null, feast: null, wood: 0, storm: 0,
-    sea: { level: 0.8, pan: 0 }, wind: { level: 0.55, pan: 0 }, leaves: none, murmur: none, crickets: none, fire: none, rain: none, gale: none, hot: none, rumble: none, cicadas: none };
+    sea: { level: 0.7, pan: 0 }, wind: { level: 0.3, pan: 0 }, leaves: none, murmur: none, crickets: none, fire: none, rain: none, gale: none, hot: none, rumble: none, cicadas: none };
 }
 
 const LOOP_IDS = ['gale', 'hot', 'rumble', 'cicadas', 'wind', 'sea', 'leaves', 'murmur', 'crickets', 'fire', 'rain'];
@@ -170,7 +170,7 @@ export function createAmbience(mixer, { seed = 1 } = {}) {
       }
       if (now >= nextYard) {
         const y = s.yard, wet = y?.phase === 'sea' || y?.phase === 'leaving' || y?.phase === 'arriving';
-        if (y?.k > 0.1 && y.phase === 'building') call(rng.pick(['saw', 'hammering', 'hammering', 'timber']), now, 0.32 * y.k, y.pan, 0.1);
+        if (y?.k > 0.1 && y.phase === 'building') call(rng.pick(['saw', 'hammering', 'hammering', 'timber']), now, 0.46 * y.k, y.pan, 0.05);
         else if (y?.k > 0.1 && (wet || rng.next() < 0.4)) call(wet && rng.next() < 0.3 ? 'canvas' : 'strain', now, (wet ? 0.24 : 0.12) * y.k, y.pan, 0.2);
         nextYard = now + (y?.phase === 'building' ? 1.6 + 2 * rng.next() : 2.4 + 3 * rng.next());
       }

@@ -137,8 +137,8 @@ export const THEMES = {
   },
   // ---- the feast. One bar is one step of the dance (0.9 s, src/voyage/feast.js), so everybody claps in time
   reel: {
-    hour: 'feast', home: 62, mode: 'major', bpm: 133.333, bar: 2, steady: true, strum: [[0, 0], [0.5, 2], [1, 3], [1.5, 2]], under: 'lute', leads: ['fiddle', 'fiddle', 'flute'], drum: { doum: [0], tak: [1, 1.5], claps: [0, 1] },
-    form: [['A', 0], ['A', 0, 'pair'], ['B', 2], ['B', 0, 'pair'], ['A', 0, 'pair'], 'close'],
+    hour: 'feast', home: 62, mode: 'major', bpm: 133.333, bar: 2, steady: true, strum: [[0, 0], [0.5, 2], [1, 3], [1.5, 2]], under: 'lute', leads: ['fiddle', 'flute', 'reed'], drum: { doum: [0], tak: [1, 1.5], claps: [0, 1] },
+    form: [['A', 0], ['A', 1], ['B', 0, 'pair'], ['B', 2], ['A', 0, 'pair'], 'close'],
     A: { chords: [0, 0, 1, 3, 0, 0, 4, 0], tune: '4:.5 5:.5 4:.5 2:.5 | 4:1 7:1 | 8:.5 7:.5 5:.5 4:.5 | 5:1.5 4:.5 | 4:.5 5:.5 4:.5 2:.5 | 4:.5 7:.5 9:1 | 8:.5 6:.5 5:.5 6:.5 | 7:2' },
     B: { chords: [0, 0, 3, 4, 0, 5, 3, 0], tune: '9:.5 10:.5 9:.5 7:.5 | 9:1 11:1 | 10:.5 9:.5 8:.5 7:.5 | 8:1.5 7:.5 | 7:.5 8:.5 9:.5 7:.5 | 5:.5 7:.5 4:1 | 3:.5 4:.5 5:.5 6:.5 | 7:2' },
   },

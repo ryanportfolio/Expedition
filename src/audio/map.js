@@ -131,12 +131,12 @@ export function mapEvent(type, p = {}, world) {
     case 'villager-saved': return req('voice-thanks', 0.5, 0.5, where(world, p, p.id), type, { delay: 0.4 });
     case 'giant-grow': return req(type, 0.7, 0.5, null, type);
     case 'feast': return p.how === 'fear' ? req('voice-chant', 0.6, 0.5, where(world, p), type) : req(type, 0.7, 0.5, where(world, p), type);
-    case 'firework': return req(type, 0.38, 0.5, where(world, p), type, { delay: 0.32 }); // light first
+    case 'firework': return req(type, 0.3, 0.5, where(world, p), type, { delay: 0.32 }); // light first
     case 'nature': {
       const sound = p.phase === 'over' ? 'storm-over' : p.phase === 'warn' ? { blizzard: 'blizzard', dryWind: 'dryWind', eruption: 'volcano-warn' }[p.kind] : p.kind === 'eruption' ? 'volcano-roar' : null;
       return sound ? req(sound, sound === 'storm-over' ? 0.4 : 0.75, 0.5, null, type) : null;
     }
-    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-call': return req(type, 0.65, 0.5, where(world, p), type);
+    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-call': return req(type, type === 'ship-call' ? 0.45 : 0.8, 0.5, where(world, p), type);
     case 'aboard': return req(type, 0.4, 0.5, where(world, p), type);
     case 'ship-sail': return req(type, 0.8, 0.5, null, type);
     case 'island-reached': return req(type, 0.5, 0.5, null, type, { delay: 8 });
