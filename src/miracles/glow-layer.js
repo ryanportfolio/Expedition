@@ -57,9 +57,11 @@ export function createGlowLayer() {
     update(dt) { for (const it of items.values()) it.inst.update(dt); },
     /** Push the back and front draw-list items of every effect (render path only). */
     draw(ctx) {
+      const motion = ctx.game?.motion?.enabled ? ctx.game.motion : null;
       for (const it of items.values()) {
+        const e = motion && ctx.world.get(it.id), p = e ? motion.at(e) : it; // beside its entity as drawn
         for (const [layer, id] of [['back', it.id - 0.5], ['front', it.id + 0.5]]) {
-          ctx.list.push({ x: it.x, y: it.y, z: it.z, id, draw: (c, vx, vy) => paint(c, it, layer, vx - it.ox, vy - it.oy) });
+          ctx.list.push({ x: p.x, y: p.y, z: p.z, id, draw: (c, vx, vy) => paint(c, it, layer, vx - it.ox, vy - it.oy) });
         }
       }
     },

@@ -73,13 +73,13 @@ export function shadowItem(world, x, y, name, id) {
   return { x, y, z: world.heightAt(x, y) - 0.01, id, draw: (ctx, vx, vy) => blitOpaque(ctx, sprite, vx, vy, ctx.lut) };
 }
 
-/** Draw-list item: 1 px outline around entity e's sprite, sorted just before e itself. */
-export function outlineItem(e, ramp, shade) {
+/** Draw-list item: 1 px outline around entity e's sprite where it is drawn (`at`), sorted just before e itself. */
+export function outlineItem(e, ramp, shade, at = e) {
   return {
-    x: e.x, y: e.y, z: (e.z ?? 0) - 1e-4, id: e.id,
+    x: at.x, y: at.y, z: (at.z ?? 0) - 1e-4, id: e.id,
     draw(ctx) {
       if (!e.sprite) return;
-      const v = ctx.toView(e.x, e.y, e.z ?? 0);
+      const v = ctx.toView(at.x, at.y, at.z ?? 0);
       const lut = flatLut(colorOf(ctx, ramp, shade));
       for (const [dx, dy] of RING) blitOpaque(ctx, e.sprite, v.vx + dx, v.vy + dy, lut, !!e.flipX);
     },

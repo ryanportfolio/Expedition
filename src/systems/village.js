@@ -34,12 +34,16 @@ export function create(game) {
       // in view that was most of this draw, so the sprite is looked up again only when what it is
       // picked by changes (picked: entity -> the options last looked up, as a plain string).
       const same = (e, k) => { if (picked.get(e) === k && e.sprite) return true; picked.set(e, k); return false; };
+      const motion = game.motion?.enabled ? game.motion : null;
       for (const e of game.world.entities.values()) {
         if (e.kind === 'villager' && e.job !== undefined) {
           // glow: a job the hand set shows its colour (step 4).
           const glow = !!e.byHand;
-          if (!near(e) || same(e, `${e.job}|${e.pose}|${e.frame}|${e.facing}|${e.owner}|${glow}`)) continue;
-          e.sprite = getSprite('villager', { job: e.job, pose: e.pose, frame: e.frame, facing: e.facing, owner: e.owner, glow });
+          if (!near(e)) continue;
+          // In the real-time loop the motion layer picks the pose: steps follow the drawn path.
+          const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
+          if (same(e, `${e.job}|${pose}|${frame}|${facing}|${e.owner}|${glow}|${breath || 0}`)) continue;
+          e.sprite = getSprite('villager', { job: e.job, pose, frame, facing, owner: e.owner, glow, breath: breath || undefined });
         } else if (e.kind === 'building' && e.madeBy === 'village') {
           if (!near(e)) continue;
           const opts = { owner: e.owner, stage: e.stage };

@@ -36,6 +36,7 @@ import { VILLAGE } from '../village/config.js';
 import { putWood, storeRoom } from '../village/sim.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
+import { createLook } from '../creature/look.js';
 import '../creature/placeholder-art.js'; // creature and dung stand-ins until the painter lands
 
 // Frame counts per pose from the creature painter when it exists (browser build); 1 otherwise.
@@ -70,6 +71,7 @@ export function create(game) {
   let lastHarm = {}; // victim kind -> sim time of the last harmful act on it (untrained restraint)
   const dung = new Map(); // id -> seconds of fertilizing left
   const flights = new Map(); // id -> body { x, y, z, vx, vy, vz }
+  const look = createLook(game); // what is drawn while game.motion is on; never read by the sim
   const history = []; // { t, key, phase: 'start'|'complete'|'abort' }, last 400
 
   const tileOf = (e) => Math.floor(e.y) * world.w + Math.floor(e.x);
@@ -393,6 +395,7 @@ export function create(game) {
       } else if (o.kind === 'tree') {
         // fell it: the tree becomes a load of wood, removed the way the village's foresters do
         const n = woodIn(o);
+        events.emit('tree-felled', { tree: o, x: o.x, y: o.y, z: o.z, by: { x: entity.x, y: entity.y } });
         removeTree(world, o);
         o = world.spawn('wood', { x: entity.x, y: entity.y, z: entity.z + T.carryZ, vx: 0, vy: 0, vz: 0, amount: n, grabbable: true, madeBy: 'creature', sprite: getSprite('wood') });
       }
@@ -619,6 +622,8 @@ export function create(game) {
     carryHeld();
     animT += dt;
     writeThought();
+    if (game.motion?.enabled) look.update(dt, entity, act, pose, brain.weak);
+    else look.reset();
   }
 
   function leanStep(lean) {
@@ -632,7 +637,8 @@ export function create(game) {
     const lean = brain.alignmentLean();
     const frame = frameNow();
     // The renderer pushes the entity itself into the draw list; its `lut` field is the item's LUT.
-    entity.sprite = getSprite('creature', { pose, frame, facing, lean: leanStep(lean) });
+    const drawn = game.motion?.enabled ? look.opts(entity, facing, leanStep(lean)) : null;
+    entity.sprite = getSprite('creature', drawn ?? { pose, frame, facing, lean: leanStep(lean) });
     entity.lut = makeLut(lean);
   }
 
@@ -643,6 +649,8 @@ export function create(game) {
     debug,
     brain,
     paths,
+    /** Screen px from the drawn feet to the hand that holds a thrown or eaten thing, or null. Visual only. */
+    handOffset: () => (game.motion?.enabled ? look.handOffset(act) : null),
     get entity() { return entity; },
     get time() { return time; },
     get history() { return history; },

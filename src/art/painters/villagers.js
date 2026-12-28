@@ -17,6 +17,8 @@
 // Cloth uses `cloth-player` or `cloth-rival` (owner); everything else uses ramps that do not
 // shift with alignment except the player's cloth, so the rival never changes with the player.
 //
+// `breath` (idle only): the shoulders and head sink a pixel, the low half of a breath.
+//
 // Carry pose: both hands up at head height. The carried log or sack is its own entity, drawn by
 // the village system just above the carrier's head, so the villager sprite never draws the load.
 
@@ -186,9 +188,9 @@ function palette(job, owner) {
 // ---- assembly --------------------------------------------------------------------------------
 
 /** Figure as a grid map key "x,y" -> tag, before colors. Later writes win. */
-function assemble(job, pose, f, facing) {
+function assemble(job, pose, f, facing, breath) {
   const spec = frameSpec(job, pose, f);
-  const dy = spec.dy ?? 0, lean = spec.lean ?? 0;
+  const dy = (spec.dy ?? 0) + (breath ? 1 : 0), lean = spec.lean ?? 0;
   const back = facing === 'ne';
   const parts = { back: [], body: [], front: [] };
   const put = (layer, x, y, tag) => parts[layer].push([x, y, tag]);
@@ -334,7 +336,7 @@ function villager(opts = {}) {
   if (pose === 'dead') {
     s = trim(outline(deadFigure(job, owner), idx('ink', 0))); // the dead lose their glow
   } else {
-    const fig = assemble(job, pose, f, facing === 'nw' ? 'ne' : facing === 'sw' ? 'se' : facing);
+    const fig = assemble(job, pose, f, facing === 'nw' ? 'ne' : facing === 'sw' ? 'se' : facing, pose === 'idle' && opts.breath);
     dress(job, fig);
     const body = createSprite(CW, CH, OX + 4, OY + 10);
     const paint = (list) => { for (const [x, y, t] of list) px(body, x + OX, y + OY, c[t]); };

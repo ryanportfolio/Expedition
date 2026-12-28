@@ -920,6 +920,7 @@ export function createVillageSim(game) {
   function chop(v, tree) {
     if (!live(tree) || !grounded(tree)) return; // thrown while the axe was swinging: nothing felled
     const wood = woodIn(tree);
+    events.emit('tree-felled', { tree, x: tree.x, y: tree.y, z: tree.z, by: { x: v.x, y: v.y } });
     removeTree(world, tree);
     // The feller replants: a sapling of the same kind where the tree stood (spec: foresters cut and
     // replant). Only villagers do; the creature and the hand leave the ground bare. Not on town land

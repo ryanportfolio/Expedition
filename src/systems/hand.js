@@ -608,22 +608,28 @@ export function create(game) {
 
   function draw(ctx) {
     const list = hand.held.map((id) => world.get(id)).filter(Boolean);
-    const shown = list.slice(0, HAND.spread.length);
-    for (const e of shown) ctx.list.push(shadowItem(world, e.x, e.y, shadowFor(e, e.z - world.heightAt(e.x, e.y)), 0));
+    // In the real-time loop things are drawn where the motion layer puts them.
+    const motion = game.motion?.enabled ? game.motion : null;
+    const at = (e) => (motion ? motion.at(e) : e);
+    const shadow = (e) => { const q = at(e); ctx.list.push(shadowItem(world, q.x, q.y, shadowFor(e, q.z - world.heightAt(q.x, q.y)), 0)); };
+    const first = list.slice(0, HAND.spread.length);
+    const shown = motion ? first.map((e) => { const q = at(e); return { x: q.x, y: q.y, z: q.z, sprite: motion.heldSprite(e), lut: e.lut, flipX: e.flipX }; }) : first;
+    const drawn = motion ? motion.hand() : hand;
+    first.forEach(shadow);
     for (const id of hand.flights.keys()) {
       const e = world.get(id);
-      if (e) ctx.list.push(shadowItem(world, e.x, e.y, shadowFor(e, e.z - world.heightAt(e.x, e.y)), 0));
+      if (e) shadow(e);
     }
     const visible = p.inside || list.length;
-    if (visible && !list.length) ctx.list.push(shadowItem(world, hand.x, hand.y, 'shadow-s', 0));
+    if (visible && !list.length) ctx.list.push(shadowItem(world, drawn.x, drawn.y, 'shadow-s', 0));
     const sel = game.state.selectedCreature != null ? world.get(game.state.selectedCreature) : null;
-    if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6));
+    if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6, at(sel)));
     const hover = hand.hoverId != null ? world.get(hand.hoverId) : null;
-    if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7));
+    if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7, at(hover)));
     // the hand goes over everything: queue an overlay that queues itself again, so it lands after
     // the overlays systems later in the order (ui) registered this frame
     const tag = label(list);
-    if (visible) ctx.overlay((c) => c.overlay((c2) => drawTop(c2, hand, shown, tag)));
+    if (visible) ctx.overlay((c) => c.overlay((c2) => drawTop(c2, drawn, shown, tag)));
   }
 
   return {
