@@ -188,6 +188,7 @@ export function createGuide(game) {
       belief,
       home: village ? readHome(village, villagers, buildings) : null,
       giant: c && c.id != null ? { id: c.id, hunger: c.needs.hunger, fatigue: c.needs.fatigue, boredom: c.needs.boredom, sent: !!c.tether } : null,
+      nearly: !!sys.alignment?.nearly,
       feared: !won && sys.alignment?.state?.().mix?.scare > 0 ? sys.alignment.fear ?? 0 : 0,
       deed: facts.deed, fizzle: facts.fizzle, want: st.town?.want?.need ?? null,
       outshines: st.town?.splendour > st.town?.rivalSplendour && !(t - facts.scaredAt < 90), // nobody admires while the smoke still rises

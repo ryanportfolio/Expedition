@@ -64,7 +64,7 @@ export const RIVAL = {
 
   // ---- its two great moves (great.js)
   great: {
-    at: [0.48, 0.7], // belief from which each is due: it may be out on a visit just then, so the second is seen at about 80%
+    at: [0.4, 0.6], // belief from which each is due: it may be out on a visit just then, so the second is seen at about 70%
     wait: 7, apart: 45, after: 110, // s until it sets out once it is due; from one to the other, at least; until its next visit
     flame: {
       grip: 3, // what it takes to make it let go: a flick 1, a rock or a miracle 2, the giant 3

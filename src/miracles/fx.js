@@ -16,6 +16,26 @@ import * as bigExplosion from 'pixelfx/fx/explosions/big-explosion';
 import { fit, sparkle } from 'pixelfx';
 import { TUNING } from './tuning.js';
 
+// ---- the big blast, without the rocks it leaves lying: they all come to rest on one line of the screen, and
+// this ground is seen from above. In the air they are drawn; within LYING px of that line they are not.
+const LYING = 5, CHUNK = 10;
+const quake = {
+  ...bigExplosion,
+  create(o) {
+    const it = bigExplosion.create(o), small = (x0, y0, x1, y1) => x1 - x0 < CHUNK && y1 - y0 < CHUNK && (y0 + y1) / 2 > -LYING;
+    for (const k of Object.keys(it)) if (k.startsWith('draw')) {
+      const draw = it[k];
+      it[k] = function (p, ...more) {
+        const { shade, glow } = p;
+        p.shade = function (x0, y0, x1, y1, f) { if (!small(x0, y0, x1, y1)) shade.call(this, x0, y0, x1, y1, f); };
+        p.glow = function (x, y, r, ...rest) { if (r > CHUNK || y < -LYING) glow.call(this, x, y, r, ...rest); };
+        try { return draw.call(this, p, ...more); } finally { delete p.shade; delete p.glow; }
+      };
+    }
+    return it;
+  },
+};
+
 // ---- small orb glow (pixelfx effect module contract: meta + draw/drawBack(p, t, o))
 const GLOW_D = 2.4;
 const GROUND_LIGHT_Y = Math.round(TUNING.orbs.hover * 8);
@@ -79,7 +99,7 @@ export const FX = {
     palette: ['#14081f', '#2c1250', '#4a2088', '#6f3cc0', '#9a6ee6', '#c6a8f6', '#ece0ff', '#ffffff'],
     sparks: ['#ffffff', '#f0e6ff', '#c8b0ff', '#8a60e0'], seed,
   }],
-  explosion: (seed) => [bigExplosion, { seed, stone: '#5b4a3c' }], // its rocks all land on one line: earth brown, they pass for the crater's rim
+  explosion: (seed) => [quake, { seed, stone: '#5b4a3c' }],
   /** Orb fizzle (not enough power): a small grey puff with no stars. */
   fizzle: (seed) => [poof, {
     palette: ['#2a2a2e', '#45454c', '#64646c', '#8a8a92', '#b4b4ba', '#dcdce0'],

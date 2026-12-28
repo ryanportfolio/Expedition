@@ -52,6 +52,7 @@ import { BUILD_KINDS, BUILD_KEYS, FROM, TABS, tabOf, priceOf, nameOf, blurbOf, i
 const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and seconds they take to close in
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
+const SIGN_REST = 0.7; // sim seconds a full hand rests on the sign to a village before the view goes there
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
@@ -100,6 +101,7 @@ export function create(game) {
   let debugOpen = false, debugScroll = 0;
   let starts = 0;
   let pinned = null; // uiCapture pinned by assignment
+  let carry = null; // { sign, at }: the sign a full hand rests on, and since when; at null once it has gone there
   let resting = null; // { x, y }: where the pointer lay when play began: no tips until it moves
   let news = null; // { title, text, bad, until }
   let stats = null, statsAt = -1;
@@ -729,6 +731,10 @@ export function create(game) {
       const v = camera.worldToView(swat.x, swat.y, swat.z), p = v.sx > 30 && v.sy > 30 && v.sx < display.w - 30 && v.sy < display.h - 30 ? layer.fromView(display, v.sx, v.sy) : null;
       if (p && !onPanel(L, p)) return { kind: 'swish', from: p };
     }
+    if (shipView()?.ready && !shipView().boarding && !scene() && !menu && !build.kind) { // all aboard: the glove taps the ship
+      const h = site('ship'), v = camera.worldToView(h.x, h.y, game.world.seaLevel + 2), p = v.sx > 20 && v.sy > 20 && v.sx < display.w - 20 && v.sy < display.h - 20 ? layer.fromView(display, v.sx, v.sy) : null;
+      if (p && !onPanel(L, p)) return { kind: 'tap', from: p };
+    }
     const step = guide.step;
     if (step !== stepSeen.step) stepSeen = { step, since: time };
     if (!step || (build.kind && step !== 'build') || menu || scene() || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
@@ -985,6 +991,11 @@ export function create(game) {
         judge = null;
       }
       if (dropped) tellJob();
+      // a full hand resting on a sign to a village goes there with what it holds
+      const sign = playing() && !scene() && !menu && game.systems.hand?.state?.held?.length ? hitAt(currentLayout(), pointer()) : null;
+      if (!sign?.startsWith('go:')) carry = null;
+      else if (carry?.sign !== sign) carry = { sign, at: time };
+      else if (carry.at !== null && time - carry.at > SIGN_REST) { carry.at = null; travel(sign.slice(3)); }
       if (playing()) { guide.update(dt); celebrate(); sway(); }
       bands = Math.max(0, Math.min(1, bands + (playing() && scene() ? dt : -dt) / BAND_TIME));
     },

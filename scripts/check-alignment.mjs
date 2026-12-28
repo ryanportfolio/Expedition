@@ -42,6 +42,7 @@ const DT = 1 / 30;
 
 function newGame(seed = 1, { map = true } = {}) {
   const game = createGame({ seed });
+  game.systems.alignment.tuning.turns = 0; // nor does one deed recolour another
   game.systems.alignment.tuning.tired = 0; // a deed counts in full each time here; how they tire of one is in check-rival.mjs
   game.display.setDevice(1920, 1080, 1);
   if (map) {
@@ -549,6 +550,24 @@ function session(seed) {
   check(a === b, 'same seed and acts give the same alignment, belief, LUT steps and conversion');
   check(a !== c, 'a different seed gives a different run (the trace is not trivially constant)');
   check(a.includes('converted'), 'the determinism session reaches the conversion');
+}
+
+// ---------------------------------------------------------------- the last people, and a change of heart
+{
+  const game = newGame(3), al = game.systems.alignment, r = al.ring(), T = al.tuning;
+  T.turns = 1.5; T.splendourPull = 0;
+  run(game, 2);
+  act(game, 'player', -1, r.x, r.y);
+  const red = game.state.beliefMix.scare, all = game.state.belief;
+  act(game, 'player', 0.3, r.x, r.y);
+  check(game.state.beliefMix.scare < red && game.state.belief > all, 'a kind deed after a cruel one turns some of the fear to wonder, and the whole still grows');
+  const before = al.expect('x', 0.5, r.x, r.y), folk = rivalOwned(game).filter((e) => e.kind === 'villager');
+  game.state.belief = 0.85;
+  run(game, 1.5);
+  check(!al.nearly, 'with the village full, 85% is not the end');
+  for (const v of folk.slice(2)) game.world.remove(v.id);
+  run(game, 1.5);
+  check(al.nearly && al.expect('x', 0.5, r.x, r.y) > before, 'with two people left it is: the next deed brings them');
 }
 
 console.log(`check-alignment: ${passes} passed, ${fails.length} failed`);

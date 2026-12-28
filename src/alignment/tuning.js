@@ -42,6 +42,12 @@ export const TUNING = {
   /** The end goes quickly: from `rushFrom` on a deed counts for more and more, up to 1 + `rush` times as much, and from
    * `last` on the next deed they see brings everybody who is left. */
   rushFrom: 0.72, rush: 1.6, last: 0.92,
+  /** So does a village with few people left in it: from the share fewFrom of the most it ever had down to fewTo, `last` comes
+   * down to lastFew and every deed counts for up to 1 + `rush` times as much. */
+  fewFrom: 0.45, fewTo: 0.15, lastFew: 0.8,
+  /** People believe what they saw last: a kind deed turns this many times its worth of fear in the bar into wonder, and a
+   * cruel one wonder into fear. The whole does not change by it. */
+  turns: 1.5,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
   sight: 10,
   /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */

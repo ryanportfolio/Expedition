@@ -534,7 +534,7 @@ const hut = {
   show(c, t) {
     const { hut: h, rock, old } = t.cast;
     const line = rock.held || h.held ? null : { from: rock, to: h };
-    return { bubbles: [[old, [['tale-ball', { r: 6 }], pic('to'), pic('home')]]], glow: rock.held || h.held ? [] : [rock], roll: line };
+    return { bubbles: [[old, [['tale-ball', { r: 6 }], pic('no')]]], glow: rock.held || h.held ? [] : [rock], roll: line };
   },
   focus: (c, t) => t.cast.rock,
   update(c, t, dt) {

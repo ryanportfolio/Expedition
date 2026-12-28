@@ -90,6 +90,7 @@ export function create(game) {
   let known = belief(); // belief as this system last left it
   let reached = beliefStep(known, tuning.steps);
   let tired = {}; // deed -> how tired their people are of it
+  let folk = 0, most = 0, countT = 0; // people in the rival's village, and the most it has had
   let finest = 0; // the most splendid the rival's town has been
   /** Takes up a value written to game.state.belief from outside. */
   const syncBelief = () => {
@@ -174,8 +175,17 @@ export function create(game) {
   }
   const watched = (x, y) => world.query({ kind: 'villager', x, y, r: tuning.sight }).some((v) => v.owner === 'rival' && !(v.hp <= 0) && !(v.dying > 0));
 
+  /** How empty their village is, 0 to 1 (tuning.fewFrom, fewTo). */
+  const empty = () => (most > 0 ? Math.max(0, Math.min(1, (tuning.fewFrom - folk / most) / (tuning.fewFrom - tuning.fewTo))) : 0);
+  /** Belief from which the next deed they see brings over everybody who is left. */
+  const last = () => tuning.last + (tuning.lastFew - tuning.last) * empty();
   /** The last stretch goes quicker and quicker. */
-  const rush = () => 1 + tuning.rush * Math.max(0, Math.min(1, (known - tuning.rushFrom) / (tuning.last - tuning.rushFrom)));
+  const rush = () => 1 + tuning.rush * Math.max(empty(), Math.min(1, (known - tuning.rushFrom) / (tuning.last - tuning.rushFrom)));
+  /** What they saw last colours what they felt before. */
+  function turn(add, kind) {
+    const m = mix(), other = kind === 'impress' ? 'scare' : 'impress', k = Math.min(m[other], add * tuning.turns);
+    m[other] -= k; m[kind] += k;
+  }
   function influence(p, weight) {
     if (converted) return;
     const r = ring();
@@ -198,7 +208,8 @@ export function create(game) {
     if (!(add > 0) || !Number.isFinite(add)) return;
     const how = weight > 0 ? 'impress' : 'scare', before = known;
     tire(key, how);
-    gain(known >= tuning.last ? 1 : add * rush(), how);
+    turn(add, how);
+    gain(known >= last() ? 1 : add * rush(), how);
     if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
 
@@ -276,15 +287,17 @@ export function create(game) {
       const plain = Math.abs(weight) * tuning.beliefGain * awe;
       if (need) return Math.min(1 - known, patience() * Math.max(tuning.needGain, tuning.needMore * plain));
       if (!(weight !== 0) || !watched(x, y)) return 0;
-      return Math.min(1 - known, known >= tuning.last ? 1 : plain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * rush());
+      return Math.min(1 - known, known >= last() ? 1 : plain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * rush());
     },
     /** What the deed would count for now, as a share of a fresh one. */
     worth: (key) => freshness(tiredOf(key), tuning.tired, tuning.tiredLeast),
     /** How much they fear the player just now, 0 to 1. */
     get fear() { let n = 0; for (const o of Object.values(tired)) if (o.side === 'scare' && o.n > n) n = o.n; return Math.min(1, n / tuning.fearFull); },
+    /** One more deed and they all come over. */
+    get nearly() { return !converted && known >= last(); },
     /** True when their people have had enough of this deed for now. */
     jaded: (key) => tiredOf(key) >= tuning.hardened,
-    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired }),
+    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired, most }),
     /** Takes save()'s state back. With null it starts afresh from what game.state holds. */
     load(s) {
       ({ display, lutTimer, converted, sweepT, bank, known, reached, finest } = s ?? {
@@ -292,6 +305,7 @@ export function create(game) {
         reached: beliefStep(belief(), tuning.steps), finest: 0,
       });
       tired = s?.tired ?? {};
+      most = s?.most ?? 0; folk = most; countT = 0;
       ringCache = null;
     },
 
@@ -306,6 +320,11 @@ export function create(game) {
         sweepT += dt;
         if (sweepT >= tuning.sweepInterval) { sweepT = 0; claimRival(); }
         return;
+      }
+      if ((countT -= dt) <= 0) { // the village counts itself once a second
+        countT = 1;
+        folk = game.systems.village?.sim?.village?.('rival') ? world.query({ kind: 'villager' }).filter((v) => v.owner === 'rival' && v.hp > 0 && !(v.dying > 0)).length : most;
+        if (folk > most) most = folk;
       }
       for (const k of Object.keys(tired)) if ((tired[k].n *= Math.pow(0.5, dt / tuning.tiredHalf)) < 0.02) delete tired[k];
       syncBelief();
