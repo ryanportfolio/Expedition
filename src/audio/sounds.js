@@ -360,7 +360,9 @@ const D = {
     s.breath(['lowpass', 900, 0.5, [[300, 1.5]]], { at: 0.85, rise: 0.3, peak: 0.5, end: 1.7, kind: 'brown' }); s.take('water', 0.42, 1.0, 0.62); s.tone('sine', 70, { at: 0.95, a: 0.06, peak: 0.36, end: 0.6, glide: [[44, 0.4]] });
     for (let i = 0; i < 5; i++) s.take('say:hey', 0.22, 1.5 + i * 0.12 + 0.08 * s.r.next(), 0.88 + 0.2 * s.r.next());
   }, 0.25],
-  /** All aboard: a ship's bell, twice two. */
+  /** Ready and waiting: a ship's bell, two strokes. */
+  'ship-bell': [1.9, (s) => { for (const [at, g] of [[0, 0.24], [0.28, 0.17]]) { s.ting(1046, g, 1.5, at); s.ting(1571, g * 0.4, 1.0, at); } }, 0.4],
+  /** All aboard. */
   'ship-call': [2.9, (s) => { // somebody blows a horn: two long notes, breath and all
     for (const [at, g, len] of [[0, 147, 0.85], [0.95, 220, 1.7]]) {
       const f = s.hz(g), e = filter(s.ctx, env(s.ctx, s.dest, s.t + at, { attack: 0.09, peak: 0.34, end: len, hold: len * 0.45 }), s.t + at, 'lowpass', 320, 0.8, [[950, 0.25], [420, len]]);

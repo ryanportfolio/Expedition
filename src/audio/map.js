@@ -14,7 +14,7 @@ export const AUDIO_EVENTS = [
   'building-placed', 'building-complete', 'building-destroyed', 'tree-felled', 'mine-empty', 'villager-died', 'village-converted',
   'tale-open', 'tale-done', 'tale-honk', 'tale-pin',
   'belief-gain', 'child-coming', 'child-born', 'child-grown', 'bucket', 'villager-saved', 'giant-grow',
-  'feast', 'firework', 'nature', 'ship-begin', 'ship-stage', 'ship-ready', 'ship-call', 'aboard', 'ship-sail', 'island-reached', 'landed-ashore',
+  'feast', 'firework', 'nature', 'ship-begin', 'ship-stage', 'ship-ready', 'ship-bell', 'ship-call', 'aboard', 'ship-sail', 'island-reached', 'landed-ashore',
   'reaction', 'migrants-leave', 'migrants-arrive', 'town-want',
   'rival-come', 'rival-beaten', 'rival-away', 'rival-act',
 ];
@@ -143,7 +143,7 @@ export function mapEvent(type, p = {}, world) {
       const sound = p.phase === 'over' ? 'storm-over' : p.phase === 'warn' ? { blizzard: 'blizzard', dryWind: 'dryWind', eruption: 'volcano-warn' }[p.kind] : p.kind === 'eruption' ? 'volcano-roar' : null;
       return sound ? req(sound, sound === 'storm-over' ? 0.4 : 0.75, 0.5, null, type) : null;
     }
-    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-call': return req(type, type === 'ship-call' ? 0.45 : 0.8, 0.5, where(world, p), type);
+    case 'ship-begin': case 'ship-stage': case 'ship-ready': case 'ship-bell': case 'ship-call': return req(type, type === 'ship-call' ? 0.45 : type === 'ship-bell' ? 0.4 : 0.8, 0.5, where(world, p), type);
     case 'aboard': return req(type, 0.4, 0.5, where(world, p), type);
     case 'ship-sail': return req(type, 0.8, 0.5, null, type);
     case 'island-reached': return req(type, 0.5, 0.5, null, type, { delay: 8 });

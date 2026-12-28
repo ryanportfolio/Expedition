@@ -1987,6 +1987,14 @@ export function createVillageSim(game) {
       return true;
     },
     buildingOn,
+    /** The way from the other village's middle to the player's, as tiles, or null. */
+    wayOver() {
+      if (!villages.rival) return null;
+      const [a, b] = ['rival', 'player'].map((o) => (villages[o].gate ??= gateOf(villages[o])));
+      return a < 0 || b < 0 ? null : paths.find(a, b);
+    },
+    /** Everybody still on the way has arrived. */
+    allOver() { for (const v of world.query({ kind: 'villager' })) if (v.migrant && !v.migrant.back) arrive(v); },
     /** People on their way over, not yet arrived. */
     get travellers() { return groups.reduce((n, g) => n + g.left, 0); },
     buildingAt, dropPlace, handSource, handTake, handSink, handPut, canGodBuild, godBuild, lendHand,

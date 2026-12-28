@@ -249,7 +249,7 @@ export function drawEdge(c, r, side, who, hot) {
   paper(c, r, { rule: false });
   if (hot) round(c, r.x + 2, r.y + 2, r.w - 4, r.h - 5, 3, PAPER[4]);
   const x = side === 'left' ? r.x + 13 : r.x + 5;
-  if (who === 'ship') picture(c, getSprite('ship', { stage: 4, sail: true, mark: 'calm', flap: 1 }), x, r.y + 2, [104, 56, 20, 16]);
+  if (who === 'ship') picture(c, halved(halved(halved(getSprite('ship', { stage: 4, sail: true, mark: 'calm', flap: 1 })))), x - 3, r.y + 1, [1, 1, 25, 18]);
   else picture(c, getSprite('house', { owner: who === 'rival' ? 'rival' : 'player', stage: 'done', ...(who === 'home' ? { look: 1 } : {}) }), x, r.y + 3, who === 'rival' ? [19, 0, 20, 14] : [10, 7, 20, 14]);
   text(c, EDGE_LABEL[who], x + 23, r.y + 6, INK[1]);
   icon(c, side, side === 'left' ? r.x + 5 : r.x + r.w - 9, r.y + 6);

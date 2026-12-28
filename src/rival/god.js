@@ -10,7 +10,7 @@
 //   shy     startled: throws itself up, drops everything, runs
 //   stun    swatted: tumbles through the air and lies there. For that long it is a thing in the world
 //           (kind 'glove') the hand can pick up and throw
-//   bow, guest, sail   its village is won (after.js)
+//   film, guest, sail   its village is won (after.js)
 //
 // All of it is plain data in `s`, so a save is a copy of it. Random draws come from a stream of its own,
 // seeded without a draw from game.rng, so a game without it plays out the same. It only stirs while
@@ -454,7 +454,7 @@ export function createGod(game) {
     },
     prank(dt) { s.t += dt; if (s.prank.id !== 'hello' && s.prank.id !== 'gift') c.alarm(); pranks.step(dt); },
     leave(dt) { s.t += dt; away(dt); },
-    bow: after.bow, guest: after.guest, sail: after.sailing, gone() {},
+    film: after.film, bow: after.stay, guest: after.guest, sail: after.sailing, gone() {},
   };
 
   function wake() {
@@ -472,6 +472,8 @@ export function createGod(game) {
     pranks: pranks.list,
     /** Sends it over now, for `id` or whatever it fancies. False when it cannot. */
     visit(id) { if (s.mode === null && !wake()) return false; if (s.mode !== 'home') return false; return visit(id); },
+    /** What the scene of the win wants of it (after.js). */
+    cue: after.cue,
     beat, scare,
     get bold() { return bold(); },
     middle,

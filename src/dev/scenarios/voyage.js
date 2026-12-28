@@ -51,9 +51,11 @@ export default async function voyage(t, game) {
   const aboard = V.ship.state.aboard.length;
   t.assert(aboard >= 8 && world.island === 1, `${aboard} settlers on the way to island ${world.island}`);
   until(() => !V.atSea, 20);
-  until(() => V.ship.state?.phase === 'landing' && V.ship.state.aboard.length < aboard - 3, 30);
+  t.assert(until(() => V.ship.state?.phase === 'landing', 12), 'the ship comes in');
+  t.step(3);
+  t.assert(V.flag && people() >= aboard, `they stand on the beach and a flag goes up (${people()} people)`);
   await t.shot('landing');
-  t.assert(until(() => !st.scene, 60) && people() >= aboard && cs.entity, `everybody goes ashore (${people()} people)`);
+  t.assert(until(() => !st.scene, 6) && people() >= aboard && cs.entity, `everybody goes ashore (${people()} people)`);
   t.step(1);
   t.assert(game.systems.ui.last?.play, 'and the panels are back');
 

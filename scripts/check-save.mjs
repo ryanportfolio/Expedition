@@ -174,8 +174,17 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   run(a, 5);
   a.state.screen = 'play';
   a.state.belief = 1;
-  run(a, 60);
   const f = a.systems.voyage.feast;
+  for (const [secs, phase] of [[2, 'theirs'], [5, 'coming']]) { // saved while it is filmed: the loaded game is at the feast, with everybody there
+    run(a, secs);
+    check(f.state?.phase === phase && a.state.scene === 'win', `${secs} s on it is ${phase} (${f.state?.phase})`);
+    const c = untold(createGame({ seed: 1 }));
+    c.state.screen = 'play';
+    restore(c, JSON.parse(save(a)));
+    run(c, 0.5);
+    const at = c.systems.voyage.feast.state;
+    check(at?.phase === 'feast' && at.places.size > 8 && c.systems.village.sim.travellers === 0 && !c.state.scene, `loaded there, the feast is on (${at?.phase}, ${at?.places.size} guests)`);
+  }
   for (let i = 0; i < 60 && f.state?.phase !== 'feast'; i++) run(a, 1);
   run(a, 8);
   check(f.state?.phase === 'feast' && f.state.places.size > 8, `the feast is on (${f.state?.phase}, ${f.state?.places.size} guests)`);

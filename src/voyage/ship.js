@@ -1,11 +1,14 @@
 // The ship to the next island, from its keel to its landing.
 //
 //   building   people come down to the jetty by themselves, a few at a time, and hammer at it
-//   ready      the sail is set and glows. The player may take as long as they like: villagers set down on
+//   ready      the sail is set and glows, its bell rings now and then, somebody on the jetty holds up a map and
+//              the giant waves its way. The player may take as long as they like: villagers set down on
 //              the ship go aboard, and a click on it, or the giant sent there, calls everybody
 //   boarding   people walk out along the jetty, the giant leaps over; another click calls it off
 //   leaving    it sails out while those who stay wave; then the view goes dark (crossing.js)
-//   arriving   the new island: it comes in, landing: giant and people go ashore, gone: it sails off
+//   arriving   the new island: it comes in while the view flies ahead over the land
+//   landing    everybody is on the beach already; the giant leaps after them, they cheer, a flag goes up
+//   gone       it sails off
 //
 // People aboard are no longer in the world: `aboard` keeps what is worth keeping of each (KEPT). The sim
 // is only asked to walk them to the beach (send); the jetty and the deck are this module's.
@@ -14,13 +17,16 @@ import { glow } from '../miracles/paint.js';
 import { DECK, GIANT_AT, MAST_AT, beam } from '../art/painters/ship.js';
 import { spriteInView } from '../render/renderer.js';
 import { findHarbour, BERTH } from './harbour.js';
+import { clearing } from './shots.js';
 
 const BUILD = 130; // seconds with enough hands
 const CREW = 4, SHIFT = 11; // carpenters at a time, and seconds each hammers before going home
 export const SEATS = 26; // settlers it takes
 const WALK = 1.7, GATE = 0.4; // tiles/s on the jetty, seconds between two setting foot on it
 const CALL_MAX = 50; // seconds of boarding after which it sails with those it has
-const LEAP = 0.95, OUT = 7, IN = 5; // seconds: the giant's leap, sailing out, coming in
+const LEAP = 0.95, OUT = 7; // seconds: the giant's leap, sailing out
+export const IN = 5.2, LANDING = 5.6; // seconds: coming in, and the scene on the beach
+const BELL = 15, WAVE = 24, SHOW = 45; // seconds between two rings of the bell, two waves of the giant; and that one person holds the map
 /** Fields of a villager that go along; ids among them are mended on landing. */
 const KEPT = ['name', 'age', 'sex', 'look', 'trait', 'hunger', 'mate', 'mum', 'dad', 'job'];
 const ID = -9600000;
@@ -84,6 +90,7 @@ export function createShip(game, { onGone, onSail, onLanded }) {
       letGo(v);
       return false;
     });
+    if (s.phase === 'ready') showMap(dt);
     if (s.phase === 'building' && s.hands.length < CREW && (s.gate -= dt) <= 0) {
       s.gate = 1.5;
       const taken = new Set(s.hands.map((o) => o.slot)), slot = [0, 1, 2, 3].find((k) => !taken.has(k)), on = new Set(s.hands.map((o) => o.id));
@@ -92,6 +99,25 @@ export function createShip(game, { onGone, onSail, onLanded }) {
       if (v) s.hands.push({ id: v.id, slot, step: 0, t: 0 });
     }
     return busy;
+  }
+
+  /** While it waits, somebody stands on the jetty with the map to the next island over their head. */
+  function showMap(dt) {
+    const h = harbour(), b = beach(h), o = s.crier, v = o && world.get(o.id);
+    if (v && free(v)) {
+      if (o.step === 0) { const there = toBeach(v, o); if (there === null) { letGo(v); s.crier = null; } else if (there) o.step = 1; return; }
+      if (o.step === 1) { if (step(v, h.x + 1.7, b.y, dt)) o.step = 2; return; }
+      v.wait = 1; v.react = null; v.pose = 'cheer'; v.facing = Math.floor(o.t / 4) % 2 ? 'sw' : 'se';
+      if ((o.t += dt) < SHOW) return;
+      s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 });
+      s.crier = null;
+      return;
+    }
+    s.crier = null;
+    if ((s.gate -= dt) > 0) return;
+    s.gate = 3;
+    const next = world.query({ kind: 'villager', x: b.x, y: b.y, r: 40 }).filter((q) => free(q) && !q.carry && !q.byHand && q.job !== 'child' && !s.hands.some((o) => o.id === q.id)).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y) || p.id - q.id)[0];
+    if (next) s.crier = { id: next.id, step: 0, t: 0 };
   }
 
   // ---- aboard
@@ -112,6 +138,24 @@ export function createShip(game, { onGone, onSail, onLanded }) {
     v.was = r.was;
     return v;
   }
+  /** Everybody goes ashore round the place where the flag will stand; the giant is still in the air. */
+  function disembark() {
+    const h = harbour(), b = beach(h), S = sim(), trees = world.query({ kind: 'tree', x: b.x, y: b.y, r: 14 });
+    const open = (x, y) => S.paths.walkable(Math.floor(x), Math.floor(y)) && !S.buildingOn(Math.floor(x), Math.floor(y)) && !trees.some((t) => Math.hypot(t.x - x, t.y - y) < 0.7);
+    const f = clearing(world, open, { x: b.x - 2.5, y: b.y }, 3, 5, 0.25), z0 = world.heightAt(f.x, f.y);
+    const free = (x, y) => open(x, y) && Math.abs(world.heightAt(x, y) - z0) <= 2;
+    s.flag = f;
+    s.down = { x: f.x + 1.9, y: f.y - 1.9 };
+    if (!free(s.down.x, s.down.y)) s.down = [[-1.9, 1.9], [0, -2.6], [-2.6, 0], [0, 0.9]].map(([x, y]) => ({ x: f.x + x, y: f.y + y })).find((p) => free(p.x, p.y)) ?? { ...b };
+    const seats = [];
+    for (let q = 1.5; q < 7 && seats.length < s.aboard.length; q += 0.9) for (let k = 0, n = Math.floor(q * 6); k < n; k++) {
+      const a = 0.8 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (6.2832 / n), x = f.x + Math.cos(a) * q, y = f.y + Math.sin(a) * q; // the side toward the view first
+      if (free(x, y) && Math.hypot(x - s.down.x, y - s.down.y) > 1.5) seats.push({ x, y });
+    }
+    const list = s.aboard.splice(0).map((r, k) => { const p = seats[k] ?? b; return ashore(r, p.x, p.y, world.heightAt(p.x, p.y)); });
+    mend(list);
+    for (const v of list) { v.wait = LANDING; S.feel(v, s.down.x, s.down.y, [['point', LEAP + 0.3, v.id % 4 ? null : 'wonder'], ['cheer', 2.2 + (v.id % 4) * 0.2, v.id % 3 ? null : 'heart'], ['wave', 2, v.id % 5 ? null : 'note']]); }
+  }
   /** Families find each other again: who was whom, under the new ids. */
   function mend(list) {
     const now = new Map(list.map((v) => [v.was, v.id]));
@@ -121,6 +165,7 @@ export function createShip(game, { onGone, onSail, onLanded }) {
   function call() {
     const b = beach(harbour()), n = SEATS - s.aboard.length;
     s.phase = 'boarding'; s.t = 0; s.gate = 0;
+    if (s.crier) { const v = world.get(s.crier.id); if (v && s.crier.step) s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 }); s.crier = null; }
     s.queue = world.query({ kind: 'villager' }).filter((v) => free({ ...v, inside: 0 })).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y) || p.id - q.id).slice(0, n).map((v) => ({ id: v.id, step: 0 }));
     s.giant = 'called';
     if (giant()) game.systems.creature.dance(b.x, b.y, 90); else s.giant = 'aboard';
@@ -228,6 +273,7 @@ export function createShip(game, { onGone, onSail, onLanded }) {
   // ---- drawing
 
   const items = Array.from({ length: SEATS + 2 }, (_, k) => ({ id: ID - k, x: 0, y: 0, z: 0, sprite: null, sortDepth: 0, flipX: false }));
+  const paper = { id: ID - 80, x: 0, y: 0, z: 0, sprite: null, sortDepth: 0, flipX: false };
   // places on the deck: along both rails, clear of the giant astern and of the sail
   const SPOTS = [];
   for (const u of [2.9, 2.2, 0.6, 0, -0.5]) for (const k of [0.62, -0.6, 0.1]) if (!(u === 0 && k === 0.1) && !(u === 0.6 && k !== 0.62)) SPOTS.push([u, k * beam(u)]);
@@ -257,6 +303,12 @@ export function createShip(game, { onGone, onSail, onLanded }) {
         }
       } });
     }
+    const crier = s.phase === 'ready' && s.crier?.step === 2 ? world.get(s.crier.id) : null;
+    if (crier) { // the map, over the head of whoever holds it
+      const e = game.motion.enabled ? game.motion.at(crier) : crier;
+      Object.assign(paper, { x: e.x, y: e.y, z: e.z + 1.9 + Math.sin(game.clock.time * 5) * 0.12, sprite: getSprite('sea-map'), sortDepth: e.x + e.y + 0.6 });
+      ctx.list.push(paper);
+    }
     for (const x of [-3.2, 3.4]) ctx.list.push({ id: ID - 92 + x, x: p.x, y: p.y, z, sortDepth: D + 0.96, draw: (q) => { const l = q.toView(p.x + x, p.y + (x < 0 ? 0.6 : 0.2), z + 3.4), n = game.renderer.light.now.lamps; if (n > 0.05 && stage() >= 3) glow(q, l.vx, l.vy, 16, 13, (120 * n) | 0, (76 * n) | 0, (24 * n) | 0); } }); // lamps at both ends
   }
 
@@ -275,9 +327,11 @@ export function createShip(game, { onGone, onSail, onLanded }) {
       return true;
     },
     call() { if (s?.phase === 'ready') call(); },
+    /** Enough of the way in: on to the beach. */
+    hurry() { if (s?.phase === 'arriving') s.t = Math.max(s.t, IN); else if (s?.phase === 'landing') s.t = Math.max(s.t, LANDING); },
     /** Comes in to a new island with `aboard` and the giant on deck. */
     arrive(aboard) {
-      s = { phase: 'arriving', t: 0, progress: 1, off: 11, hands: [], aboard, queue: [], gate: 0, giant: giant() ? 'aboard' : 'down', leap: null, rock: 0, landed: [] };
+      s = { phase: 'arriving', t: 0, progress: 1, off: 11, hands: [], aboard, queue: [], gate: 0, giant: giant() ? 'aboard' : 'down', leap: null, rock: 0 };
     },
     clear() { if (s && giant()) giant().sortDepth = undefined; s = null; },
     save: () => s,
@@ -295,6 +349,10 @@ export function createShip(game, { onGone, onSail, onLanded }) {
         s.progress = Math.min(1, s.progress + (dt / BUILD) * (0.3 + 0.7 * Math.min(1, busy / 3)));
         if (stage() !== was) { const p = spot(); game.motion.dust?.(p.x - 2, p.y + 1, sea(), { n: 6 }); events.emit('ship-stage', { stage: stage(), ...p }); }
         if (s.progress >= 1) { s.phase = 'ready'; s.t = 0; events.emit('ship-ready', spot()); }
+      } else if (s.phase === 'ready') {
+        const p = spot(), each = (n, from) => Math.floor((s.t - from) / n) !== Math.floor((s.t - dt - from) / n);
+        if (each(BELL, 4)) events.emit('ship-bell', p);
+        if (each(WAVE, 2)) game.systems.creature?.beckon?.(p.x, p.y, WAVE - 2);
       } else if (s.phase === 'boarding') {
         people(dt);
         const g = giant(), b = beach(harbour());
@@ -317,19 +375,10 @@ export function createShip(game, { onGone, onSail, onLanded }) {
         const k = Math.min(1, s.t / IN);
         s.off = 11 * (1 - k) ** 2;
         rides();
-        if (k >= 1) { s.phase = 'landing'; s.t = 0; }
+        if (k >= 1) { s.phase = 'landing'; s.t = 0; disembark(); if (giant() && s.giant === 'aboard') { const g = giant(); s.giant = 'leap'; s.leap = { t: 0, x: g.x, y: g.y, z: g.z }; g.sortDepth = undefined; } events.emit('ashore', { ...s.flag }); }
       } else if (s.phase === 'landing') {
-        const h = harbour(), b = beach(h), g = giant();
-        if (s.giant === 'aboard' && s.t > 0.5) { s.giant = 'leap'; s.leap = { t: 0, x: g.x, y: g.y, z: g.z }; g.sortDepth = undefined; }
-        else if (s.giant === 'aboard') rides();
-        else if (s.giant === 'leap' && leap(dt, { x: b.x - 1, y: b.y, z: world.heightAt(b.x - 1, b.y) })) { s.giant = 'down'; game.systems.creature.rest(); }
-        if (s.giant === 'down' && s.aboard.length && (s.gate -= dt) <= 0) {
-          s.gate = GATE;
-          const v = ashore(s.aboard.shift(), h.x + 3.5, b.y, planks());
-          s.landed.push(v.id);
-          s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 });
-        }
-        if (s.giant === 'down' && !s.aboard.length && !s.hands.length) { mend(s.landed.map((id) => world.get(id)).filter(Boolean)); s.phase = 'gone'; s.t = 0; onLanded(); }
+        if (s.giant === 'leap' && leap(dt, { ...s.down, z: world.heightAt(s.down.x, s.down.y) })) { s.giant = 'down'; if (giant()) game.systems.creature.dance(s.down.x, s.down.y, LANDING - 2); }
+        if (s.t >= LANDING && s.giant === 'down') { s.phase = 'gone'; s.t = 0; onLanded(); }
       } else if (s.phase === 'gone') {
         s.off = 0.2 * s.t * s.t;
         if (s.off > 26) s = null;
