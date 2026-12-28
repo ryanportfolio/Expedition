@@ -80,8 +80,7 @@ export function pickReach(world, camera, sx, sy, filter, near, { scale = 3, keep
     if (!T.small.includes(e.kind) || !filter(e)) continue;
     const b = entityBox(e, camera, T, world.drawnAt?.(e) ?? e);
     const d = Math.hypot(Math.max(b.x0 - sx, 0, sx - b.x1), Math.max(b.y0 - sy, 0, sy - b.y1));
-    if (d > reach) continue;
-    const score = d - (e.id === keepId ? stick : 0);
+    const score = d - (e.id === keepId ? stick : 0); // the one outlined also stays in reach that much longer
     if (score < bd || (!best && score <= bd)) { best = e; bd = score; }
   }
   return best;
