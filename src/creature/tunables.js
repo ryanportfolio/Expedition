@@ -7,10 +7,12 @@ export const CREATURE = {
   thinkTime: 0.8, // seconds it stands and looks at what it has chosen before it sets off
   decisionInterval: 0.6, // seconds of idle between finishing one action and choosing the next
   // After a deed it looks to the player: what they do now is about that deed. It waits longer, up to
-  // reviewMax, while the hand is within reviewReach tiles of it, then once it is told, for toldTime.
+  // reviewMax, while the hand is over it (reviewSide px to either side, reviewUp px up from its feet),
+  // then once it is told, for toldTime.
   reviewTime: 2.6,
   reviewMax: 6,
-  reviewReach: 3.5,
+  reviewSide: 48,
+  reviewUp: 110,
   toldTime: 1.3,
   noteTime: 1.8, // seconds a heart or a cloud floats over it
   likingFull: 0.4, // a learned score this high or low shows as liking or loathing it completely

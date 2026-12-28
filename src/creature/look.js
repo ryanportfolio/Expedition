@@ -46,7 +46,7 @@ const HURT = [[0, 0], [0.25, 0.25], [0.6, 1], [0.95, 2]];
 // Looping poses: keyframes, seconds per loop, sprites per keyframe.
 const LOOP = {
   idle: [4, 3.6, 2], sleep: [4, 4.4, 4], water: [4, 1, 3], play: [6, 1.6, 4], poop: [3, 1.2, 2], happy: [4, 0.9, 3],
-  think: [4, 1.8, 2], ask: [4, 1.4, 2], wave: [4, 1, 4], scratch: [4, 1.6, 4], watch: [8, 5.6, 3], stretch: [4, 2.2, 3], grump: [4, 1.6, 2], dance: [8, 1.7, 3], build: [4, 0.9, 5],
+  think: [4, 1.8, 2], ask: [4, 1.5, 4], offer: [4, 1.1, 4], wave: [4, 1, 4], scratch: [4, 1.6, 4], watch: [8, 5.6, 3], stretch: [4, 2.2, 3], grump: [4, 1.6, 2], dance: [8, 1.7, 3], build: [4, 0.9, 5],
 };
 const GAITS = new Set(['walk', 'haul', 'weak']);
 const STEP = { id: 'step', pose: 'walk', ph: 6.5, dir: 'h' }; // one foot lifted: a turn on the spot
@@ -135,7 +135,7 @@ export function createLook(game) {
       }
       if (LOOP[verb]) return loop(verb, clip?.id === verb ? clipT : 0);
     }
-    if (pose === 'think' || pose === 'ask' || pose === 'wave') return loop(pose, clip?.id === pose ? clipT : 0);
+    if (pose === 'think' || pose === 'ask' || pose === 'offer' || pose === 'wave') return loop(pose, clip?.id === pose ? clipT : 0);
     if (after) return { id: `after-${after.verb}`, pose: AFTER[after.verb].pose, ph: quant(keyAt(AFTER[after.verb].keys, after.t), 4), bare: true };
     if (turnT > 0) return STEP;
     return fidget();

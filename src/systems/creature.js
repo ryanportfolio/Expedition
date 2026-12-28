@@ -639,7 +639,7 @@ export function create(game) {
   function begin(o) {
     const { verb } = act;
     if (o) act.from = { x: o.x, y: o.y };
-    if (act.key === 'play:villager') facing = `s${facing[1]}`;
+    if (verb === 'play' || verb === 'sleep' || verb === 'poop') facing = `s${facing[1]}`;
     if (verb === 'eat' && o?.kind === 'villager') hold(o);
     if (verb === 'throw') {
       if (o.kind === 'tree') { act.rooted = !o.uprooted; o.uprooted = true; }
@@ -826,7 +826,9 @@ export function create(game) {
 
   function runAction(dt) {
     if (act.phase === 'think') {
-      setPose('think');
+      // what it was praised for it starts with a hop, what it was scolded for with folded arms
+      const like = liking(act.key);
+      setPose(like >= 0.35 ? 'happy' : like <= -0.15 ? 'grump' : 'think');
       if ((act.t -= dt) <= 0) act.phase = 'walk';
       return;
     }
@@ -895,6 +897,7 @@ export function create(game) {
     const doing = kind === 'slap' && act && act.key !== 'tether' ? act.key : null;
     if (doing && !act.recorded) { brain.recordAction(doing, time); act.recorded = true; }
     const about = review?.key ?? null;
+    if (about) brain.completeAction(about, {}, time); // however long it has waited, the lesson counts in full
     const r = brain.feedback(kind, typeof p.strength === 'number' ? p.strength : 1, time);
     if (about) r.judged = about;
     if (kind === 'slap' && (doing ?? r.judged)) paused.set(doing ?? r.judged, time + T.slapPause);
@@ -957,7 +960,7 @@ export function create(game) {
     heedSite();
     if (act) runAction(dt);
     else if (time < hello) { facing = 'se'; setPose('wave'); }
-    else if (review && waitForWord()) setPose('ask');
+    else if (review && waitForWord()) setPose(review.near ? 'offer' : 'ask');
     else if (wait > 0) { wait -= dt; setPose('idle'); }
     else decide();
     if (poseOverride && time < poseOverride.until) setPose(poseOverride.pose);
@@ -971,8 +974,12 @@ export function create(game) {
 
   /** Stands and looks to the player, longer while the hand is close, then gets on. */
   function waitForWord() {
-    const h = game.systems.hand?.state;
-    if (h && game.input.pointer.inside && Math.hypot(h.x - entity.x, h.y - entity.y) < T.reviewReach) review.until = Math.min(review.max, Math.max(review.until, time + 0.6));
+    const h = game.systems.hand?.state, dx = (h?.x ?? 0) - entity.x, dy = (h?.y ?? 0) - entity.y;
+    const here = !!h && game.input.pointer.inside;
+    // the pointer is on its body or its head, which on screen lies over ground further up the picture
+    review.near = here && Math.abs(dx - dy) * 16 < T.reviewSide && (dx + dy) * 8 > -T.reviewUp && (dx + dy) * 8 < 16;
+    if (here && Math.abs(dx - dy) > 0.6) facing = dx > dy ? 'se' : 'sw'; // holds its head out on the hand's side
+    if (review.near) review.until = Math.min(review.max, Math.max(review.until, time + 0.6));
     if (time < review.until) return true;
     review = null; wait = 0;
     return false;
@@ -990,6 +997,10 @@ export function create(game) {
   /** What floats up over its head when it is taught something, each note once and a little apart. */
   function drawNotes(ctx) {
     const at = game.motion?.enabled ? game.motion.at(entity) : entity, p = ctx.toView(at.x, at.y, at.z), crown = entity.sprite?.crown ?? [0, -60];
+    if (review) { // an empty heart beats there until a stroke fills it, or it gives up hoping
+      const beat = Math.floor((time - lastDeed.at) * 4) % 2;
+      if (review.until - time > 0.5 || beat) ctx.blit(getSprite('giant-note', { kind: 'want' }), p.vx + crown[0] - 24, p.vy + crown[1] - 2 - beat, false, ctx.lut);
+    }
     for (const n of notes) {
       // to the left of its head: its thoughts are on the right
       const t = (time - n.t) / T.noteTime, y = Math.round(p.vy + crown[1] + 12 - 22 * (1 - (1 - t) ** 3)), x = p.vx + crown[0] - (n.key ? 46 : 24);
@@ -1011,7 +1022,7 @@ export function create(game) {
     if (!entity || !live(entity)) return;
     const lean = leaning(), size = sizeNow();
     if (bed && ctx?.list) ctx.list.push({ id: -1, x: bed.x, y: bed.y, z: world.heightAt(bed.x, bed.y), sortDepth: bed.x + bed.y - 1.4, sprite: getSprite('giant-bed', { lean: leanStep(lean) < 0 ? -1 : 0 }) });
-    if (notes.length && ctx?.overlay) ctx.overlay(drawNotes);
+    if ((notes.length || review) && ctx?.overlay) ctx.overlay(drawNotes);
     const frame = frameNow();
     // The renderer pushes the entity itself into the draw list; its `lut` field is the item's LUT.
     const drawn = game.motion?.enabled ? look.opts(entity, facing, leanStep(lean), size, loadNow()) : null;

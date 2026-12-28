@@ -8,7 +8,8 @@
 //              look: [x, y], blink, night, dir?, to?, toPh?, toDir?, mix?, arms?, armsPh?, bare? }
 //   dung     {}                          what it leaves behind; feeds fields
 //   giant-bed { lean }                   the nest of straw and moss it sleeps in
-//   giant-note { kind: 'heart'|'frown'|'up'|'grow' }  what floats up from it when it is taught
+//   giant-note { kind }  what floats by its head: 'want' (hollow heart: it hopes for a stroke), 'heart', 'frown',
+//              'up', 'down', 'spark' when it is taught, 'grow'
 //
 //   ph      position in the pose, 0 to CREATURE_FRAMES[pose], fractional (`frame` is the same, whole)
 //   night   eyes and cracks shine like lit windows
@@ -27,7 +28,7 @@ import { W, H, OX, OY, STONE, GLOW, lerp, add, reach, newCanvas, put, mark, owne
 
 export const CREATURE_FRAMES = Object.freeze({
   idle: 4, walk: 8, eat: 5, throw: 5, smash: 5, haul: 8, water: 4, play: 6, sleep: 4, poop: 3, weak: 8, happy: 4, hurt: 3,
-  think: 4, ask: 4, wave: 4, scratch: 4, watch: 8, build: 4, uproot: 4, stomp: 4, dance: 8, load: 2, grump: 4, stretch: 4,
+  think: 4, ask: 4, offer: 4, wave: 4, scratch: 4, watch: 8, build: 4, uproot: 4, stomp: 4, dance: 8, load: 2, grump: 4, stretch: 4,
 });
 export const CREATURE_CONTACT = Object.freeze(Object.fromEntries(Object.keys(CREATURE_FRAMES).map((p) => [p, p === 'sleep' ? 'seat' : 'feet'])));
 /** How big it is drawn at each size. It is born small and grows with good work. */
@@ -53,8 +54,10 @@ const LOOPS = {
   idle(p) { const b = 0.5 - 0.5 * wave(p, 4, 0.25); return { root: [0, 0.8 - 1.6 * b], head: [0, -0.6 * b], rA: [-8 - b, 24], rB: [7 + b, 24], mouth: 'smile' }; },
   // chin on fist, looking at what it means to do
   think(p) { return { head: [2, 1], tilt: 0.1, hB: [15, -46], poleB: [0.3, 1], front: 'B', mouth: 'flat', brow: 1, sprout: 0.5 + 0.4 * wave(p, 4), look: [1, 0], rA: [-2, 21] }; },
-  // looks up at the player: was that good?
-  ask(p) { const b = Math.abs(wave(p, 8)); return { root: [0, -b], lean: -0.05, head: [-1, -1.5 - b], tilt: -0.12 + 0.06 * wave(p, 4), hA: [-6, -30], hB: [10, -30], poleA: [-1, 0.5], poleB: [1, 0.5], front: 'AB', eyes: 'wide', look: [0, -1], mouth: 'smile', sprout: 1 }; },
+  // stoops with its hands on its knees and holds out its head, eyes up, sprout wagging: was that good?
+  ask(p) { const b = Math.abs(wave(p, 4)); return { root: [-2, 7 - b], lean: 0.34, head: [3, 6 - b], tilt: 0.12 + 0.05 * wave(p, 4), hA: [-10, -15], hB: [19, -16], poleA: [-1, -0.3], poleB: [1, -0.3], front: 'AB', eyes: 'wide', look: [0, -1], mouth: 'smile', sprout: 0.55 + 0.45 * wave(p, 1), fA: [-13, 0], fB: [10, 0] }; },
+  // the hand is close: shuts its eyes and pushes its head into it
+  offer(p) { const b = wave(p, 4); return { root: [0, 8], lean: 0.42, head: [5 + b, 4 - 1.2 * Math.abs(b)], tilt: 0.2 + 0.09 * b, hA: [-8, -14], hB: [21, -15], poleA: [-1, -0.3], poleB: [1, -0.3], front: 'AB', eyes: 'glad', mouth: 'smile', sprout: 0.5 + 0.5 * wave(p, 1), blush: true, fA: [-13, 0], fB: [10, 0] }; },
   wave(p) { return { lean: -0.04, tilt: 0.1, hB: [30 + 5 * wave(p, 2), -66 + 1.5 * wave(p, 1)], poleB: [1, 0.4], eyes: 'glad', mouth: 'grin', sprout: 1, blush: true }; },
   scratch(p) { return { head: [-1, 0], tilt: -0.14, hA: [-16 + 2 * wave(p, 1), -63 + 1.5 * wave(p, 1, 0.25)], poleA: [-1, 0.2], front: 'A', eyes: 'half', mouth: 'flat', sprout: 0.4 + 0.4 * wave(p, 1) }; },
   // a butterfly dances round it and settles on its raised fist
@@ -494,10 +497,11 @@ const NOTES = {
   frown: ['..kkkkk..', '.kbbbbbk.', 'kbbbbbbck', 'kbkbbkbck', 'kbbbbbbck', 'kbbkkkbck', 'kbkbbbkck', '.kcccck..', '..kkkk...'],
   up: ['....k....', '...kgk...', '..kGggk..', '.kGgggdk.', 'kkkGgdkkk', '..kGgdk..', '..kGgdk..', '..kkkkk..'],
   down: ['..kkkkk..', '..kRrsk..', '..kRrsk..', 'kkkRrskkk', '.kRrrrsk.', '..kRrsk..', '...ksk...', '....k....'],
+  want: ['.kkk.kkk.', 'kwwkkwwwk', 'kw.....wk', 'kw.....wk', '.kw...wk.', '..kw.wk..', '...kwk...', '....k....'],
   spark: ['.k.k.', 'khkhk', 'khhhk', '.khk.', '..k..'],
   grow: ['....k....', '...kyk...', '...kyk...', 'kkkkyykkk', 'kyyyyyyyk', '.kyyyyyk.', '..kyyyk..', '.kyykyyk.', '.kkk.kkk.'],
 };
-const NOTE_KEY = { k: ['ui-ink', 0], H: ['rose', 7], h: ['rose', 5], d: ['rose', 3], b: ['lightning', 5], c: ['lightning', 3], G: ['heal', 6], g: ['heal', 5], R: ['fire', 5], r: ['fire', 3], s: ['fire', 2], y: ['fire', 6] };
+const NOTE_KEY = { k: ['ui-ink', 0], H: ['rose', 7], h: ['rose', 5], d: ['rose', 3], b: ['lightning', 5], c: ['lightning', 3], G: ['heal', 6], g: ['heal', 5], R: ['fire', 5], r: ['fire', 3], s: ['fire', 2], y: ['fire', 6], w: ['rose', 7] };
 NOTE_KEY.d = ['rose', 3];
 function paintNote({ kind = 'heart' } = {}) {
   const rows = NOTES[kind], w = rows[0].length, s = createSprite(w, rows.length, w >> 1, rows.length - 1);

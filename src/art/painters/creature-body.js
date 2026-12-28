@@ -9,7 +9,8 @@ import { idx } from '../palette.js';
 export const W = 160, H = 136, OX = 80, OY = 124;
 const LIGHT = [-0.52, -0.66, 0.54]; // towards the light: up, left and out of the picture
 
-export const STONE = (s) => idx('creature-hide', Math.max(0, Math.min(7, s)));
+const HIDE = idx('creature-hide', 0);
+export const STONE = (s) => HIDE + Math.max(0, Math.min(7, Math.round(s)));
 export const GLOW = (s) => idx('creature-accent', Math.max(0, Math.min(7, s)));
 
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -51,6 +52,7 @@ function tone(nx, ny, nz) {
   return d > 0.91 ? 6 : d > 0.6 ? 5 : d > 0.16 ? 4 : d > -0.24 ? 3 : 2;
 }
 
+let within = new Uint8Array(0); // scratch for boulder()
 /**
  * A boulder: a superellipse at (cx, cy) with half sizes rx, ry, tilted by `rot`. n 2 is an egg, 3 a
  * squarer block; `taper` widens its top and narrows its foot. `skin(u, v, tone)` may swap the colour of a pixel (moss, markings); u and v run -1..1
@@ -58,14 +60,20 @@ function tone(nx, ny, nz) {
  */
 export function boulder(cv, id, cx, cy, rx, ry, { rot = 0, n = 2.5, dark = 0, taper = 0, skin = null } = {}) {
   const c = Math.cos(rot), s = Math.sin(rot), R = Math.max(rx, ry) * 1.25 + 1;
-  const inside = (px, py) => {
-    const v = (py * c - px * s) / ry, u = (px * c + py * s) / (rx * (1 - taper * v));
-    return Math.abs(u) ** n + Math.abs(v) ** n;
-  };
-  for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
-    const px = x + 0.5 - cx, py = y + 0.5 - cy, r = inside(px, py);
-    if (r > 1) continue;
-    if (inside(px + 1, py) > 1 || inside(px - 1, py) > 1 || inside(px, py + 1) > 1 || inside(px, py - 1) > 1) { put(cv, x, y, STONE(1), id); continue; }
+  // which pixels are inside, worked out once each, with a rim of outside ones round them
+  const X0 = Math.floor(cx - R), Y0 = Math.floor(cy - R), w = Math.floor(cx + R) - X0 + 3, h = Math.floor(cy + R) - Y0 + 3;
+  if (within.length < w * h) within = new Uint8Array(w * h * 2);
+  within.fill(0, 0, w * h);
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
+    const px = X0 + i - 0.5 - cx, py = Y0 + j - 0.5 - cy, v = (py * c - px * s) / ry, u = (px * c + py * s) / (rx * (1 - taper * v));
+    if (u > 1 || u < -1 || v > 1 || v < -1) continue;
+    if (Math.abs(u) ** n + Math.abs(v) ** n <= 1) within[j * w + i] = 1;
+  }
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
+    const at = j * w + i;
+    if (!within[at]) continue;
+    const x = X0 + i - 1, y = Y0 + j - 1, px = x + 0.5 - cx, py = y + 0.5 - cy;
+    if (!within[at + 1] || !within[at - 1] || !within[at + w] || !within[at - w]) { put(cv, x, y, STONE(1), id); continue; }
     const u = (px * c + py * s) / rx, v = (py * c - px * s) / ry;
     const gu = Math.sign(u) * Math.abs(u) ** (n - 1), gv = Math.sign(v) * Math.abs(v) ** (n - 1);
     const nx = gu * c - gv * s, ny = gu * s + gv * c, nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));

@@ -66,7 +66,8 @@ export function drawGiant(c, r, g) {
   round(c, p.x, p.y, p.w, p.h, 3, g.urgent ? RED[2] : INK[2]);
   round(c, p.x + 1, p.y + 1, p.w - 2, p.h - 2, 2, SKY);
   rect(c, p.x + 2, p.y + p.h - 11, p.w - 4, 9, LAND);
-  picture(c, getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look }), p.x + 3, p.y + 1, [2, -2, 34, 40]);
+  const face = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look });
+  picture(c, face, p.x + 3, p.y + 1, [face.ax + (face.crown?.[0] ?? 0) - 16, -2, 34, 40]);
   if (r.small) return { needs: null };
   ribbon(c, 'Your giant', r.x + 50, r.y - 6);
   text(c, g.mood, r.x + 50, r.y + 11, g.urgent ? RED[1] : INK[1]);

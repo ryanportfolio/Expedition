@@ -83,7 +83,7 @@ export default async function creatureArt(t, game) {
         if (s === placeholderSprite() || s.h < 30 || s.h > 118) bad.push(`${pose}/${frame}/${facing}`);
       }
   t.assert(bad.length === 0, `every pose x frame x facing paints (${bad.join(', ') || 'all ok'})`);
-  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt', 'think', 'ask', 'wave', 'scratch', 'watch', 'build', 'uproot', 'stomp', 'dance', 'load', 'grump', 'stretch'];
+  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt', 'think', 'ask', 'offer', 'wave', 'scratch', 'watch', 'build', 'uproot', 'stomp', 'dance', 'load', 'grump', 'stretch'];
   const poseNames = Object.keys(CREATURE_FRAMES);
   t.assert(poseNames.length === SPEC_POSES.length && SPEC_POSES.every((p) => CREATURE_FRAMES[p] >= 1),
     `CREATURE_FRAMES covers its poses (${poseNames.join(', ')})`);

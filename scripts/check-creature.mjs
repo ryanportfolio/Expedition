@@ -380,6 +380,15 @@ for (const kind of ['stroke', 'slap']) {
   const lessons = [];
   events.on('giant-lesson', (l) => lessons.push(l));
   runClock(game, 60, () => !cs.card().canPraise);
+  // the hand comes over it: it holds its head out to it, and waits longer
+  const at = { x: cs.entity.x, y: cs.entity.y };
+  if (kind === 'stroke') {
+    game.display.setDevice(1920, 1080, 1);
+    const v = (game.camera.centerOn(at.x, at.y, cs.entity.z), game.camera.worldToView(at.x, at.y, cs.entity.z));
+    game.input.synth.move(v.sx + 14, v.sy - 45);
+    runClock(game, 4);
+    check(cs.state().pose === 'offer' && cs.card().canPraise, `hand over it after a deed: it offers its head and waits (${cs.state().pose})`);
+  }
   const deed = cs.card().lastDeed, was = cs.card().lessons.find((l) => l.key === deed?.key);
   runClock(game, 1);
   events.emit(kind, { creatureId: cs.entity.id, strength: 1 });
