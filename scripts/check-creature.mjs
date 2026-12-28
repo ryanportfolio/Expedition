@@ -156,6 +156,7 @@ const send = (game, at) => game.events.emit('tether', { creatureId: game.systems
 function harmRun(seed, { minutes = 10, broken = false, teachWrong = true, needs = true } = {}) {
   const game = bootGame(seed);
   const { world, events } = game, cs = game.systems.creature;
+  cs.debug.mealFirst = false; // held starving, it would do nothing but eat
   if (teachWrong) { teach(cs, HARM, 'stroke'); teach(cs, HELP, 'slap'); }
   if (broken) { cs.care.allows = () => true; cs.care.landingOk = () => true; }
   const c = world.sites.village;

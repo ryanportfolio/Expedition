@@ -34,7 +34,7 @@
 //   game.world.loadMap(buildIsland()); game.systems.village.setup(); game.systems.creature.setup();
 // Spawning on every map load would put a giant into the hand, miracles and village checks, which do
 // not expect one.
-// API on game.systems.creature: entity, brain, state(), card(), setup(), debug { candidateFilter, holdHunger, night }.
+// API on game.systems.creature: entity, brain, state(), card(), setup(), debug { candidateFilter, holdHunger, night, mealFirst }.
 // Sprites: the painter's when it exists, else src/creature/placeholder-art.js (imported below).
 // Shared state written: game.state.creatureThought = { key, judged, until, feedback }.
 // Events emitted: act { actor: 'creature', verb, target, weight, x, y }; release and landed for
@@ -78,7 +78,7 @@ export function create(game) {
   game.state ??= {};
   const paths = createCreaturePaths(world, T.maxStep);
   const brain = createBrain({ rng: () => game.rng.next(), params: T.brainParams });
-  const debug = { candidateFilter: null, holdHunger: null, night: null };
+  const debug = { candidateFilter: null, holdHunger: null, night: null, mealFirst: true };
 
   let mapRef = null;
   let wanted = false; // setup() called on this map
@@ -454,7 +454,7 @@ export function create(game) {
     const press = Math.max(over('fatigue'), best.has('eat:grain') || best.has('eat:tree') ? over('hunger') : 0);
     for (const c of best.values()) if (c.use > 0 && c.key !== 'water:building' && c.key !== 'sleep:none') c.use *= 1 - T.needCut * press;
     // Really hungry: a meal first, from the store when it may, else leaves; only a fire comes before it.
-    if (brain.needs.hunger >= T.mealFirst && !tether && !debug.candidateFilter && debug.holdHunger == null && !best.has('water:building')) {
+    if (brain.needs.hunger >= T.mealFirst && !tether && !debug.candidateFilter && debug.mealFirst && debug.holdHunger == null && !best.has('water:building')) {
       const meal = best.get('eat:grain') ?? best.get('eat:tree');
       if (meal && (brain.liking(meal.key) ?? 0) > -0.9) return [meal];
     }
