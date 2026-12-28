@@ -36,6 +36,7 @@
 import { getSprite } from '../art/registry.js';
 import { VILLAGE } from '../village/config.js';
 import { MIRACLE_LIST, TUNING } from '../miracles/tuning.js';
+import { areaOf } from '../hand/aim.js';
 import { createSettings } from '../settings.js';
 import { createGuide } from '../guide/guide.js';
 import { createLayer } from '../ui/layer.js';
@@ -182,12 +183,24 @@ export function create(game) {
     const s = who === 'rival' ? game.world.sites?.rival : game.world.sites?.temple;
     return s && Number.isFinite(s.x) ? { x: s.x + 0.5, y: s.y + 0.5 } : null;
   };
+  /** The finished homes and halls of a village, counted anew now and then. */
+  const roofList = {};
+  function roofs(who) {
+    const owner = who === 'rival' ? 'rival' : 'player', c = roofList[who];
+    if (c && time - c.at < 1 && time >= c.at) return c.list;
+    const s = who === 'rival' ? game.world.sites?.rival : game.world.sites?.village;
+    const list = s ? game.world.query({ kind: 'building' }).filter((b) => (b.home ?? b.owner) === owner && b.stage === 'done' && b.type !== 'field' && b.type !== 'mine' && Math.hypot(b.x - s.x, b.y - s.y) < 22) : [];
+    roofList[who] = { at: time, list };
+    return list;
+  }
   /** 'left' or 'right' when a village lies outside the view, else null. */
   function sideOf(who) {
     const s = site(who);
     if (!s) return null;
     const v = camera.worldToView(s.x, s.y, game.world.heightAt(s.x, s.y));
     if (v.sx >= 0 && v.sx < display.w && v.sy >= 0 && v.sy < display.h) return null;
+    // a village is in sight while one of its roofs is
+    if (who !== 'ship' && roofs(who).some((b) => { const q = camera.worldToView(b.x, b.y, b.z ?? 0); return q.sx > 12 && q.sx < display.w - 12 && q.sy > 12 && q.sy < display.h - 40; })) return null;
     return v.sx < display.w / 2 ? 'left' : 'right';
   }
 
@@ -327,8 +340,15 @@ export function create(game) {
   /** A moment worth a banner; two at once take turns. */
   function proclaim(title, text, film = false) { banners.push({ title, text, film }); } // film: it is said in the scene itself
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
+  /** The middle of a village: between its roofs, a little low, for the cards along the bottom. */
+  function heart(who) {
+    const list = roofs(who);
+    if (!list.length) return site(who);
+    const x = list.reduce((a, b) => a + b.x, 0) / list.length, y = list.reduce((a, b) => a + b.y, 0) / list.length;
+    return { x: x + 0.3, y: y + 0.3 };
+  }
   function travel(who) {
-    const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? site(who === 'rival' || who === 'ship' ? who : 'home');
+    const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? (who === 'ship' ? site(who) : heart(who === 'rival' ? 'rival' : 'home'));
     if (s) camera.glideTo?.(s.x, s.y, e?.z ?? game.world.heightAt(s.x, s.y));
   }
 
@@ -813,6 +833,19 @@ export function create(game) {
       const areas = village()?.sim?.reaches?.('player') ?? [];
       if (edge.n !== areas.length || time - edge.at > 2) edge = { n: areas.length, at: time, points: townEdge(areas) };
       drawEdge(ctx, edge.points, game.world.heightAt);
+    }
+    // a miracle in hand over the other village: a heart or a skull over everyone it would reach
+    const inHand = game.world.get(game.systems.hand?.state?.heldId), ptr = input.pointer;
+    if (inHand?.kind === 'orb' && !st.won && ptr.hit && !overPanel()) {
+      const kindly = MIRACLE_LIST.find((m) => m.id === inHand.miracle)?.kind, reach = areaOf(inHand.miracle) + 6;
+      let n = 0;
+      for (const v of game.world.query({ kind: 'villager', x: ptr.x, y: ptr.y, r: reach })) {
+        if (v.owner !== 'rival' || v.hp <= 0 || v.dying > 0 || n >= 40) continue;
+        const q = game.motion?.enabled ? game.motion.at(v) : v, c = ctx.toView(q.x, q.y, q.z ?? game.world.heightAt(q.x, q.y));
+        icon(ctx, kindly ? 'heart' : 'skull', c.vx - 3, c.vy - (v.sprite?.ay ?? 14) - 9 + (Math.floor(time * 4 + n) % 2));
+        n++;
+      }
+      world.reached = n;
     }
     if (hover) world.ghost = { ...hover, ...drawGhost(ctx, hover, game.world.heightAt) };
     const cs = creatureSys();

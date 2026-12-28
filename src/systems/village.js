@@ -84,7 +84,7 @@ export function create(game) {
     get lastReason() { return sim.lastReason; },
     setup: sim.setup,
     placeBlueprint: sim.placeBlueprint,
-    validate: (kind, tx, ty, owner) => { const r = sim.validate(kind, tx, ty, owner); return { ok: r.ok, reason: r.reason }; },
+    validate: (kind, tx, ty, owner) => { const r = sim.validate(kind, tx, ty, owner, { fell: owner === 'player' }); return { ok: r.ok, reason: r.reason }; },
     stats: sim.stats,
     sim,
     save: sim.save,

@@ -4,7 +4,7 @@ import { idx } from '../art/palette.js';
 import { TUNING } from '../miracles/tuning.js';
 
 /** Palette ramp each miracle's circle and outlines are drawn in: the colour of its orb. */
-export const MIRACLE_RAMP = { rain: 'water', heal: 'heal', fire: 'fire', lightning: 'lightning' };
+export const MIRACLE_RAMP = { rain: 'water', heal: 'heal', fire: 'fire', lightning: 'lightning', bounty: 'grain', meteor: 'fire' };
 
 /** Tiles a miracle covers round where it lands. */
 export function areaOf(miracle) {
@@ -19,6 +19,7 @@ export function affects(miracle, e, d) {
   switch (miracle) {
     case 'rain': return e.burning > 0 || (typeof e.growth === 'number' && e.growth < 1);
     case 'heal': return (e.kind === 'villager' || e.kind === 'creature' || e.kind === 'building' || e.kind === 'tree') && e.hp > 0 && e.hp < 1;
+    case 'meteor':
     case 'fire': return alive && (e.kind === 'villager' || e.kind === 'building' || e.kind === 'tree');
     case 'lightning': return alive && (e.kind === 'building' || e.kind === 'tree' || (e.kind === 'villager' && d <= (TUNING.lightning.killRadius ?? 1)));
     default: return false;

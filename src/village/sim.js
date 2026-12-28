@@ -210,7 +210,7 @@ export function createVillageSim(game) {
 
   /** { ok, reason } for a building of `type` centred on tile (tx, ty). `auto` (recovery re-placing a
    * lost building near its old spot): no influence check, and wrecks and blueprints all block. */
-  function validate(type, tx, ty, owner = 'player', { setup = false, margin = 0, auto = false } = {}) {
+  function validate(type, tx, ty, owner = 'player', { setup = false, margin = 0, auto = false, fell = false } = {}) {
     const k = KINDS[type];
     if (!k) return { ok: false, reason: `unknown building kind "${type}"` };
     if (!setup && !PLACEABLE.includes(type)) return { ok: false, reason: `"${type}" cannot be placed (prebuilt only)` };
@@ -247,7 +247,7 @@ export function createVillageSim(game) {
     // liveRocks: the map's rock records only until the terrain system has made them entities, then
     // the entities alone, so a rock the hand carried off frees its old tile (src/systems/terrain.js).
     if (liveRocks(world).some(inside)) return { ok: false, reason: 'a rock is in the way' };
-    if (!setup && !great && world.query({ kind: 'tree' }).some((t) => !t.held && inside(t))) return { ok: false, reason: 'trees are in the way' };
+    if (!setup && !great && !fell && world.query({ kind: 'tree' }).some((t) => !t.held && inside(t))) return { ok: false, reason: 'trees are in the way' };
     if (type === 'harbour' && !boats.shoreOf(ox, oy, k.fw, k.fh)) return { ok: false, reason: 'needs the shore' };
     return { ok: true, reason: null, ox, oy };
   }
@@ -330,12 +330,18 @@ export function createVillageSim(game) {
   }
 
   function placeBlueprint(type, tx, ty, owner = 'player') {
-    const r = validate(type, tx, ty, owner);
+    const r = validate(type, tx, ty, owner, { fell: owner === 'player' }); // the player's plan: whatever trees stand there come down for it
     if (!r.ok) { api.lastReason = r.reason; return null; }
     if (isTrim(type)) { api.lastReason = null; return trims.place(type, tx, ty); }
     const k = KINDS[type];
     trims.clear(r.ox, r.oy, k.fw, k.fh);
+    let timber = 0;
     if (type === 'wonder') clearTrees(r.ox, r.oy, k.fw, k.fh);
+    else for (const t of world.query({ kind: 'tree' })) if (!t.held && t.x >= r.ox && t.x < r.ox + k.fw && t.y >= r.oy && t.y < r.oy + k.fh) {
+      timber += woodIn(t);
+      events.emit('tree-felled', { tree: t, x: t.x, y: t.y, z: t.z, by: { x: t.x - 1, y: t.y } });
+      removeTree(world, t);
+    }
     const cleared = [];
     for (const w of world.query({ kind: 'building' }))
       if (clearable(w, owner) && w.tx < r.ox + k.fw && r.ox < w.tx + w.fw && w.ty < r.oy + k.fh && r.oy < w.ty + w.fh) {
@@ -345,6 +351,8 @@ export function createVillageSim(game) {
         if (w.stage !== 'wrecked') lose(w); // a re-placed blueprint built over: its building is still lost
       }
     const b = spawnBuilding(type, r.ox, r.oy, owner, KINDS[type].cost > 0 && type !== 'wonder' ? 'blueprint' : 'building');
+    if (timber && b.stage === 'blueprint') { const use = Math.min(timber, lacking(b, 'wood')); b.woodHave += use; timber -= use; } // the plan keeps the timber
+    if (timber >= 1) world.spawn('wood', { x: b.x, y: b.y + k.fh / 2 + 0.4, z: world.heightAt(b.x, b.y + k.fh / 2 + 0.4), vx: 0, vy: 0, vz: 0, amount: Math.round(timber), grabbable: true, carriedBy: null, madeBy: 'village' });
     claim(owner, type, b, cleared);
     api.lastReason = null;
     events.emit('building-placed', { buildingId: b.id, kind: type, owner });
