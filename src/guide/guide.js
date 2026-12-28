@@ -168,7 +168,7 @@ export function createGuide(game) {
     // The first step not taken yet, in order, leaving out any this map cannot offer.
     let step = null;
     if (won || !village) step = null;
-    else if (t > LEARNED || belief >= 0.1) step = !facts.touched && rival ? (facts.visited ? 'act' : 'visit') : null; // whoever got this far found their own way
+    else if (t > LEARNED || belief >= 0.1 || game.island > 0) step = !facts.touched && rival ? (facts.visited ? 'act' : 'visit') : null; // whoever got this far found their own way
     else if (!facts.lifted && facts.villager !== null) step = 'lift';
     else if (!facts.prayed && temple && villagers.some((v) => v.owner === 'player')) step = 'pray';
     else if (!facts.cast && costs && temple) step = 'orb';
