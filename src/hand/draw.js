@@ -81,7 +81,7 @@ export function outlineItem(e, ramp, shade, at = e) {
       if (!e.sprite) return;
       const v = ctx.toView(at.x, at.y, at.z ?? 0);
       const lut = flatLut(colorOf(ctx, ramp, shade));
-      for (const [dx, dy] of RING) blitOpaque(ctx, e.sprite, v.vx + dx, v.vy + dy, lut, !!e.flipX);
+      for (const [dx, dy] of RING) blitOpaque(ctx, at.sprite ?? e.sprite, v.vx + dx, v.vy + dy, lut, !!e.flipX);
     },
   };
 }

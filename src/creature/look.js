@@ -54,7 +54,7 @@ function keyAt(keys, t) {
 }
 
 export function createLook(game) {
-  let trail, stride, lastGait, moving, dir, clip, clipT, from, blendT, blendLen, after, lastAct, lastPhase, lastElapsed, stepped, turnT, facingWas, shown;
+  let trail, stride, lastGait, moving, dir, clip, clipT, from, blendT, blendLen, after, lastAct, lastPhase, lastElapsed, stepped, turnT, facingWas, shown, walked;
 
   function reset() {
     if (trail && !trail.length && !clip) return;
@@ -62,7 +62,7 @@ export function createLook(game) {
     stride = 0.55; lastGait = null; moving = false; dir = 'a';
     clip = null; clipT = 0; from = null; blendT = 0; blendLen = 0;
     after = null; lastAct = null; lastPhase = null; lastElapsed = 0;
-    stepped = 1; turnT = 0; facingWas = null; shown = null;
+    stepped = 1; turnT = 0; facingWas = null; shown = null; walked = false;
   }
   reset();
 
@@ -146,8 +146,9 @@ export function createLook(game) {
 
   function blow(entity, n) {
     const f = facingWas ?? 'se';
-    game.motion.dust(...groundAt(entity, [f[1] === 'w' ? -19 : 19, f[0] === 'n' ? -3 : 3]), { n, power: 2 });
-    game.motion.shake(3);
+    const at = groundAt(entity, [f[1] === 'w' ? -19 : 19, f[0] === 'n' ? -3 : 3]);
+    game.motion.dust(...at, { n, power: 2 });
+    game.motion.shake(3, ...at);
   }
 
   /** Once per sim tick, after the sim has moved on. */
@@ -156,7 +157,7 @@ export function createLook(game) {
     if (trail.length > LAG_TICKS + 1) trail.shift();
     const track = game.motion.track(entity);
     if (!track) return;
-    const wasMoving = moving;
+    const wasMoving = walked; // `moving` itself may have been moved on by opts() since the last tick
     heading();
     advance(track, gaitPose());
 
@@ -188,10 +189,12 @@ export function createLook(game) {
     const steps = Math.floor(stride * 2);
     if (moving && steps > stepped) {
       const side = steps % 2 ? 'B' : 'A';
-      game.motion.dust(...groundAt(entity, plantOffset(gaitPose(), dir, facingWas, side)), { n: weak ? 2 : 4, power: 0.6 });
-      game.motion.shake(1);
+      const at = groundAt(entity, plantOffset(gaitPose(), dir, facingWas, side));
+      game.motion.dust(...at, { n: weak ? 2 : 4, power: 0.6 });
+      game.motion.shake(1, ...at);
     } else if (wasMoving && !moving) game.motion.dust(...groundAt(entity, [0, 0]), { n: 3, power: 0.5 });
     stepped = steps;
+    walked = moving;
   }
 
   /** Sprite opts for this display frame, or null before the first tick with the layer on. */

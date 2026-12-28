@@ -54,10 +54,13 @@ export function hitsEntity(e, sx, sy, camera, T = HAND, at = e) {
  */
 export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND) {
   const list = near ? world.query({ x: near.x, y: near.y, r: T.queryRadius }) : world.entities.values();
-  let best = null;
+  let best = null, front = null;
   for (const e of list) {
-    if (!filter(e) || !hitsEntity(e, sx, sy, camera, T, world.drawnAt?.(e))) continue;
-    if (!best || compareDepth(e, best) > 0) best = e;
+    if (!filter(e)) continue;
+    const at = world.drawnAt?.(e) ?? e;
+    if (!hitsEntity(e, sx, sy, camera, T, at)) continue;
+    const depth = at === e ? e : { x: at.x, y: at.y, z: at.z, id: e.id, sortDepth: e.sortDepth };
+    if (!best || compareDepth(depth, front) > 0) { best = e; front = depth; }
   }
   return best;
 }

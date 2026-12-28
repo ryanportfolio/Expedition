@@ -623,9 +623,9 @@ export function create(game) {
     const visible = p.inside || list.length;
     if (visible && !list.length) ctx.list.push(shadowItem(world, drawn.x, drawn.y, 'shadow-s', 0));
     const sel = game.state.selectedCreature != null ? world.get(game.state.selectedCreature) : null;
-    if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6, at(sel)));
+    if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6, motion ? motion.item(sel) : sel));
     const hover = hand.hoverId != null ? world.get(hand.hoverId) : null;
-    if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7, at(hover)));
+    if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7, motion ? motion.item(hover) : hover));
     // the hand goes over everything: queue an overlay that queues itself again, so it lands after
     // the overlays systems later in the order (ui) registered this frame
     const tag = label(list);
