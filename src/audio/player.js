@@ -1,6 +1,6 @@
 // Playback, frame time only. Browsers block audio until the user interacts, so the one AudioContext
 // is created inside the first pointer-down or key-down DOM event; the desk (src/audio/mixer.js), the
-// music and the island's own sound are built with it. A hidden tab is suspended and comes back.
+// music and the island's own sound are built in the next frames, so the press itself does not stall. A hidden tab is suspended and comes back.
 // Nothing here throws: missing Web Audio, a blocked context or a failing node leaves the game silent.
 import { SOUNDS, UI_SOUNDS } from './sounds.js';
 import { bankOf, bakeAhead } from './bank.js';
@@ -71,7 +71,19 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
     setMusic(v) { player.musicVolume = v; player.mixer?.setMusic(v); },
 
     /** True when a context exists and is running. */
-    get ready() { return !!player.ctx && player.ctx.state === 'running'; },
+    get ready() { return !!player.ambience && player.ctx.state === 'running'; },
+    /** Makes the next part of what hangs on the context: the desk in one frame, the music in the one after. */
+    build() {
+      if (!player.ctx || player.ambience || player.unavailable) return;
+      try {
+        if (!player.mixer) { player.mixer = createMixer(player.ctx, { volume: player.muted ? 0 : player.volume, music: player.musicVolume }); return; }
+        player.music = createMusic(player.mixer, { seed });
+        player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
+      } catch (err) {
+        giveUp();
+        warn('Web Audio unavailable', err);
+      }
+    },
     /** Builds a little more of the bank. Returns whether it is complete. */
     warm(ms) { return bankOf(player.ctx).warm(ms); },
 
@@ -115,11 +127,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
         const AC = win.AudioContext || win.webkitAudioContext;
         if (!AC) { giveUp(); return; }
         // the same whatever the sound card runs at: at 192 kHz the same music costs four times the work
-        const ac = new AC({ sampleRate: RATE });
-        player.mixer = createMixer(ac, { volume: player.muted ? 0 : player.volume, music: player.musicVolume });
-        player.music = createMusic(player.mixer, { seed });
-        player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
-        player.ctx = ac;
+        player.ctx = new AC({ sampleRate: RATE }); // some 25 ms by itself: the rest follows in build()
       }
       if (player.ctx.state !== 'running') player.ctx.resume()?.catch?.(() => {});
     } catch (err) {

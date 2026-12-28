@@ -183,7 +183,9 @@ async function child() {
       game.state ??= {};
       game.state.screen = 'title';
       motion.enable();
+      if (fs.existsSync(path.resolve(o.child, 'src/render/warm.js'))) game.warm = (await at('src/render/warm.js')).createWarmUp(game);
       instrument();
+      wrap(game.warm, 'step', 'warming up');
       const M = systems.miracles, s = game.input.synth, one = { warm: 0, n: 60 };
       const cast = (m, dx, dy) => { try { M.cast(m, home().x + dx, home().y + dy, { free: true }); } catch { /* not in this version */ } };
       const once = (fn) => ({ ...one, before: (i) => { if (i === 0) fn(); } });

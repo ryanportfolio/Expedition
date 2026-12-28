@@ -459,6 +459,8 @@ section('draw without Web Audio never throws', () => {
     w.fire('keydown');
     ok(made === 1, `one AudioContext after gestures (made ${made})`);
     a.player.warm = () => true; // the bank is built in real time; this check needs none of it
+    a.draw({}); a.draw({}); // the desk is made in the frame after the press, the music in the next
+    ok(a.player.ready, 'the sound is ready two frames after the first press');
     g.input.synth.keyDown('KeyM');
     a.draw({});
     ok(a.player.muted === true, 'KeyM reaches the player at frame time');
@@ -496,6 +498,7 @@ section('draw without Web Audio never throws', () => {
     frame();
     globalThis.window.fire('pointerdown');
     g.systems.audio.player.warm = () => true;
+    frame(); // the desk is made in the frame after the press, the music in the next
     const master = gains[0].gain, song = g.systems.audio.player.mixer.song.gain;
     ok(master.value === 0.4, `the context starts at the volume setting (${master.value})`);
     g.settings.set('volume', 0.9);

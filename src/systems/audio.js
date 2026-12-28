@@ -81,6 +81,7 @@ export function create(game) {
         if (player.volume !== game.settings.volume) player.setVolume(game.settings.volume);
         if (player.musicVolume !== game.settings.music) player.setMusic(game.settings.music);
         const clicks = interfaceSounds();
+        player.build();
         if (!player.ready) { cues.length = 0; return; }
         const now = player.ctx.currentTime;
         if (!warm) warm = player.warm(now < HURRY[0] ? HURRY[1] : WARM_MS) === true;

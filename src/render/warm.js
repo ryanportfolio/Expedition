@@ -9,6 +9,7 @@
 import { createFrame, clearFrame, createFx } from 'pixelfx';
 import { SCALES, viewSize } from '../engine/display.js';
 import { getSprite } from '../art/registry.js';
+import { bakeFlames } from '../miracles/blaze.js';
 import { FX } from '../miracles/fx.js';
 import { FRAMES, cloudFrame } from '../miracles/rain-cloud.js';
 import { compositeOver } from './fx.js';
@@ -44,6 +45,7 @@ function* jobs(game) {
   for (let ph = 0; ph < 4; ph += 0.25) { getSprite('creature', { pose: 'wave', facing: 'se', lean: 0, ph, size: 0 }); yield; }
   yield* play(FX.heal(60, 1), 1.2);
   for (let f = 0; f < FRAMES; f++) { cloudFrame(f); yield; }
+  yield* bakeFlames();
   yield* play(FX.lightning(1), 1);
   yield* play(FX.explosion(1), 1.6);
   yield* play(FX.fizzle(1), 0.4);

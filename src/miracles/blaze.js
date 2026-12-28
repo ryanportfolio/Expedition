@@ -30,6 +30,9 @@ function bake(s, f) {
 }
 const flame = (s, f) => (baked[s * FRAMES + f] ??= bake(s, f));
 
+/** Bakes every flame ahead of the first fire, one per step (src/render/warm.js). */
+export function* bakeFlames() { for (let s = 0; s < SIZES.length; s++) for (let f = 0; f < FRAMES; f++) { flame(s, f); yield; } }
+
 function paintFlame(ctx, vx, vy) { stampRgb(ctx, flame(this.size, this.f), vx, vy, this.flip); }
 
 /** Where flames stand on a sprite: columns across it, each on its topmost pixel and sunk into it. */

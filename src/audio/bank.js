@@ -357,8 +357,9 @@ export function bankOf(ctx) {
   let bank = banks.get(ctx);
   if (bank) return bank;
   const done = new Map(), started = new Map(), todo = wholeBank();
-  /** The worker's bank, when it is made for this context's rate. */
-  const helper = () => (ahead?.rate === ctx.sampleRate ? ahead : null);
+  /** The worker's bank, for the context that plays to the player. One that renders to a file builds its own,
+   * so what it gives never depends on how far the worker has come. */
+  const live = !ctx.startRendering, helper = () => (live && ahead?.rate === ctx.sampleRate ? ahead : null);
 
   const finish = (name, { rate, chans }) => {
     const b = ctx.createBuffer(chans.length, chans[0].length, rate);
@@ -393,7 +394,8 @@ export function bankOf(ctx) {
     /** Spends about `ms` on what is not built yet. Returns whether everything is. */
     warm(ms) {
       const end = performance.now() + ms, h = helper();
-      if (h) { // take over what the worker has finished
+      if (h) { // take over what the worker has finished: get() finds the rest at once, so there is no hurry
+        const end = performance.now() + Math.min(ms, 1);
         for (const [name, made] of h.made) {
           h.made.delete(name);
           if (!done.has(name)) finish(name, made);
