@@ -89,7 +89,7 @@ function prepare(world) {
     }
   }
   return {
-    MW, MH, H: world.height, ground: world.ground, G, cover, mixed, surf, maxS, dist: distanceToLand(world),
+    MW, MH, H: world.height, ground: world.ground, G, blooming: world.sky !== 'snow', cover, mixed, surf, maxS, dist: distanceToLand(world),
     ox: -MH * 16, oy: -maxS * 8, cw: (MW + MH) * 16, ch: (MW + MH) * 8 + maxS * 8,
   };
 }
@@ -169,6 +169,7 @@ function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
   const { MW, MH, G, cover, mixed, surf, maxS, dist, ox, oy } = P;
   const rx1 = rx0 + rw, ry1 = ry0 + rh;
   out.fill(WATER[0]); // open sea past the map
+  blooming = P.blooming;
   const map = { w: MW, h: MH, ground: G, surf };
   const inMap = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH;
   const at = (x, y) => (inMap(x, y) ? y * MW + x : -1);
@@ -227,7 +228,7 @@ function paintRegion(P, out, rx0, ry0, rw, rh, owner, faces) {
           }
           let col;
           if (water) col = waterTop(gx, gy, tx + u - 0.5, ty + v - 0.5, e, distAt);
-          else if (g0 === GROUND.BRIDGE) col = bridgeTop(u, v, isWater(G[nFR]), nBL >= 0 && isWater(G[nBL]));
+          else if (g0 === GROUND.BRIDGE) col = nBR >= 0 && isWater(G[nBR]) || isWater(G[nFL]) ? bridgeTop(v, u, isWater(G[nFL]), nBR >= 0 && isWater(G[nBR])) : bridgeTop(u, v, isWater(G[nFR]), nBL >= 0 && isWater(G[nBL]));
           else {
             const g = blendGround(map, g0, u, v, gx, gy, S, tx, ty);
             col = landTop(g, x, y, gx, gy, g === GROUND.GRASS ? (mix ? coverAt(gx, gy) : own) : 0);
@@ -290,7 +291,9 @@ const BLOOMS = [[PINK[7], PINK[5]], [WHITE[7], GRAIN[5]], [GRAIN[6], GRAIN[4]], 
 
 /** A flower at screen pixel (x, y), or 0: one to a 6 x 4 px cell, `share` of the cells (of 256) in
  * bloom, each drift of a colour or two. `only`: palette pairs to draw from. */
+let blooming = true; // false on an island under snow
 function flowerAt(x, y, gx, gy, share, only = BLOOMS) {
+  if (!blooming) return 0;
   const cx = Math.floor(x / 6), cy = Math.floor(y / 4), h = hash32(cx, cy, S_BLOOM);
   if ((h & 255) >= share) return 0;
   const px = x - cx * 6 - ((h >>> 8) & 3), py = y - cy * 4 - ((h >>> 10) & 1);
@@ -380,7 +383,7 @@ function waterTop(gx, gy, fx, fy, e, distAt) {
   return WATER[D < 1.3 ? 5 : D < 2.3 ? 4 : D < 3.8 ? 3 : D < 6.4 ? 2 : D < 11 ? 1 : 0];
 }
 
-/** Planks across the road's way, a beam along each side that is open to the water. */
+/** Planks across the road's way (u across it, v along it), a beam along each side that is open to the water. */
 function bridgeTop(u, v, openR, openL) {
   if ((openL && u < 0.12) || (openR && u > 0.88)) return PLANK[openL && u < 0.12 ? 6 : 3];
   const k = v * 4, board = Math.floor(k), t = k - board;

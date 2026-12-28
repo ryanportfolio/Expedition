@@ -14,6 +14,9 @@ import { GROUND, surfaceHeights } from '../terrain/cache.js';
 import { COVER } from '../world/island.js';
 import { swaySprite } from '../motion/sprite-fx.js';
 import { findHarbour, JETTY } from '../voyage/harbour.js';
+import { hex, noise, glow as light, mix as mixInto } from '../miracles/paint.js';
+
+const LAVA = ['#4a0f0c', '#8c1d0c', '#d1400f', '#f5841f', '#ffd35c'].map(hex), SMOKE = ['#3a323c', '#574c57', '#786c74', '#a8502c'].map(hex);
 
 const VIEW_PAD = 60; // px round the view inside which things are drawn
 const FIRST_ID = -4000000;
@@ -71,7 +74,7 @@ export function createWild(game, motes) {
       if (g === GROUND.SHALLOW) kind = r < LILY && near(x, y, GROUND.GRASS) && !near(x, y, GROUND.SAND) && !near(x, y, GROUND.BRIDGE) ? 'lily' : null;
       else if (g === GROUND.SAND && near(x, y, GROUND.GRASS)) kind = r < DUNE ? 'dune' : null;
       else {
-        const table = g === GROUND.SAND ? BEACH : GROWS[cover[i]];
+        const table = g === GROUND.SAND ? BEACH : world.flora?.[cover[i]] ?? GROWS[cover[i]];
         for (const k in table) if ((r -= table[k]) < 0) { kind = k; break; }
       }
       if (!kind) continue;
@@ -95,6 +98,8 @@ export function createWild(game, motes) {
       const x = i % w, y = (i - x) / w, z = height[i];
       if (ground[i - 1] <= GROUND.SHALLOW) items.push(item(x + 0.05, y + 0.5, z, 'wild-rail', {}));
       if (ground[i + 1] <= GROUND.SHALLOW) items.push(item(x + 0.95, y + 0.5, z, 'wild-rail', {}, { sortDepth: x + y + 1.7 }));
+      if (ground[i - w] <= GROUND.SHALLOW) items.push(item(x + 0.5, y + 0.05, z, 'wild-rail', {}, { flipX: true })); // a bridge along x
+      if (ground[i + w] <= GROUND.SHALLOW) items.push(item(x + 0.5, y + 0.95, z, 'wild-rail', {}, { flipX: true, sortDepth: x + y + 1.7 }));
     }
     if (items.length) marks.push({ x: items[0].x, y: items[0].y, r: 0, items });
   }
@@ -214,6 +219,37 @@ export function createWild(game, motes) {
         },
       };
       return mark;
+    },
+    /** The mouth of a mountain that smokes: a pool of fire down in it, and a column that thickens and
+     * reddens when it is angry (src/voyage/nature.js). */
+    crater(m, world) {
+      const z = world.height[Math.floor(m.y) * world.w + Math.floor(m.x)], anger = () => game.systems.voyage?.nature.anger ?? 0;
+      let spit = 0;
+      const pool = { x: m.x, y: m.y, z, id: nextId--, sortDepth: m.x + m.y - 3, draw(ctx, vx, vy) {
+        const k = anger(), rx = 84, ry = 40;
+        for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+          const d = Math.hypot(x / rx, y / ry), X = vx + x, Y = vy + y;
+          if (d > 1 || X < 0 || Y < 0 || X >= ctx.w || Y >= ctx.h || y > 47 * Math.sqrt(1 - (x / 98) ** 2) - 36) continue; // the near rim hides the rest
+          const n = noise(x * 0.07 + time * 0.25, y * 0.15 - time * 0.1) + 0.35 * noise(x * 0.2 - time * 0.4, y * 0.4), heat = n * 1.05 - d * 0.55 + 0.3 * k;
+          ctx.buf[Y * ctx.w + X] = LAVA[heat > 0.72 ? 4 : heat > 0.52 ? 3 : heat > 0.34 ? 2 : heat > 0.16 ? 1 : 0];
+        }
+        light(ctx, vx, vy - 14, 118, 66, Math.round(56 + 60 * k), Math.round(20 + 14 * k), 6);
+      } };
+      const smoke = { x: m.x, y: m.y, z, id: nextId--, sortDepth: 9.3e5, draw(ctx, vx, vy) {
+        const k = anger(), n = 26 + Math.round(20 * k), life = 11 - 4 * k;
+        for (let i = n - 1; i >= 0; i--) {
+          const t = (time / life + i / n) % 1, turn = Math.floor(time / life + i / n), up = t * (190 + 110 * k), side = t * t * 90 + Math.sin(t * 6 + i * 1.7 + turn) * 9 * t, r = Math.round(4 + t * 19 + hash01(i, turn, 5) * (6 + 6 * k)), off = (hash01(i, turn, 6) - 0.5) * (26 + 30 * k) * (0.5 + t);
+          const x0 = vx + Math.round(side + off), y0 = vy - 12 - Math.round(up + hash01(i, turn, 7) * 14), a = Math.round((t < 0.1 ? t * 10 : 1 - (t - 0.1) / 0.9) * (96 + 44 * k)), hot = Math.max(0, 1 - t * (5 - 2.5 * k));
+          for (let y = -r; y <= r; y++) { const half = Math.round(Math.sqrt(r * r - y * y)), Y = y0 + y; if (Y < 0 || Y >= ctx.h) continue; const c = hot > 0.45 && y > 0 ? SMOKE[3] : y < -r * 0.25 ? SMOKE[2] : y < r * 0.4 ? SMOKE[1] : SMOKE[0]; for (let X = Math.max(0, x0 - half); X <= Math.min(ctx.w - 1, x0 + half); X++) mixInto(ctx.buf, Y * ctx.w + X, c, a); }
+        }
+      } };
+      return {
+        ...m, r: 0, items: [pool, smoke],
+        update(dt) {
+          spit += dt * (1.2 + 26 * anger());
+          for (; spit > 1; spit--) motes.add('spark', m.x, m.y, z, { u: rnd(-30, 30), v: rnd(0, 12), du: rnd(-20, 20), dv: rnd(40, 90 + 60 * anger()), life: rnd(0.8, 1.7), color: glow(255, 170, 60), glow: true, over: true });
+        },
+      };
     },
     stack(m, world) {
       return { ...m, r: 0, items: [item(m.x, m.y, world.seaLevel, 'wild-stack', { variant: m.variant ?? 0 })] };

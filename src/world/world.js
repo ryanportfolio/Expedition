@@ -39,6 +39,9 @@ export function createWorld({ w = 64, h = 64 } = {}) {
       world.h = map.h;
       world.seaLevel = map.seaLevel ?? 0;
       world.island = map.island ?? 0;
+      world.name = map.name ?? null;
+      world.sky = map.sky ?? null; world.nature = map.nature ?? null; // src/voyage/weather.js, nature.js
+      world.mood = map.mood ?? null; world.flora = map.flora ?? null; // its own colours (art/lut.js) and plants
       world.start = map.start ?? null; // how its villages begin (village setup)
       world.height = Uint8Array.from(map.height);
       world.ground = Uint8Array.from(map.ground);

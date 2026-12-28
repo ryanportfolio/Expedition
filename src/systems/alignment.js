@@ -166,11 +166,14 @@ export function create(game) {
     events.emit('village-converted', { village: 'rival', how: st.wonHow });
   }
 
+  /** A bigger village takes more convincing: on the islands after home a deed there counts for less. */
+  const patience = () => (world.start?.rival?.pop ? Math.max(0.55, 18 / world.start.rival.pop) : 1);
+
   function influence(p, weight) {
     if (converted) return;
     const r = ring();
     if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
-    const add = Math.abs(weight) * tuning.beliefGain;
+    const add = Math.abs(weight) * tuning.beliefGain * patience();
     if (!(add > 0) || !Number.isFinite(add)) return;
     idle = 0;
     gain(add, weight > 0 ? 'impress' : 'scare');

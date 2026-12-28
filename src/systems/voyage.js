@@ -1,7 +1,8 @@
 // Voyage system: what comes once the other village is won. The feast (src/voyage/feast.js) plays by
 // itself, then people build a ship at the jetty (src/voyage/ship.js) while the town lives on. Setting sail
 // leads over the night sea (src/voyage/crossing.js) to the next island (src/world/islands.js), where the
-// giant, the settlers aboard and what the world thinks of the player carry on.
+// giant, the settlers aboard and what the world thinks of the player carry on. Each island has its own
+// weather (weather.js) and something it does by itself now and then (nature.js).
 //
 // Events out: `feast { x, y, how }` when everybody has gathered, `firework { x, y, z }`, `feast-over
 // { how }` when the scene is done and the player has the view back; `ship-begin`, `ship-stage { stage }`,
@@ -13,6 +14,8 @@
 import { createLights } from '../voyage/lights.js';
 import { createFeast } from '../voyage/feast.js';
 import { createShip } from '../voyage/ship.js';
+import { createNature } from '../voyage/nature.js';
+import { createWeather } from '../voyage/weather.js';
 import { paintCrossing, CROSSING } from '../voyage/crossing.js';
 import { islandInfo } from '../world/islands.js';
 import { DAY } from '../render/daylight.js';
@@ -24,6 +27,7 @@ const DARK = 1.3; // seconds the view takes to go black, and to come back
 export function create(game) {
   const { events, camera } = game, st = (game.state ??= {});
   const lights = createLights(game), feast = createFeast(game, lights);
+  const nature = createNature(game), weather = createWeather(game);
   let wait = null; // seconds until the ship is begun, or null
   let sea = null; // { t, cast, built, aboard }: the night at sea
   let dark = 0; // how black the view is, 0 to 1
@@ -59,6 +63,7 @@ export function create(game) {
     const night = sea, black = dark, { next, aboard } = sea, g = game.systems.creature, luggage = g?.entity ? { brain: g.brain.serialize(), grown: g.luggage.grown } : null;
     const keep = { alignment: st.alignment, power: Math.max(20, Math.min(st.power ?? 0, 60)) }, day = game.motion.dayTime(), guide = game.systems.ui.save();
     game.moveTo(next, (fresh) => {
+      for (const v of fresh.world.query({ kind: 'villager' })) if (v.owner === 'player') fresh.world.remove(v.id); // nobody lives here yet but those on the ship
       Object.assign(fresh.state, keep);
       fresh.systems.alignment.load(null);
       if (luggage) { fresh.systems.creature.setup(); fresh.systems.creature.brain.load(luggage.brain); fresh.systems.creature.luggage.grown = luggage.grown; }
@@ -80,8 +85,9 @@ export function create(game) {
     feast,
     lights,
     ship,
+    nature,
     get atSea() { return !!sea; },
-    save: () => ({ feast: feast.save(), ship: ship.save(), wait }),
+    save: () => ({ feast: feast.save(), ship: ship.save(), wait, nature: nature.save() }),
     load(s) {
       sea = null; dark = 0; dimming = false;
       feast.clear();
@@ -89,6 +95,7 @@ export function create(game) {
       feast.load(s?.feast ?? null);
       ship.load(s?.ship ?? null);
       wait = s?.wait ?? null;
+      nature.load(s?.nature ?? null);
       // a game saved under sail goes on from the jetty: the scene is not half shown
       if (ship.state?.phase === 'leaving') { ship.state.phase = 'boarding'; ship.state.off = 0; ship.state.t = 4; }
     },
@@ -97,6 +104,8 @@ export function create(game) {
       if (st.won && !feast.state && !ship.state && wait === null && game.systems.village?.ready) wait = REST;
       if (wait !== null && !feast.state && (wait -= dt) <= 0) { ship.begin(); wait = null; }
       if (!sea) ship.update(dt);
+      nature.update(dt, !!sea || !!feast.state || !!st.scene || st.screen === 'title');
+      weather.update(dt, game.world.sky, nature.storm);
       if (sea) {
         sea.t += dt;
         if (!sea.built) { sea.built = true; reach(); } // in the dark, where nobody sees it take a moment
@@ -129,6 +138,7 @@ export function create(game) {
     draw(ctx) {
       ship.draw(ctx);
       lights.draw(ctx);
+      weather.draw(ctx);
       if (dark > 0) ctx.overlay(shade);
     },
   };

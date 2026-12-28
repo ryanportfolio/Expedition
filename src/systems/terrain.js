@@ -23,7 +23,7 @@
 // update(dt) runs on sim ticks and never touches the DOM, canvas or window.
 import { islandMap } from '../world/islands.js';
 import { getSprite } from '../art/registry.js';
-import { makeLut } from '../art/lut.js';
+import { makeLut, setMood } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
 import { createTerrainChunks } from '../terrain/cache.js';
 import { drawTerrain, glintStep, prefetchTerrain } from '../terrain/pass.js';
@@ -123,6 +123,7 @@ export function create(game) {
   };
   // Timed per frame: the window copy and any chunks painted for it (and the one prefetched).
   const pass = (ctx) => {
+    setMood(world.mood);
     syncRocks(); // before the renderer collects entity sprites, so a new map's rocks show at once
     const c = current();
     const t0 = performance.now();
