@@ -24,6 +24,9 @@ export function spriteInView(e, camX, camY, w, h, pad = 0) {
   return vx + reach >= 0 && vx - reach < w && vy + (s.h - s.ay) + 1 + pad >= 0 && vy - s.ay - 1 - pad < h;
 }
 
+/** Px the motion layer may draw an entity away from its sim position: the trail of a walker, a swinging load. */
+const DRAWN_PAD = 32;
+
 export function createRenderer(game) {
   const list = createDrawList();
   const terrainPasses = [];
@@ -38,6 +41,8 @@ export function createRenderer(game) {
      * compare a frame against the same frame with every sprite drawn. */
     cull: true,
     get view() { return view; },
+    /** The terrain pass that draws first, straight over the clear colour. */
+    get firstPass() { return terrainPasses[0]; },
     list,
     /** fn(ctx) runs after clear and before entities. Returns an unregister function. */
     addTerrainPass(fn) {
@@ -47,7 +52,11 @@ export function createRenderer(game) {
     render() {
       const { display, camera, world, fx, systems } = game;
       if (view.w !== display.w || view.h !== display.h) view = createViewBuffer(display.w, display.h);
-      const camX = Math.round(camera.x), camY = Math.round(camera.y);
+      // In the real-time loop the motion layer gives the camera and every drawn position.
+      const motion = game.motion?.enabled ? game.motion : null;
+      const at = motion ? motion.camera() : camera;
+      const camX = Math.round(at.x), camY = Math.round(at.y);
+      const pad = motion ? DRAWN_PAD : 0;
       const ctx = {
         buf: view.data, w: view.w, h: view.h, view, camX, camY, lut: renderer.lut, world, list, game, cull: renderer.cull,
         blit: (sprite, vx, vy, flipX = false, lut = renderer.lut) => blit(view.data, view.w, view.h, sprite, vx, vy, lut, flipX),
@@ -59,7 +68,8 @@ export function createRenderer(game) {
       list.clear();
       overlays.length = 0;
       for (const name of game.systemOrder) systems[name].draw(ctx);
-      for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h))) list.push(e);
+      for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h, pad))) list.push(motion ? motion.item(e) : e);
+      motion?.draw(ctx);
       fx.draw(view, camX, camY, 'back');
       list.draw(ctx);
       fx.draw(view, camX, camY, 'front');

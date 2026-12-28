@@ -23,6 +23,10 @@ export function createWorld({ w = 64, h = 64 } = {}) {
     rocks: [],
     sites: {},
     entities,
+    /** Set by the motion layer (src/motion/motion.js) while it runs, else null. moved: entity ->
+     * position before its first move this tick; drawnAt(e): where e is drawn, which picking follows. */
+    moved: null,
+    drawnAt: null,
 
     /** Island map format: { w, h, seaLevel, height, ground, trees, rocks, sites }. Clears entities. */
     loadMap(map) {
@@ -85,6 +89,7 @@ export function createWorld({ w = 64, h = 64 } = {}) {
     get(id) { return entities.get(id); },
     /** Set an entity's position and keep the spatial grid in step. */
     move(e, x, y, z = e.z) {
+      if (world.moved && !world.moved.has(e)) world.moved.set(e, [e.x, e.y, e.z]);
       e.x = x; e.y = y; e.z = z;
       const c = cellIndex(x, y);
       if (c !== e._cell) { grid[e._cell].delete(e); grid[c].add(e); e._cell = c; }

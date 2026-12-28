@@ -29,6 +29,12 @@ flowchart LR
 - Effects layer: `src/render/fx.js`; its faster pixelfx glow: `src/render/glow.js`
 - Copies of pixelfx effects with caches (same pixels): rain cloud `src/miracles/rain-cloud.js`, burning flames `src/miracles/flames.js`
 
+## Motion (visual only)
+- `src/motion/motion.js`: `game.motion`, on only after `game.start()`; scenarios and node checks render exact sim positions unless they call `game.motion.enable()`. Never moves an entity or draws from `game.rng`.
+- Drawn position of anything: `game.motion.at(e)` (picking follows it through `world.drawnAt`). New draw code for a moving entity uses it, not `e.x`.
+- Villager poses on screen: `villagerLook`; giant: `src/creature/look.js`; sprite bends: `src/motion/sprite-fx.js`.
+- Check: `src/dev/scenarios/motion.js` (also proves the sim is the same with the layer on or off).
+
 ## State (doc: "The game object")
 - Game object: `createGame` in `src/game.js`.
 - `game.state`: not built by `createGame`; search `game.state ??=` for where it is created.

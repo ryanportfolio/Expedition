@@ -1,8 +1,9 @@
 // Camera: (x, y) is the world-pixel position of the view's top-left corner. Pans with WASD/arrows,
 // middle-button drag and the view edge; the wheel steps the display scale through SCALES, keeping
 // the world point under the pointer fixed. Position is clamped so the view stays over the map's
-// world-pixel bounds (centered when the view is larger than the map). Runs on sim ticks; touches
-// no DOM (display.setScale is pure math, the canvas is resized at present time).
+// world-pixel bounds (centered when the view is larger than the map). Runs on sim ticks, or
+// once per drawn frame in the real-time loop (game.frame), so the view that is shown is the view that
+// clicks are measured in; touches no DOM (display.setScale is pure math, the canvas is resized at present time).
 import { worldToScreen } from '../world/iso.js';
 
 const KEY_SPEED = 240; // world px / s

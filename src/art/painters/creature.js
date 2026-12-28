@@ -13,6 +13,8 @@
 // when good, hot red when evil, through the LUT only) shows only in the chest and joint seams.
 //
 //   creature { pose, frame, facing: 'se'|'sw'|'ne'|'nw', lean: -1|0|1 }
+//   creature { pose, ph, facing, lean, dir?, to?, toPh?, toDir?, mix?, arms?, armsPh?, bare? }
+//            the in-between form, chosen by the presence of `ph` (see sampleOpts below)
 //   dung     {}  (item: the creature's droppings, fertilises fields)
 //
 // Anchors and the `contact` field: every creature sprite carries `contact: 'feet' | 'seat'` next
@@ -179,6 +181,125 @@ const POSES = {
     return { fA: [-8, ANKLE_Y], fB: [6, ANKLE_Y], ...K[f] };
   },
 };
+
+// ---- in-between poses (opts with `ph`; the plain { pose, frame } sprites never come through here)
+//   ph      position on the pose's keyframes, fractional, wraps at the pose's frame count
+//           (walking poses: 0..8 is one stride cycle)
+//   dir     walking poses: screen heading. 'a' along a tile axis (2:1 slope, default), 'h' level, 'v' up or down
+//   to, toPh, toDir, mix   blend from pose at ph (mix 0) to `to` at toPh (mix 1)
+//   arms, armsPh           arms, nod and glow of another pose over these legs (petted while walking)
+//   bare    leave the hand prop out
+// The caller quantises ph and mix: every distinct value is one more sprite in the registry's cache.
+const PLANTED = 0.6; // share of a stride cycle each foot spends on the ground
+const CYCLE = 8; // ph per stride cycle, the same for every walking pose
+const FOOT_A = -1.5, FOOT_B = 2.5;
+const GAIT = {
+  walk: { reach: 1, lift: 5, sink: 2, swing: 7, lean: 0.3, nod: 1 },
+  haul: { reach: 0.9, lift: 4, sink: 2.4, swing: 3, lean: 0.26, nod: 1 },
+  weak: { reach: 0.62, lift: 2, sink: 1.2, swing: 3, lean: 0.45, nod: 3 },
+};
+// Half of the planted foot's path under the body, per heading, in screen px (for facing south).
+const HEADING = { a: [9, 4.5], h: [11.5, 0], v: [2.4, 6] };
+
+/** Screen px of ground one stride cycle (two steps) covers, so a planted foot stays where it is. */
+export function strideLength(pose, dir = 'a') {
+  const [x, y] = HEADING[dir];
+  return (2 * GAIT[pose].reach * (dir === 'v' ? y : Math.hypot(x, y))) / PLANTED;
+}
+
+/** Where a foot lands, in screen px from the sprite's anchor. A lands at ph 0, B half a cycle later. */
+export function plantOffset(pose, dir, facing, side) {
+  const [x, y] = HEADING[dir], r = GAIT[pose].reach;
+  const sx = (side === 'A' ? FOOT_A : FOOT_B) + 0.5 + x * r;
+  return [facing[1] === 'w' ? -sx : sx, facing[0] === 'n' ? -y * r : y * r];
+}
+
+/** Longer, heavier stride for the in-between form: constant-speed planted foot, body dropping onto it. */
+function gait(pose, t, dir, back) {
+  const g = GAIT[pose], vx = HEADING[dir][0] * g.reach, vy = HEADING[dir][1] * g.reach * (back ? -1 : 1);
+  const foot = (t0, base) => {
+    const p = t0 - Math.floor(t0);
+    if (p < PLANTED) { const k = 1 - (2 * p) / PLANTED; return [base + vx * k, ANKLE_Y + vy * k]; }
+    const u = (p - PLANTED) / (1 - PLANTED), k = -1 + 2 * u * u * (3 - 2 * u);
+    return [base + vx * k, ANKLE_Y + vy * k - g.lift * Math.sin(Math.PI * u ** 0.8)];
+  };
+  const fA = foot(t, FOOT_A), fB = foot(t + 0.5, FOOT_B);
+  // The body is lowest just after a foot lands; it also drops as far as the spread legs need.
+  let drop = g.sink * (0.5 + 0.5 * Math.cos((t - 0.06) * 2 * TAU)) - 0.4 + (pose === 'weak' ? 3 : 0);
+  for (const [f, hx] of [[fA, -4.2], [fB, 4.4]]) {
+    const dx = Math.min(30, Math.abs(f[0] - hx));
+    drop = Math.max(drop, f[1] - Math.sqrt(34.4 * 34.4 - dx * dx) - PELVIS_Y - 1.5);
+  }
+  const c = Math.cos((t - 0.05) * TAU) * g.swing;
+  const q = {
+    ...BASE, root: [0, drop], lean: g.lean + 0.02 * Math.cos((t - 0.1) * 2 * TAU), nod: g.nod, fA, fB,
+    relA: [-5 - c, 29.5 - Math.abs(c) * 0.25], relB: [4 + c, 29 - Math.abs(c) * 0.25],
+  };
+  if (pose === 'haul') Object.assign(q, { relB: null, hB: [6, -64 + drop], poleB: [0.2, 1], prop: 'logs' });
+  if (pose === 'weak') Object.assign(q, { relA: [-1 - c, 30], relB: [6 + c, 30], glow: 3 });
+  return q;
+}
+
+const SMOOTH = {
+  // Slow breath: the chest fills and the shoulders rise, once per 4 keys.
+  idle: { n: 4, at: (ph) => { const b = 0.5 - 0.5 * Math.cos((ph / 4) * TAU); return { ...BASE, root: [0, 0.6 - 1.6 * b], lean: 0.32 - 0.06 * b, nod: 0.3 + 0.8 * b }; } },
+  // Bending to pick a load up (key 0) and standing with it on the shoulder (key 1).
+  load: {
+    n: 2, key: (i) => ({ ...BASE, fA: [-7, ANKLE_Y], fB: [7, ANKLE_Y], ...(i
+      ? { root: [0, 1], lean: 0.24, nod: 1, hB: [6, -63], poleB: [0.2, 1], prop: 'logs' }
+      : { root: [0, 9], lean: 0.6, nod: 1.5, hA: [13, -10], hB: [21, -10], poleA: [-1, 0], poleB: [-1, 0] }) }),
+  },
+};
+
+/** Turns 'rest' and shoulder-relative hands into points and notes where the body's anchor is. */
+function settle(q) {
+  const R = solve(q), out = { ...q };
+  out.hA = q.relA ? add(R.SA, q.relA) : q.hA === 'rest' ? add(R.SA, [-5, 31]) : q.hA;
+  out.hB = q.relB ? add(R.SB, q.relB) : q.hB === 'rest' ? add(R.SB, [4, 30]) : q.hB;
+  out.ax = q.ax ?? (q.seat ? R.P[0] : (q.fA[0] + q.fB[0]) / 2 + 1.7);
+  out.relA = out.relB = null;
+  return out;
+}
+
+const LERPED = ['root', 'lean', 'nod', 'hA', 'hB', 'fA', 'fB', 'poleA', 'poleB', 'kpA', 'kpB', 'glow', 'ax'];
+function blend(a, b, t) {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  const mixed = (p, r) => (Array.isArray(p) ? [p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t] : p + (r - p) * t);
+  const out = { ...(t < 0.5 ? a : b) }; // prop, layering flags and drip come from the nearer pose
+  for (const k of LERPED) out[k] = mixed(a[k], b[k]);
+  if (a.pebble && b.pebble) out.pebble = mixed(a.pebble, b.pebble);
+  return out;
+}
+
+function samplePose(pose, ph, dir, back) {
+  if (!POSES[pose] && !SMOOTH[pose]) pose = 'idle';
+  const n = GAIT[pose] ? CYCLE : SMOOTH[pose]?.n ?? CREATURE_FRAMES[pose];
+  let p = Number(ph) || 0;
+  p -= Math.floor(p / n) * n;
+  if (GAIT[pose]) return settle({ ...gait(pose, p / n, HEADING[dir] ? dir : 'a', back), ax: 2.2 });
+  if (SMOOTH[pose]?.at) return settle(SMOOTH[pose].at(p));
+  const key = (i) => settle(SMOOTH[pose]?.key(i) ?? { ...BASE, ...POSES[pose](i, n) });
+  const i = Math.floor(p), u = p - i;
+  return u ? blend(key(i), key((i + 1) % n), u) : key(i);
+}
+
+function sampleOpts(o, back) {
+  let q = samplePose(o.pose ?? 'idle', o.ph, o.dir, back);
+  if (o.arms) {
+    const a = samplePose(o.arms, o.armsPh, 'a', back), dy = q.root[1] - a.root[1];
+    q = { ...q, hA: add(a.hA, [0, dy]), hB: add(a.hB, [0, dy]), poleA: a.poleA, poleB: a.poleB, nod: a.nod, glow: a.glow, bloom: a.bloom, prop: null };
+  }
+  if (o.to) q = blend(q, samplePose(o.to, o.toPh, o.toDir ?? o.dir, back), Math.min(1, Math.max(0, Number(o.mix) || 0)));
+  return { ...q, glow: Math.round(q.glow), prop: o.bare ? null : q.prop };
+}
+
+/** Middle of a hand in screen px from the sprite's anchor, for in-between opts. */
+export function creatureHand(opts, side = 'A') {
+  const q = sampleOpts(opts, opts.facing?.[0] === 'n'), R = solve(q), arm = side === 'A' ? R.armA : R.armB;
+  const p = add(arm.end, mul(unit(sub(arm.end, arm.joint)), 4)), x = p[0] - q.ax;
+  return [opts.facing?.[1] === 'w' ? -x : x, p[1]];
+}
 
 // ---- rig
 const rot = (a) => [Math.cos(a), Math.sin(a)];
@@ -551,13 +672,14 @@ function drawProp(cv, R, q) {
 // ---- assemble one frame
 function build(opts, debug) {
   let { pose = 'idle', frame = 0, facing = 'se', lean = 0 } = opts ?? {};
+  const between = opts?.ph !== undefined;
   if (!POSES[pose]) pose = 'idle';
   const n = CREATURE_FRAMES[pose];
   const f = ((Math.floor(Number(frame) || 0) % n) + n) % n;
   const ln = lean < 0 ? -1 : lean > 0 ? 1 : 0;
   if (!FACINGS.includes(facing)) facing = 'se';
   const back = facing[0] === 'n', flip = facing[1] === 'w';
-  const q = { ...BASE, ...POSES[pose](f, n) };
+  const q = between ? sampleOpts(opts, back) : { ...BASE, ...POSES[pose](f, n) };
   if (ln < 0) q.glow = Math.max(2, q.glow); // the evil LUT turns the same seams hot red
   const R = solve(q);
   const cv = newCanvas(debug);
@@ -599,7 +721,7 @@ function build(opts, debug) {
 
   // Anchor: on the ground row (local y in [-1, 0)), midway between the feet, or at the seat.
   const seat = !!q.seat;
-  const ax0 = seat ? R.P[0] : (R.legA.end[0] + R.legB.end[0]) / 2 + 1.7; // +1.7: foot slabs run forward of the ankle
+  const ax0 = between ? q.ax : seat ? R.P[0] : (R.legA.end[0] + R.legB.end[0]) / 2 + 1.7; // +1.7: foot slabs run forward of the ankle
   const AX = Math.floor(ax0 + OX), AY = OY - 1;
   // Crop to the painted pixels.
   let x0 = W, y0 = H, x1 = -1, y1 = -1;

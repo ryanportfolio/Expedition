@@ -11,6 +11,7 @@ import { pickSurface } from './world/iso.js';
 import { surfaceHeights } from './terrain/cache.js';
 import { createRenderer } from './render/renderer.js';
 import { createFxLayer } from './render/fx.js';
+import { createMotion } from './motion/motion.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
@@ -36,6 +37,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     clock: createClock(),
     renderer: null,
     fx: createFxLayer(),
+    motion: null, // how things move on screen between and around the sim's ticks (src/motion/motion.js)
     systems: {},
     systemOrder: SYSTEM_ORDER,
     debug: {},
@@ -44,20 +46,27 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
 
     /** One fixed sim step. */
     tick(dt) {
-      camera.update(dt);
+      game.motion.beginTick();
+      if (!game.motion.enabled) camera.update(dt); // else once per frame, in frame()
       input.refresh();
       for (const name of SYSTEM_ORDER) game.systems[name].update(dt);
       game.fx.update(dt);
+      game.motion.endTick(dt);
     },
     /** Real-time frame: run due sim steps, then render. */
     frame(realDt) {
       game.clock.advance(realDt, game.tick);
+      if (game.motion.enabled) {
+        camera.update(realDt);
+        game.motion.frame(game.clock.alpha, realDt);
+      }
       game.renderer.render();
     },
     /** Start the rAF loop (browser). */
     start() {
       if (game.running) return;
       game.running = true;
+      if (!game.motion.enabled) game.motion.enable();
       let last = performance.now();
       const loop = (now) => {
         if (!game.running) return;
@@ -92,6 +101,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     const p = camera.viewToWorldPx(sx, sy);
     return pickSurface(p.sx + 0.5, p.sy + 0.5, game.surface.get());
   };
+  game.motion = createMotion(game);
   game.renderer = createRenderer(game);
   for (const name of SYSTEM_ORDER) game.systems[name] = MODULES[name].create(game);
   return game;

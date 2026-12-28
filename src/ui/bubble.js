@@ -24,7 +24,8 @@ export function thoughtView(thought) {
 export function drawThought(ctx, entity, thought) {
   const view = thoughtView(thought);
   if (!view || !entity) return null;
-  const p = ctx.toView(entity.x, entity.y, entity.z ?? 0);
+  const at = ctx.game?.motion?.enabled ? ctx.game.motion.at(entity) : entity;
+  const p = ctx.toView(at.x, at.y, at.z ?? 0);
   const top = entity.sprite ? entity.sprite.ay : 64;
   const slots = view.target === 'none' ? 1 : 2;
   const bubble = getSprite('ui-bubble', { slots });

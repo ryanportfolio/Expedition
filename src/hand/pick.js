@@ -9,9 +9,9 @@ import { HAND } from './tunables.js';
 
 const PIXEL_TEST_AREA = 400; // sprites bigger than this (in px) use the opaque-pixel test
 
-/** View-pixel box { x0, y0, x1, y1 } (inclusive) of entity e, before padding. */
-export function entityBox(e, camera, T = HAND) {
-  const v = camera.worldToView(e.x, e.y, e.z ?? 0);
+/** View-pixel box { x0, y0, x1, y1 } (inclusive) of entity e drawn at `at`, before padding. */
+export function entityBox(e, camera, T = HAND, at = e) {
+  const v = camera.worldToView(at.x, at.y, at.z ?? 0);
   const s = e.sprite;
   if (s && s.w && s.h) {
     const left = e.flipX ? v.sx - (s.w - 1 - s.ax) : v.sx - s.ax;
@@ -23,8 +23,8 @@ export function entityBox(e, camera, T = HAND) {
 }
 
 /** True when view pixel (sx, sy) is on entity e. */
-export function hitsEntity(e, sx, sy, camera, T = HAND) {
-  const b = entityBox(e, camera, T);
+export function hitsEntity(e, sx, sy, camera, T = HAND, at = e) {
+  const b = entityBox(e, camera, T, at);
   let { x0, y0, x1, y1 } = b;
   const grow = (lo, hi) => {
     const need = T.pickMin - (hi - lo + 1);
@@ -54,10 +54,13 @@ export function hitsEntity(e, sx, sy, camera, T = HAND) {
  */
 export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND) {
   const list = near ? world.query({ x: near.x, y: near.y, r: T.queryRadius }) : world.entities.values();
-  let best = null;
+  let best = null, front = null;
   for (const e of list) {
-    if (!filter(e) || !hitsEntity(e, sx, sy, camera, T)) continue;
-    if (!best || compareDepth(e, best) > 0) best = e;
+    if (!filter(e)) continue;
+    const at = world.drawnAt?.(e) ?? e;
+    if (!hitsEntity(e, sx, sy, camera, T, at)) continue;
+    const depth = at === e ? e : { x: at.x, y: at.y, z: at.z, id: e.id, sortDepth: e.sortDepth };
+    if (!best || compareDepth(depth, front) > 0) { best = e; front = depth; }
   }
   return best;
 }
