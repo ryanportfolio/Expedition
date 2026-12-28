@@ -34,6 +34,7 @@ const JOLT_TIME = 0.2; // s a tree shivers after an axe blow
 const SMOKE_EVERY = 0.42; // s between puffs of one chimney
 const NOTICE = 2.6; // tiles: idle villagers this close to the hand turn to it
 const STANDING = new Set(['idle', 'work', 'pray']);
+const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8 }; // reactions (src/village/react.js): frames a second
 
 const mix = (a, b, k) => a + (b - a) * k;
 /** 0..1 from an entity id, so neighbours never move in step. */
@@ -300,6 +301,7 @@ export function createMotion(game) {
       look.frame = Math.floor(time * 9 + u * 4) % 4;
       return look;
     }
+    if (FEELING[e.pose]) { look.frame = Math.floor(time * FEELING[e.pose] + u * 4) % 4; look.facing = e.facing; return look; }
     if (t.moving) {
       if (STANDING.has(e.pose)) look.pose = e.carry ? 'carry' : 'walk'; // still arriving
       look.frame = Math.floor((t.gait / STRIDE) * 4) % 4;

@@ -1,13 +1,16 @@
-// Miracles system: rain, heal, fire and lightning, paid for with worship power (game.state.power).
+// Miracles system: rain, heal, bounty, fire, lightning and meteor, paid for with worship power (game.state.power).
 //
 // The player takes a miracle orb from its pedestal at the temple with the hand and casts by dropping
 // or throwing it (src/miracles/orbs.js). What each miracle does to the world is in
 // src/miracles/effects.js, the fire that fire and lightning start in src/miracles/fire.js, numbers in
-// src/miracles/tuning.js and effect choices in src/miracles/fx.js.
+// src/miracles/tuning.js. How it all looks is in src/miracles/show.js, with the pixelfx effects in fx.js.
+// MIRACLE_LIST in tuning.js names every miracle with its cost, kindness and one-line description.
 //
 // Events out: `miracle-cast { miracle, x, y }`, `act { actor: 'player', verb: 'cast', target, weight,
 // x, y }`, `rain { x, y, r, dt }` each tick while raining, `heal { x, y, r, amount }`,
-// `strike { x, y, r, power }`, and `miracle-fizzle { miracle, x, y, cost, power }` when an orb lands
+// `strike { x, y, r, power }` (a bolt, or a meteor with power 2), `meteor-impact { x, y, r }`,
+// `bounty { x, y, r }` once everything has landed, `villager-saved { id, x, y }` when a heal brings
+// back the dying, and `miracle-fizzle { miracle, x, y, cost, power }` when an orb lands
 // without enough power (for UI and audio feedback).
 //
 // API: game.systems.miracles.cast(miracle, x, y, { free }) and .costs().
@@ -18,13 +21,16 @@ import { TUNING, MIRACLES } from '../miracles/tuning.js';
 import { createFire } from '../miracles/fire.js';
 import { createEffects } from '../miracles/effects.js';
 import { createOrbs } from '../miracles/orbs.js';
+import { add } from '../miracles/paint.js';
+import { createShow } from '../miracles/show.js';
 
-const FLASH = { r: 0xf0, g: 0xe8, b: 0xff };
+const FLASH = { r: 190, g: 176, b: 220 }; // light added by a flash of strength 1
 
 export function create(game) {
   game.state ??= {};
-  const effects = createEffects(game, { getFire: () => fire });
-  const fire = createFire(game, { isWet: effects.isWet });
+  const effects = createEffects(game, { getFire: () => fire, getShow: () => show });
+  const show = createShow(game, { isWet: effects.isWet });
+  const fire = createFire(game, { isWet: effects.isWet, show });
 
   /** Casts `miracle` at (x, y). Pays its cost unless `free`; without enough power the cast fizzles
    * (a small puff, no effect) and returns false. Throws on an unknown miracle name. */
@@ -38,6 +44,7 @@ export function create(game) {
       return false;
     }
     if (!free) game.state.power = power - cost;
+    show.sync();
     effects.apply[miracle](x, y);
     game.events.emit('miracle-cast', { miracle, x, y });
     game.events.emit('act', { actor: 'player', verb: 'cast', target: miracle, weight: TUNING.weights[miracle], x, y });
@@ -54,23 +61,21 @@ export function create(game) {
     orbs,
     fire,
     effects,
+    show,
     update(dt) {
       orbs.update(dt);
       effects.update(dt);
       fire.update(dt);
+      show.update(dt);
     },
     draw(ctx) {
+      show.draw(ctx);
       orbs.draw(ctx);
       const k = effects.flash();
       if (k <= 0 || !game.settings.effects || game.motion.reduced) return;
       ctx.overlay(({ buf }) => {
-        const a = Math.min(1, k), ia = 1 - a;
-        const fr = FLASH.r * a, fg = FLASH.g * a, fb = FLASH.b * a;
-        for (let i = 0; i < buf.length; i++) {
-          const c = buf[i];
-          const r = (c & 255) * ia + fr, g = ((c >>> 8) & 255) * ia + fg, b = ((c >>> 16) & 255) * ia + fb;
-          buf[i] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
-        }
+        const r = FLASH.r * k | 0, g = FLASH.g * k | 0, b = FLASH.b * k | 0;
+        for (let i = 0; i < buf.length; i++) add(buf, i, r, g, b);
       });
     },
   };

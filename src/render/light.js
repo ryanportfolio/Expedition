@@ -67,6 +67,7 @@ export function createLight() {
   let edge = null, edgeW = 0, edgeH = 0;
   let now = EVENING;
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
+  let gloom = null; // [r, g, b] shares a miracle leaves of the daylight, or null
 
   const light = {
     /** Darken the view toward its edges. Off where a scenario compares sprite pixels near them. */
@@ -80,6 +81,14 @@ export function createLight() {
       tinted.clear();
     },
     get now() { return now; },
+    /** Darkens the light for a while: a storm before a bolt (src/miracles/sky.js). null: clear sky. */
+    weather(left) {
+      if (left ? gloom && left.every((v, i) => v === gloom[i]) : !gloom) return;
+      gloom = left ? [...left] : null;
+      tinted.clear();
+    },
+    /** The colour of the light now, weather and all: [r, g, b] shares. */
+    shade: () => (gloom ? now.tint.map((v, i) => v * gloom[i]) : now.tint),
     /** How many still things threw a shadow in the last frame. */
     get casting() { return still.length; },
 
@@ -91,9 +100,9 @@ export function createLight() {
 
     /** A LUT in the light of the hour. The opening evening is the palette itself. */
     tint(lut) {
-      if (now.step === EVENING.step || !lut) return lut;
+      if ((now.step === EVENING.step && !gloom) || !lut) return lut;
       let out = tinted.get(lut);
-      if (!out) tinted.set(lut, (out = tintLut(lut, now)));
+      if (!out) tinted.set(lut, (out = tintLut(lut, gloom ? { ...now, tint: light.shade() } : now)));
       return out;
     },
 

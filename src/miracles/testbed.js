@@ -7,7 +7,7 @@
 // t: { step(seconds), assert(cond, msg), log(...), shot?(name) async, focus?(x, y) }
 import { buildIsland, SCALE } from '../world/island.js';
 import { getSprite } from '../art/registry.js';
-import { TUNING } from './tuning.js';
+import { TUNING, MIRACLES } from './tuning.js';
 
 // Written round the player village's 64 x 64 centre (20, 40); the island is drawn SCALE times larger
 // now (src/world/island.js), which moves the village to (20, 40) x SCALE.
@@ -114,12 +114,12 @@ export async function runMiracleSuite(t, game) {
   // ---- orbs on their pedestals
   const temple = game.world.sites.temple;
   const peds = M.orbs.pedestals;
-  t.assert(peds.length === 4, `four pedestals (got ${peds.length})`);
+  t.assert(peds.length === MIRACLES.length, `a pedestal for each of the ${MIRACLES.length} miracles (got ${peds.length})`);
   for (const p of peds) {
     const o = game.world.get(p.orbId);
     const d = o && Math.hypot(o.x - (temple.x + 0.5), o.y - (temple.y + 0.5));
-    t.assert(o && o.kind === 'orb' && o.miracle === p.miracle && o.grabbable === true && o.sprite && near(d, 1.5, 0.01),
-      `${p.miracle} orb waits on its pedestal 1.5 tiles from the temple (${o ? fmt(d) : 'missing'})`);
+    t.assert(o && o.kind === 'orb' && o.miracle === p.miracle && o.grabbable === true && o.sprite && near(d, Math.hypot(...TUNING.orbs.pedestals[p.miracle]), 0.01),
+      `${p.miracle} orb waits on its own pedestal by the temple (${o ? fmt(d) : 'missing'})`);
   }
   const z0 = game.world.get(peds[0].orbId).z;
   t.step(0.6);

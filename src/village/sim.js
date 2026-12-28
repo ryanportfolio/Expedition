@@ -33,6 +33,7 @@
 // births then take over as houses and grain return.
 import { VILLAGE as T, KINDS, PLACEABLE, START_LAYOUT, RIVAL_PLAN, STOCK_KINDS, woodIn, oreIn } from './config.js';
 import { createPaths } from './path.js';
+import { createReactions } from './react.js';
 import { liveRocks } from '../systems/terrain.js';
 
 const OWNERS = ['player', 'rival'];
@@ -79,6 +80,7 @@ const rank = (t) => { const i = T.rebuildOrder.indexOf(t); return i < 0 ? T.rebu
 export function createVillageSim(game) {
   const { world, events } = game;
   const paths = createPaths(world);
+  const feelings = createReactions(game, { scare: (v, x, y) => scare(v, x, y) }); // people stop to cheer, point or cower
   let mapRef = null; // world.height of the map we were set up on; null = inert
   let time = 0;
   let villages = {};
@@ -1187,6 +1189,7 @@ export function createVillageSim(game) {
     if (!mapRef) return;
     if (world.height !== mapRef) { mapRef = null; return; } // a new map was loaded: inert until setup()
     time += dt;
+    feelings.update(dt);
     strikes = strikes.filter((s) => time - s.t < 2);
 
     const buildings = world.query({ kind: 'building' });
@@ -1243,7 +1246,7 @@ export function createVillageSim(game) {
       }
       v.anim += dt;
       if (!(v.flee > 0)) for (const b of burning) if (rectDist(b, v.x, v.y) <= T.fireFearR) { scare(v, b.x, b.y); break; }
-      act(v, dt);
+      if (!feelings.step(v, dt)) act(v, dt);
       if (v.work?.pose === 'pray' && v.owner === 'player' && usable(villages.player.temple)) praying++;
       const it = carried(v);
       if (it) world.move(it, v.x, v.y, v.z + 1.2);
@@ -1516,6 +1519,7 @@ export function createVillageSim(game) {
   const api = {
     setup, update, placeBlueprint, validate, stats, lastReason: null,
     buildingAt, handSource, handTake, handSink, handPut, canGodBuild, godBuild,
+    plantSapling: (x, y, species) => plantSapling(x, y, species),
     /** True when a sapling could take root at (x, y) now (the spread's and rain's test). */
     seedable: (x, y) => !!mapRef && seedable(x, y),
     /** True when (x, y) is town land (either village's influence): no replanting or seeding there. */
