@@ -42,7 +42,7 @@ const JOLT_TIME = 0.2; // s a tree shivers after an axe blow
 const SMOKE_EVERY = 0.42; // s between puffs of one chimney
 const NOTICE = 2.6; // tiles: idle villagers this close to the hand turn to it
 const STANDING = new Set(['idle', 'work', 'pray']);
-const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8 }; // reactions (src/village/react.js): frames a second
+const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8, folded: 3 }; // reactions (src/village/react.js): frames a second
 
 /** Poses people take when they are not at work (src/village/lives.js): frames a second. */
 const LEISURE = { sit: 0.7, sip: 1.1, dance: 4.5, chat: 1.5, fish: 0, sweep: 3.2, water: 5, plant: 3, douse: 0, mourn: 0.5, stretch: 2.6, reach: 4, doze: 0.6 };

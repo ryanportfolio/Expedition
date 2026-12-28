@@ -421,6 +421,91 @@ function fireRun(seed, { rainAt = null } = {}) {
   assert(left.length === 1 && left[0] === TUNING.follow.count, `${TUNING.follow.count} leave at once, and a second blessing right after sends no more (${left})`);
 }
 
+// ---- 3h. the bar full: the next miracle paid for is mighty, once; a free one is not
+{
+  const game = watch(createGame({ seed: 5 }));
+  game.world.loadMap(buildIsland());
+  game.systems.village.setup();
+  const t = nodeT(game), M = game.systems.miracles, casts = [], told = [];
+  game.events.on('miracle-cast', (p) => casts.push(p));
+  game.events.on('mighty', (p) => told.push(p));
+  t.step(1.5);
+  assert(M.mighty === false && !told.length, 'not mighty with worship to spare');
+  game.state.power = game.state.powerCap;
+  t.step(1 / 30);
+  assert(M.mighty === true && told.length === 1, 'mighty once worship is at its cap, and it says so once');
+  const wild = game.world.query({ kind: 'tree' }).find((e) => game.world.query({ kind: 'building', x: e.x, y: e.y, r: 14 }).length === 0);
+  M.cast('rain', wild.x, wild.y, { free: true });
+  assert(casts[0].mighty === false && M.mighty, 'a free cast does not use it up');
+  M.cast('rain', wild.x, wild.y);
+  assert(casts[1].mighty === true && !M.mighty && game.state.power === game.state.powerCap - M.price('rain'), 'the next one paid for is mighty, at the usual price, and the blaze goes out');
+  assert(M.effects.rains[1].r === TUNING.rain.radius * TUNING.mighty.reach, 'its rain falls half as wide again');
+  M.cast('meteor', wild.x, wild.y, { free: true, mighty: true });
+  let hits = 0;
+  game.events.on('meteor-impact', () => hits++);
+  t.step(5);
+  assert(hits === 5, `a mighty meteor is a shower of five (${hits})`);
+  const own = game.world.query({ kind: 'building' }).filter((b) => b.owner === 'player').map((b) => [b, b.hp]);
+  const by = own.find(([b]) => b.type === 'house')[0];
+  M.cast('lightning', by.x + 3, by.y + 3, { free: true, mighty: true });
+  const struck = [];
+  game.events.on('strike', (p) => struck.push(p));
+  t.step(2);
+  assert(struck.length >= 1 && struck.filter((p) => p.chain).every((p) => !own.some(([b]) => p.x === b.x && p.y === b.y)), `mighty lightning leaps on (${struck.length - 1} times) but never to the player's own houses`);
+}
+
+// ---- 3i. what a miracle does in the right place at home: no harm, and something good
+{
+  const jokes = [['tavern', 'heal', 'song'], ['windmill', 'lightning', 'whirl'], ['garden', 'rain', 'golden'], ['harbour', 'bounty', 'catch'], [null, 'fire', 'lanterns'], [null, 'meteor', 'wave']];
+  for (const [type, miracle, what] of jokes) {
+    const game = watch(createGame({ seed: 6 }));
+    game.world.loadMap(buildIsland());
+    const V = game.systems.village, W = game.world;
+    V.setup();
+    const t = nodeT(game), M = game.systems.miracles, s = W.sites.village, glad = [], acts = [];
+    t.step(3);
+    let at = null;
+    if (type) {
+      for (let r = 2; r < 40 && !at; r++) for (let i = 0; i < r * 8 && !at; i++) { const id = V.placeBlueprint(type, Math.floor(s.x + Math.cos((i / (r * 8)) * 6.283) * r), Math.floor(s.y + Math.sin((i / (r * 8)) * 6.283) * r)); if (id != null) at = W.get(id); }
+      Object.assign(at, { stage: 'done', hp: 1, woodHave: at.woodCost, oreHave: at.oreCost, progress: 999 });
+      t.step(2);
+    } else if (miracle === 'fire') { const h = V.sim.village('player').hearth; at = { x: (h % W.w) + 0.5, y: Math.floor(h / W.w) + 0.5 }; } else {
+      for (let r = 6; r < 90 && !at; r++) for (let i = 0; i < 80 && !at; i++) { const x = s.x + Math.cos((i / 80) * 6.283) * r, y = s.y + Math.sin((i / 80) * 6.283) * r; if (W.inBounds(Math.floor(x), Math.floor(y)) && M.home.find('meteor', x, y)) at = { x, y }; }
+    }
+    game.events.on('delight', (p) => glad.push(p.what));
+    game.events.on('act', (p) => { if (p.verb === 'cast') acts.push(p.weight); });
+    const before = W.query({ kind: 'building' }).filter((b) => b.owner === 'player').map((b) => [b, b.hp]), fish = W.query({ kind: 'grain' }).length;
+    M.cast(miracle, at.x, at.y, { free: true });
+    t.step(7);
+    const hurt = before.filter(([b, hp]) => b.hp < hp - 1e-6 || b.burning > 0).length;
+    const good = { song: () => V.sim.village('player').town.mood > 0.7, whirl: () => at.whirl > game.clock.time + 40, golden: () => W.query({ kind: 'building' }).some((b) => b.golden), catch: () => W.query({ kind: 'grain' }).length > fish, wave: () => W.query({ kind: 'grain' }).length > fish, lanterns: () => true }[what]();
+    assert(glad.length === 1 && glad[0] === what && !hurt && good && acts.length === 1 && acts[0] > 0, `${miracle} on ${type ?? (miracle === 'fire' ? 'the hearth' : 'the sea')}: ${what}, nobody's house hurt (${JSON.stringify({ glad, hurt, good, acts })})`);
+  }
+}
+
+// ---- 3j. saving them from the player's own fire earns nothing; from anybody else's it does
+{
+  const run = (byPlayer, wait = 4) => {
+    const game = watch(createGame({ seed: 7 }));
+    game.world.loadMap(buildIsland());
+    game.systems.village.setup();
+    const t = nodeT(game), M = game.systems.miracles, gains = [], poses = new Set();
+    t.step(2);
+    const house = game.world.query({ kind: 'building' }).find((b) => b.owner === 'rival' && b.type === 'house');
+    if (byPlayer) M.cast('fire', house.x, house.y, { free: true }); else M.ignite(house, 1);
+    t.step(wait);
+    const burning = house.burning > 0;
+    game.events.on('belief-gain', (p) => gains.push(p.how));
+    M.cast('rain', house.x, house.y, { free: true });
+    for (let i = 0; i < 90; i++) { t.step(1 / 30); for (const v of game.world.query({ kind: 'villager' })) if (v.owner === 'rival') poses.add(v.pose); }
+    return { burning, paid: gains.includes('impress'), folded: poses.has('folded') };
+  };
+  const mine = run(true), theirs = run(false), late = run(true, 125);
+  assert(mine.burning && !mine.paid && mine.folded, `rain on the player's own fire pays nothing and they fold their arms (${JSON.stringify(mine)})`);
+  assert(theirs.burning && theirs.paid && !theirs.folded, `rain on a fire somebody else lit pays (${JSON.stringify(theirs)})`);
+  assert(late.paid && !late.folded, `two minutes later all is forgotten (${JSON.stringify(late)})`);
+}
+
 // ---- 3g. people react, in both villages, and then go back to work
 {
   for (const [owner, site] of [['player', 'village'], ['rival', 'rival']]) for (const [miracle, mood] of [['heal', 'awe'], ['lightning', 'fear']]) {

@@ -1527,7 +1527,7 @@ function field(opts) {
     if (owner === 'rival') { stoneRun([-B, -B], [B, -B]); stoneRun([-B, -B], [-B, B]); }
     else { rail([-B, -B], [B, -B], 3); rail([-B, -B], [-B, B], 3); edgePosts([-B, -B], [B, -B], 4); edgePosts([-B, -B], [-B, B], 4); }
   }
-  if (stage === 'done' && growth > 0) for (let r = 0; r < ROWS; r++) cropRow(s, -H + (r + 0.3) * rowW, H - 0.08, growth, r);
+  if (stage === 'done' && growth > 0) for (let r = 0; r < ROWS; r++) cropRow(s, -H + (r + 0.3) * rowW, H - 0.08, growth, r, opts.golden);
   if (fence) {
     if (owner === 'rival') { stoneRun([B, -B], [B, B]); stoneRun([-B, B], [B, B]); }
     else { rail([B, -B], [B, B], 3); rail([-B, B], [B, B], 3); edgePosts([B, -B], [B, B], 4); edgePosts([-B, B], [B, B], 4); }
@@ -1570,12 +1570,13 @@ function field(opts) {
  * One row of crop along world x at y = wy, painted column by column so it reads as a clean strip:
  * spaced sprouts, a low green row, a tall row turning gold, then ripe grain with pale heads.
  */
-function cropRow(s, wy, half, growth, r) {
+function cropRow(s, wy, half, growth, r, golden = false) {
   const [a] = P(s, -half, wy), [b] = P(s, half, wy);
   for (let x = Math.ceil(a); x < b; x++) {
     const y = Math.floor(s.ay + ((x + 0.5 - s.ax) / 16 + 2 * wy) * 8);
     const k = (x + r * 2) % 4; // four columns to a plant: two full, one short, one gap
-    const col = (shades) => shades.forEach(([ramp, sh], i) => px(s, x, y - i, C(ramp, sh)));
+    // a blessed crop is gold from its first shoots, and stands a pixel taller
+    const col = (shades) => { shades.forEach(([ramp, sh], i) => px(s, x, y - i, golden && i > 0 ? C('grain', Math.min(7, sh + 2)) : C(ramp, sh))); if (golden && shades.length > 2) px(s, x, y - shades.length, C('fire', k === 1 ? 7 : 6)); };
     if (growth <= 0.25) {
       if (k === 0) col([['foliage', 4], ['grass', 5]]);
       else if (k === 1) col([['foliage', 3]]);
@@ -1655,6 +1656,7 @@ function normalize(opts = {}) {
     owner: opts.owner === 'rival' ? 'rival' : 'player',
     stage: STAGES.includes(opts.stage) ? opts.stage : 'done',
     growth: opts.growth,
+    golden: opts.golden ? true : undefined,
     empty: opts.empty ? true : undefined,
     hurt: opts.hurt === 1 || opts.hurt === 2 ? opts.hurt : 0,
     ruin: opts.ruin === 'rubble' ? 'rubble' : 'shell',

@@ -137,6 +137,7 @@ export function create(game) {
           if (e.type === 'mine') opts.empty = !(e.ore >= 1); // a worked-out mine is boarded up
           if (e.type === 'field') {
             opts.growth = Math.floor(e.growth * 4) / 4;
+            if (e.golden) opts.golden = true; // blessed (src/miracles/home.js)
             // A field is a flat footprint, not an upright sprite: sort it by its back corner so the
             // villagers working on it draw over it (depthKey in src/world/iso.js has the why). Just
             // under the corner, so a villager standing exactly on it still draws on top.
@@ -144,7 +145,7 @@ export function create(game) {
           }
           // The windows light up as people come home, and some go out late at night.
           e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4) || game.systems.rival?.snuffed(e.x, e.y));
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.golden}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
           e.sprite = getSprite(e.type, opts);
           if (e.flagged) e.sprite = inOurColours(e.sprite);
           if (e.dark) e.sprite = darkened(e.sprite);
