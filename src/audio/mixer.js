@@ -43,7 +43,9 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
   const worldGain = node(master);
   muffle.connect(worldGain);
   const sfx = node(muffle, MIX.sfx), ambience = node(muffle, MIX.ambience), ui = node(master, MIX.ui);
-  const dip = node(master), song = node(dip, music * MIX.music);
+  // the music leaves the floor to thunder and footsteps, and keeps some air on top
+  const shelf = (type, hz, db, dest) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.gain.value = db; f.connect(dest); return f; };
+  const dip = node(master), song = node(shelf('lowshelf', 170, -5, shelf('highshelf', 1800, 5, dip)), music * MIX.music);
 
   const makeRoom = (dest, level) => {
     const send = ctx.createGain(), conv = ctx.createConvolver(), low = ctx.createBiquadFilter();
@@ -67,8 +69,8 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
       if (p === paused) return;
       paused = p;
       const t = ctx.currentTime;
-      muffle.frequency.setTargetAtTime(p ? 420 : 18000, t, p ? 0.08 : 0.2);
-      worldGain.gain.setTargetAtTime(p ? 0.35 : 1, t, 0.12);
+      muffle.frequency.setTargetAtTime(p ? 700 : 18000, t, p ? 0.15 : 0.9);
+      worldGain.gain.setTargetAtTime(p ? 0.45 : 1, t, p ? 0.2 : 0.6);
       dip.gain.cancelScheduledValues(t);
       dip.gain.setTargetAtTime(p ? 0.6 : 1, t, 0.2);
     },

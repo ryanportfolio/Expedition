@@ -27,7 +27,7 @@ const BIG = new Set(['miracle-lightning', 'miracle-meteor', 'miracle-fire']); //
 export function create(game) {
   const q = createSoundQueue();
   let player = null;
-  let failed = false;
+  let errors = 0; // one bad moment is only skipped; after a few the game goes on without sound
   // sim side: what was so on the last tick
   let hoverId = null, amount = 0, grabbedAt = -1, lastSpeed = 0, snoreT = 0;
   // frame side
@@ -69,7 +69,7 @@ export function create(game) {
 
     draw() {
       const reqs = q.drain();
-      if (failed || typeof window === 'undefined') return;
+      if (errors >= 5 || typeof window === 'undefined') return;
       try {
         if (!player) {
           player = createPlayer({ volume: game.settings.volume, music: game.settings.music, seed: Date.now() % 2147483647 });
@@ -101,8 +101,8 @@ export function create(game) {
           if (v && game.world.sites?.village) player.ambience.step(now, (seen = survey(game, v, (game.motion?.dayTime?.() ?? 0) / DAY)));
         }
       } catch (err) {
-        failed = true;
-        console.warn(`[audio] disabled: ${err?.message || err}`);
+        errors++;
+        console.warn(`[audio] ${errors >= 5 ? 'switched off' : 'skipped a frame'}: ${err?.message || err}`);
       }
     },
   };

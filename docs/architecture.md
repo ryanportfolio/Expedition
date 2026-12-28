@@ -87,7 +87,7 @@ Each system keeps its internals in a folder of the same name under `src/` (`src/
 | `miracles.js` | Orbs on the temple pedestals; rain, fire, heal and lightning cast when an orb is dropped or thrown, paid from worship power. |
 | `alignment.js` | Good or evil alignment from the player's acts, the palette LUT that follows it, and the rival village's belief meter that converts it and wins the game. |
 | `ui.js` | Title, panels, advisors, tips, pause menu and win card on the interface layer (`src/ui/layer.js`), a second canvas that keeps its size at every zoom and redraws only on change. The thought bubble, building ghost and advisors' arrows are drawn into the game view. |
-| `audio.js` | Synthesized WebAudio sound effects for game events; volume from `game.settings.volume`, M mutes. |
+| `audio.js` | Synthesized sound: effects for game events, the island's own sounds by what the camera sees and how close, and music written as it plays (`src/audio/themes.js`, `score.js`) that follows the hour, the alignment and the rival village. `game.settings.volume` and `music` set the levels, M mutes. The motion layer calls `hit()` when a drawn axe, hammer or foot lands. |
 
 Browser boot: `src/main.js` opens on the title. The UI emits `game-start` once when play begins, and main.js then calls `village.setup()` and `creature.setup()`, in that order. Scenarios set up their own worlds; the `play` scenario runs this same bootstrap through `game.debug.installPlayBootstrap`.
 

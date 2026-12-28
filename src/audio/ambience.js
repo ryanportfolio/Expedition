@@ -80,7 +80,7 @@ export function createAmbience(mixer, { seed = 1 } = {}) {
       src.start(now, rng.next() * src.buffer.duration);
       loops[id] = l = { src, g, p, quiet: null };
     }
-    const quick = id === 'fire' || id === 'rain' ? 0.35 : 0.7;
+    const quick = id === 'fire' ? 0.5 : 0.9;
     l.g.gain.setTargetAtTime(level * LOOP_LEVEL[id], now, quick);
     l.p.pan.setTargetAtTime(pan * PAN, now, quick);
     if (level >= 0.01) l.quiet = null;

@@ -48,10 +48,10 @@ function settle(d, root) {
   for (const k of [0, -1, 1, -2, 2]) if (inChord(d + k, root)) return d + k;
   return d;
 }
-const RANGE = { flute: [62, 88], reed: [50, 76], lute: [52, 81], thumb: [62, 90], glass: [67, 93], wood: [55, 84] };
+const RANGE = { flute: [60, 82], reed: [48, 72], lute: [52, 81], thumb: [57, 84], glass: [67, 91] };
 /** Moves a whole phrase by octaves until it suits the instrument. */
-function fit(notes, inst) {
-  const [lo, hi] = RANGE[inst], mean = notes.reduce((s, n) => s + n.midi, 0) / Math.max(1, notes.length), mid = (lo + hi) / 2;
+function fit(notes, inst, low = false) {
+  const [lo, hi] = low ? [43, 64] : RANGE[inst], mean = notes.reduce((s, n) => s + n.midi, 0) / Math.max(1, notes.length), mid = (lo + hi) / 2;
   const shift = Math.round((mid - mean) / 12) * 12;
   for (const n of notes) { n.midi += shift; while (n.midi > hi) n.midi -= 12; while (n.midi < lo) n.midi += 12; }
 }
@@ -72,7 +72,7 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
   let time = 0.05, bar = 0, spb = 60 / (T.bpm * slow);
   const sway = rng.next() * 6;
   const put = (at, inst, midi, len, vel, pan = 0) => {
-    const late = inst === 'pad' ? 0 : (rng.next() - 0.35) * 0.022;
+    const late = inst === 'pad' ? 0 : (rng.next() - 0.35) * 0.03;
     notes.push({ t: Math.max(0, time + at * spb + late), inst, midi, len: len * spb, vel: Math.min(1, vel * (0.88 + 0.24 * rng.next())), pan });
   };
   /** One bar of what lies under the tune: strings, held notes, drum. full 0..1. */
@@ -86,8 +86,9 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
       put(b, T.under, j ? voice[Math.min(k, 5)] : low, j ? 1.6 : T.bar, (j ? 0.4 : 0.42) + 0.12 * full, j ? ((j % 3) - 1) * 0.28 : 0);
     });
     {
-      const held = cruel ? (i % 4 === 2 ? [0, 4, 8] : [0, 4]) : kind ? [0, 4, 8, 9] : [0, 4, 9];
+      const held = cruel ? (i % 4 === 2 ? [0, 3, 4] : [0, 4]) : kind ? [0, 4, 8, 9] : [0, 4, 9];
       for (const s of held) put(0, 'pad', pitch(home - 12, mode, r + s) + (base < 40 ? 12 : 0), T.bar * (cruel ? 1 : 1.02), 0.4 + 0.25 * full, ((s % 3) - 1) * 0.4);
+      if (cruel) for (const n of notes.slice(-held.length)) n.beat = true;
     }
     if (T.drum && full > 0.3) {
       for (const [inst, beats] of Object.entries(T.drum)) for (const b of beats) {
@@ -98,29 +99,53 @@ export function compose(id, seed, { tone = 'plain', hour = 'evening', short = fa
     time += T.bar * spb;
     spb = (60 / (T.bpm * slow)) * (1 + 0.022 * Math.sin(bar++ * 0.7 + sway));
   }
+  /** The tune the second time and after: its second half says the first half's idea again from another
+   * place, runs the other way, or comes to rest early. */
+  function retell(tune, roots) {
+    const how = rng.int(3);
+    return tune.map((bar, i) => {
+      if (i < 4 || i === 7) return i === 7 ? [{ at: 0, d: settle(bar[0]?.d ?? 0, roots[7]), len: T.bar * 0.75 }] : bar;
+      if (how === 0) { const from = tune[i - 4], by = settle(from[0]?.d ?? 0, roots[i]) - (from[0]?.d ?? 0); return from.map((n) => ({ ...n, d: n.d + by })); }
+      if (how === 1 && bar.length > 1) { const top = bar[0].d; return bar.map((n) => ({ ...n, d: 2 * top - n.d })); }
+      return i === 6 ? bar.slice(0, Math.max(1, bar.length - 1)) : bar;
+    });
+  }
   /** Eight bars with the tune on `inst`, played its own way each time. */
   function verse(part, voice, k) {
-    const tune = parsed[id][part], roots = T[part].chords, inst = lead(voice), line = [];
-    const thin = k === 0 ? 0 : 0.12, turn = k === 0 ? 0.08 : 0.3, hush = k > 0 && rng.next() < 0.4 ? rng.int(2) : -1;
+    const roots = T[part].chords, inst = lead(voice), other = lead(voice + 1), line = [], reply = [];
+    const again = part === 'A' && k > 0, tune = again ? retell(parsed[id].A, roots) : parsed[id][part];
+    const thin = k === 0 ? 0 : 0.12, turn = k === 0 ? 0.08 : 0.3, hush = k > 0 && rng.next() < 0.35 ? rng.int(2) : -1;
     const starts = [];
     roots.forEach((root, i) => { starts.push(time); under(root, 0.55 + 0.3 * Math.min(1, k) + 0.15 * ((i % 4) / 3), i); });
     const end = time;
+    let last = null;
     tune.forEach((notesIn, i) => {
-      if (Math.floor(i / 4) === hush && i % 4 < 3) return; // the lead waits; the strings go on
       const beat = ((i + 1 < starts.length ? starts[i + 1] : end) - starts[i]) / T.bar;
+      if (Math.floor(i / 4) === hush && i % 4 < 3) return; // the lead waits; the strings go on
+      const push = (at, deg, len, vel) => {
+        const n = { t: starts[i] + at * beat + (rng.next() - 0.35) * 0.03, inst, midi: pitch(home, mode, deg), len: len * beat, vel: Math.min(1, vel * (0.9 + 0.2 * rng.next())), pan: inst === 'flute' ? 0.08 : -0.12 };
+        n.runs = !!last && n.t - (last.t + last.len) < 0.06 && at % 1 !== 0; // off the beat: slurred to the note before
+        line.push((last = n));
+      };
       notesIn.forEach((n, j) => {
         if (j && n.len < 1.5 && rng.next() < thin) return;
-        const leaned = n.at === 0 || n.len >= 1.5, d = leaned ? settle(n.d, roots[i]) : n.d;
-        const push = (at, deg, len, vel) => line.push({ t: starts[i] + at * beat + (rng.next() - 0.3) * 0.028, inst, midi: pitch(home, mode, deg), len: len * beat, vel, pan: inst === 'flute' ? 0.08 : -0.12 });
-        const next = notesIn[j + 1];
+        const leaned = n.at === 0 || n.len >= 1.5, d = leaned ? settle(n.d, roots[i]) : n.d, next = notesIn[j + 1];
         if (next && n.len >= 1 && Math.abs(next.d - d) === 2 && rng.next() < turn) { // a passing note on the way
           push(n.at, d, n.len * 0.66, 0.62);
           push(n.at + n.len * 0.66, (next.d + d) / 2, n.len * 0.34, 0.44);
         } else push(n.at, d, n.len, (j === 0 ? 0.68 : 0.56) + (i % 4 === 2 ? 0.06 : 0));
       });
+      // where the tune holds its breath, somebody answers with the end of what was said
+      const held = notesIn.at(-1);
+      if (i % 4 === 3 && k > 0 && other !== inst && held && held.len >= T.bar * 0.6 && rng.next() < 0.75) {
+        const said = tune[i - 1].slice(-3), d = settle(held.d, roots[i]), by = d - (said.at(-1)?.d ?? d), step = T.bar >= 5 ? 1 : 0.5;
+        said.forEach((n, j) => reply.push({ t: starts[i] + (T.bar * 0.4 + j * step) * beat, inst: other, midi: pitch(home, mode, n.d + by), len: (j === said.length - 1 ? 1.6 : 0.9) * step * beat, vel: 0.42 - j * 0.03, pan: 0.3 }));
+      }
     });
-    fit(line, inst);
-    notes.push(...line);
+    fit(line, inst, cruel);
+    fit(reply, other, cruel);
+    line.forEach((n, i) => { if (n.runs) n.from = line[i - 1].midi; delete n.runs; });
+    notes.push(...line, ...reply);
     if (kind) for (const i of [3, 7]) { // a kind god: small bright echoes where the tune breathes
       const tones = [0, 2, 4, 7].map((s) => pitch(home + 12, mode, roots[i] + s)), beat = 60 / T.bpm / (T.bar === 6 ? 1 : 2);
       [0, 1, 2].forEach((s) => notes.push({ t: starts[i] + (T.bar * spb) / 2 + s * beat, inst: 'glass', midi: Math.min(93, tones[(s + (i === 7 ? 1 : 0)) % 4]), len: 1.5, vel: 0.26 - s * 0.05, pan: 0.4 - s * 0.3 }));

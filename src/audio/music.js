@@ -3,6 +3,7 @@
 // the same code runs live and when a script renders ahead into a file.
 import { createScore, chordAt } from './score.js';
 import { playNote } from './band.js';
+import { THEMES } from './themes.js';
 
 const AHEAD = 0.9; // s of notes handed over early: a slow frame is not heard
 const SETTLE = 5; // s a new mood must last before the music follows it
@@ -15,6 +16,7 @@ export function createMusic(mixer, { seed = 1, firstAt = 1.2 } = {}) {
 
   function begin(piece, now, mood) {
     const dry = ctx.createGain(), room = ctx.createGain();
+    dry.gain.value = room.gain.value = 10 ** ((THEMES[piece.id].level ?? 0) / 20);
     dry.connect(mixer.song);
     room.connect(mixer.songRoom);
     play = { piece, at: now, i: 0, desk: { dry, room }, mood };
@@ -28,7 +30,7 @@ export function createMusic(mixer, { seed = 1, firstAt = 1.2 } = {}) {
   }
   function flourish(now, notes, gap = 0.11) {
     const desk = { dry: mixer.song, room: mixer.songRoom };
-    notes.forEach(([inst, midi, len, vel], i) => playNote(ctx, desk, { inst, midi, len, vel, pan: ((i % 3) - 1) * 0.25 }, now + 0.02 + i * gap));
+    notes.forEach(([inst, midi, len, vel], i) => playNote(ctx, desk, { t: now + i, inst, midi, len, vel, pan: ((i % 3) - 1) * 0.25 }, now + 0.02 + i * gap));
   }
 
   return {

@@ -423,8 +423,16 @@ section('draw without Web Audio never throws', () => {
 
   // a working fake AudioContext: created only on the first gesture, once
   let made = 0;
-  const param = () => { const q = { value: 0, setTargetAtTime(v) { q.value = v; }, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }; return q; };
-  const node = () => { const n = { connect() {}, disconnect() {}, start() {}, stop() {} }; for (const k of ['gain', 'pan', 'threshold', 'knee', 'ratio', 'attack', 'release', 'frequency', 'Q', 'detune', 'playbackRate']) n[k] = param(); return n; };
+  // like the real one, it throws on a number that is not finite
+  const real = (...v) => { if (!v.every(Number.isFinite)) throw new TypeError('The provided float value is non-finite'); };
+  const param = () => {
+    let now = 0;
+    return {
+      get value() { return now; }, set value(v) { real(v); now = v; },
+      setTargetAtTime(v, t, tau) { real(v, t, tau); now = v; }, cancelScheduledValues: real, setValueAtTime: real, linearRampToValueAtTime: real, exponentialRampToValueAtTime: real,
+    };
+  };
+  const node = () => { const n = { connect() {}, disconnect() {}, start() {}, stop() {}, setPeriodicWave() {} }; for (const k of ['gain', 'pan', 'threshold', 'knee', 'ratio', 'attack', 'release', 'frequency', 'Q', 'detune', 'playbackRate']) n[k] = param(); return n; };
   const gains = [];
   class FakeAC {
     constructor() {
@@ -455,6 +463,18 @@ section('draw without Web Audio never throws', () => {
     g.tick(STEP);
     a.draw({});
     ok(a.player.played === 1, `a sound is played once the context runs (${a.player.played})`);
+    // every event once, the good news over the music, an hour of notes in every mood
+    const said = [], warn = console.warn;
+    console.warn = (m) => said.push(m);
+    for (const type of ['migrants-arrive', 'village-converted', 'migrants-leave', 'town-want', 'reaction', 'slap', 'heal']) { g.events.emit(type, { x: 4, y: 4 }); g.tick(1); a.draw({}); }
+    for (const [i, alignment] of [0, 0.8, -0.8].entries()) for (let t = 0; t < 400; t += 0.5) {
+      g.state.alignment = alignment;
+      a.player.ctx.currentTime = i * 400 + t;
+      if (t % 40 === 20) g.events.emit('migrants-arrive', {});
+      a.draw({});
+    }
+    console.warn = warn;
+    ok(said.length === 0 && a.player.music.pieces >= 6, `music plays through every mood without an error (${a.player.music.pieces} pieces${said.length ? `, ${said[0]}` : ''})`);
     w.document.hidden = true; seenBy.visibilitychange();
     ok(a.player.ctx.state === 'suspended', 'a hidden tab is silent');
     w.document.hidden = false; seenBy.visibilitychange();

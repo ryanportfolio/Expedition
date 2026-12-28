@@ -3,7 +3,8 @@
 //
 // A tune is bars split by |, each note `degree:beats`, degree 0 the home note of the scale and 7 the
 // one an octave up, r a rest. Chords are the degree each bar's chord stands on. `strum` is the pattern
-// under the tune: [beat, which chord note], and `drum` the beats of each hand-drum sound.
+// under the tune: [beat, which chord note], and `drum` the beats of each hand-drum sound. `level` (dB)
+// evens out the loudness from one theme to the next.
 
 export const MODES = {
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -22,7 +23,7 @@ const SIX = [[0, 0], [1, 2], [2, 3], [3, 1], [4, 3], [5, 2]];
 export const THEMES = {
   // ---- evening: golden, unhurried
   lamps: {
-    hour: 'evening', home: 62, mode: 'major', bpm: 78, bar: 3, strum: THREE, under: 'harp', leads: ['flute', 'lute'], drum: null,
+    hour: 'evening', level: -3, home: 62, mode: 'major', bpm: 78, bar: 3, strum: THREE, under: 'harp', leads: ['flute', 'lute'], drum: null,
     A: { chords: [0, 3, 5, 1, 0, 4, 3, 0], tune: '4:1.5 5:.5 2:1 | 3:2 1:1 | 2:1 4:.5 6:1.5 | 5:3 | 4:1.5 5:.5 7:1 | 8:1 6:1 4:1 | 5:1.5 4:.5 3:1 | 2:1 1:.5 0:1.5' },
     B: { chords: [3, 4, 2, 5, 3, 0, 1, 4], tune: '7:2 5:1 | 6:1.5 8:1.5 | 9:1 8:1 6:1 | 7:3 | 5:1 7:1 10:1 | 9:2 7:1 | 8:1.5 5:1.5 | 6:2 r:1' },
   },
@@ -43,7 +44,7 @@ export const THEMES = {
     B: { chords: [5, 2, 3, 0, 5, 2, 1, 4], tune: '9:1.5 7:.5 5:2 | 6:1 8:1 9:2 | 10:.5 9:.5 7:1 5:2 | 4:1 7:1 9:2 | 9:1.5 10:.5 12:2 | 11:1 9:1 6:2 | 8:1 7:1 5:1 3:1 | 4:2 1:2' },
   },
   brook: {
-    hour: 'day', home: 60, mode: 'bright', bpm: 150, bar: 6, strum: [[0, 0], [1, 3], [2, 4], [3, 2], [4, 4], [5, 3]], under: 'harp', leads: ['thumb', 'flute'], drum: { seeds: [0, 3] },
+    hour: 'day', level: -2, home: 60, mode: 'bright', bpm: 150, bar: 6, strum: [[0, 0], [1, 3], [2, 4], [3, 2], [4, 4], [5, 3]], under: 'harp', leads: ['thumb', 'flute'], drum: { seeds: [0, 3] },
     A: { chords: [0, 1, 0, 1, 5, 1, 4, 0], tune: '2:3 4:3 | 3:4 1:2 | 4:2 6:1 8:3 | 5:6 | 7:3 9:3 | 8:4 5:2 | 6:2 4:1 1:3 | 2:6' },
     B: { chords: [5, 4, 1, 0, 5, 4, 1, 0], tune: '9:4 7:2 | 8:3 6:3 | 5:2 3:1 5:3 | 4:6 | 7:2 5:1 2:3 | 4:3 6:3 | 8:3 3:3 | 4:6' },
   },
@@ -54,7 +55,7 @@ export const THEMES = {
     B: { chords: [5, 1, 0, 4, 5, 1, 4, 0], tune: '9:2 7:1 5:1 | 8:3 10:1 | 9:1 7:1 4:2 | 6:4 | 5:1 7:1 9:2 | 10:2 8:2 | 8:1 6:1 4:2 | 7:4' },
   },
   dew: {
-    hour: 'dawn', home: 67, mode: 'major', bpm: 84, bar: 3, strum: [[0, 0], [1, 2], [1.5, 3], [2, 4]], under: 'harp', leads: ['thumb', 'flute'], drum: null,
+    hour: 'dawn', level: -1, home: 67, mode: 'major', bpm: 84, bar: 3, strum: [[0, 0], [1, 2], [1.5, 3], [2, 4]], under: 'harp', leads: ['thumb', 'flute'], drum: null,
     A: { chords: [0, 4, 5, 2, 3, 0, 1, 4], tune: '7:1 r:1 4:1 | 8:2 6:1 | 9:1 r:1 7:1 | 6:3 | 5:1 r:1 7:1 | 4:2 2:1 | 3:1 5:1 8:1 | 6:3' },
     B: { chords: [3, 2, 5, 4, 3, 0, 4, 0], tune: '10:2 9:1 | 6:1 8:1 9:1 | 7:3 | 8:2 4:1 | 5:1 7:1 10:1 | 9:2 4:1 | 6:1.5 4:.5 1:1 | 0:3' },
   },
@@ -71,23 +72,23 @@ export const THEMES = {
   },
   // ---- a cruel god: low, bare, uneasy
   ash: {
-    hour: 'cruel', home: 50, mode: 'dark', bpm: 50, bar: 4, strum: [[0, 0], [2.5, 1]], under: 'lute', leads: ['reed', 'lute'], drum: { doum: [0, 0.75] },
+    hour: 'cruel', level: 3, home: 50, mode: 'dark', bpm: 50, bar: 4, strum: [[0, 0], [2.5, 1]], under: 'lute', leads: ['reed', 'lute'], drum: { doum: [0, 0.75] },
     A: { chords: [0, 1, 0, 6, 0, 3, 1, 0], tune: '0:3 r:1 | 1:2 0:2 | r:2 4:1 3:1 | 3:3 r:1 | 2:2 0:2 | 3:1 2:1 0:2 | 1:4 | r:4' },
     B: { chords: [5, 0, 1, 0, 3, 0, 1, 0], tune: 'r:4 | 4:3 2:1 | 1:4 | r:4 | 5:2 3:2 | 4:4 | 1:3 3:1 | 0:4' },
   },
   hollow: {
-    hour: 'cruel', home: 48, mode: 'minor', bpm: 54, bar: 3, strum: [[0, 0], [2, 1]], under: 'harp', leads: ['reed', 'flute'], drum: { doum: [0] },
+    hour: 'cruel', level: 2, home: 48, mode: 'minor', bpm: 54, bar: 3, strum: [[0, 0], [2, 1]], under: 'harp', leads: ['reed', 'lute'], drum: { doum: [0] },
     A: { chords: [0, 0, 5, 5, 3, 0, 1, 4], tune: '4:3 | 2:2 3:1 | 2:3 | r:3 | 3:2 5:1 | 4:3 | 3:1 1:2 | 1:3' },
     B: { chords: [5, 3, 0, 0, 5, 1, 4, 0], tune: '7:3 | 5:2 3:1 | 4:3 | r:3 | 2:2 0:1 | 1:3 | r:1 1:2 | 0:3' },
   },
   // ---- near the other village: their wooden bars and their own scale
   loom: {
-    hour: 'rival', home: 62, mode: 'far', bpm: 104, bar: 5, strum: [[0, 0], [1, 2], [1.5, 3], [3, 1], [4, 3], [4.5, 4]], under: 'wood', leads: ['reed', 'lute'], drum: { doum: [0, 3], tak: [1.5, 4] },
+    hour: 'rival', level: 3, home: 62, mode: 'far', bpm: 104, bar: 5, strum: [[0, 0], [1, 2], [1.5, 3], [3, 1], [4, 3], [4.5, 4]], under: 'slats', leads: ['reed', 'lute'], drum: { doum: [0, 3], tak: [1.5, 4] },
     A: { chords: [0, 1, 0, 4, 5, 1, 4, 0], tune: '4:1.5 3:.5 2:1 0:2 | 3:2 5:1 3:2 | 4:1.5 6:.5 7:1 4:2 | 6:3 r:2 | 7:1.5 5:.5 2:1 5:2 | 3:2 1:1 3:2 | 4:1 6:1 1:3 | 2:3 r:2' },
     B: { chords: [5, 1, 5, 0, 4, 1, 4, 0], tune: '9:2 7:1 5:2 | 8:2 5:1 3:2 | 7:1.5 8:.5 9:3 | 7:3 r:2 | 6:2 4:1 1:2 | 3:1 5:1 8:3 | 6:1.5 4:.5 1:3 | 0:3 r:2' },
   },
   shutters: {
-    hour: 'rival', home: 59, mode: 'far', bpm: 66, bar: 4, strum: [[0, 0], [0.75, 2], [1.5, 3], [2, 1], [3, 3]], under: 'wood', leads: ['reed', 'thumb'], drum: { doum: [0], seeds: [1.5, 3] },
+    hour: 'rival', level: 3, home: 59, mode: 'far', bpm: 66, bar: 4, strum: [[0, 0], [0.75, 2], [1.5, 3], [2, 1], [3, 3]], under: 'slats', leads: ['reed', 'thumb'], drum: { doum: [0], seeds: [1.5, 3] },
     A: { chords: [0, 1, 5, 0, 4, 1, 5, 0], tune: '7:2 6:1 4:1 | 5:3 3:1 | 2:1 4:1 5:2 | 4:3 r:1 | 6:1.5 4:.5 1:2 | 3:1 5:1 8:2 | 7:2 5:2 | 4:3 r:1' },
     B: { chords: [5, 4, 1, 5, 0, 4, 1, 0], tune: '9:2 7:2 | 8:1.5 6:.5 4:2 | 5:1 3:1 1:2 | 2:3 r:1 | 4:1 7:1 9:2 | 8:2 6:2 | 5:1 3:1 1:2 | 0:4' },
   },

@@ -1,6 +1,5 @@
 // Voices of the island that are played one at a time: birds, gulls, an owl, sheep. Built like the
 // effects in src/audio/sounds.js. The things that never stop (sea, wind, crickets) are loops in the bank.
-import { env, osc, gain } from './synth.js';
 import { kit } from './sounds.js';
 
 /** A whistle through points [[freq, at], ...], with a little breath in it. */
@@ -52,10 +51,6 @@ const N = {
     }
   }],
   /** Baa, young or old. */
-  sheep: [1.2, (s) => {
-    const f = s.r.pick([250, 285, 390]) * s.v, len = 0.55 + 0.4 * s.r.next(), shiver = gain(s.ctx, env(s.ctx, s.dest, s.t, { attack: 0.05, peak: 0.8, end: len + 0.1, hold: len * 0.6 }), 0.75);
-    osc(s.ctx, gain(s.ctx, shiver.gain, 0.25), s.t, len + 0.1, 'sine', 7.5 + s.r.next());
-    kit(s.ctx, shiver, s.t, s.r.int(999)).voice([f, f * 1.06, f * 0.9], 'eh', 'ah', { len, level: 0.55, size: 1.05, shake: 0.03 });
-  }],
+  sheep: [1.3, (s) => s.take('say:baa', 0.8, 0, s.r.pick([0.8, 0.95, 1.25]))],
 };
 export const NATURE = Object.fromEntries(Object.entries(N).map(([id, [duration, make]]) => [id, { duration, play: (ctx, dest, { seed = 1, at = ctx.currentTime } = {}) => make(kit(ctx, dest, at, seed)) }]));

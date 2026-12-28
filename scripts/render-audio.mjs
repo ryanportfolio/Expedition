@@ -5,7 +5,8 @@
 //   node scripts/render-audio.mjs [--out <dir>] [--only music-day,effects] [--port 5386] [--seed 3]
 //
 // Takes: music-<dawn|day|evening|night|kind|cruel|rival|win>, ambience-<day|night|shore|far|storm>,
-// effects (every effect in order, at one level; times in effects.json) and ui.
+// effects (every effect in order, at one level; times in effects.json) and ui. On request only:
+// theme-<id>, one tune of src/audio/themes.js from its start.
 // Music is rendered at full music volume, 60 s from the start of a piece.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,20 +31,20 @@ const ambience = {
 };
 const takes = [...Object.keys(music).map((k) => `music-${k}`), ...Object.keys(ambience).map((k) => `ambience-${k}`), 'effects', 'ui'];
 const only = arg('only', null)?.split(',') ?? takes;
-for (const t of only) if (!takes.includes(t)) throw new Error(`unknown take ${t}; there are ${takes.join(', ')}`);
+for (const t of only) if (!takes.includes(t) && !t.startsWith('theme-')) throw new Error(`unknown take ${t}; there are ${takes.join(', ')}`);
 
 /** Runs in the page. */
 async function inPage({ take, seed, mood, scene }) {
   const from = (f) => import(`/src/audio/${f}.js`);
-  const [{ createMixer }, { createMusic }, { moodOf }, { createAmbience }, { bankOf }, { SOUNDS, UI_SOUNDS }, { playRequest }] =
-    await Promise.all(['mixer', 'music', 'score', 'ambience', 'bank', 'sounds', 'player'].map(from));
+  const [{ createMixer }, { createMusic }, { moodOf, compose }, { playNote }, { createAmbience }, { bankOf }, { SOUNDS, UI_SOUNDS }, { playRequest }] =
+    await Promise.all(['mixer', 'music', 'score', 'band', 'ambience', 'bank', 'sounds', 'player'].map(from));
   const [what, name] = take.split('-'), RATE = 48000, marks = [];
   let ctx;
   if (what === 'effects' || what === 'ui') {
     const list = [];
     let t = 0.3;
     for (const [id, def] of Object.entries(what === 'ui' ? UI_SOUNDS : SOUNDS)) {
-      const heap = ['gather', 'pour', 'landed-pile'].includes(id), kinds = id === 'orb-pick' ? ['rain', 'fire', 'heal'] : heap ? ['grain', 'wood', 'ore'] : [null];
+      const heap = ['gather', 'pour', 'landed-pile'].includes(id), kinds = id === 'orb-pick' ? ['rain', 'fire', 'heal', 'lightning', 'bounty', 'meteor'] : heap ? ['grain', 'wood', 'ore'] : [null];
       const small = def.duration(0.7) < 0.35;
       for (const kind of kinds) for (let i = 0; i < (small ? 3 : 1); i++) {
         list.push({ id, kind, t, i });
@@ -61,7 +62,11 @@ async function inPage({ take, seed, mood, scene }) {
     const seconds = 60;
     ctx = new OfflineAudioContext(2, seconds * RATE, RATE);
     const mixer = createMixer(ctx), bank = bankOf(ctx);
-    if (what === 'music') {
+    if (what === 'theme') {
+      const piece = compose(name, seed);
+      for (const n of piece.notes) if (n.t < seconds) playNote(ctx, { dry: mixer.song, room: mixer.songRoom }, n, n.t);
+      marks.push({ id: name, length: piece.length });
+    } else if (what === 'music') {
       const m = createMusic(mixer, { seed, firstAt: 0.2 });
       if (name === 'win') m.win(0, moodOf({}));
       for (let t = 0; t < seconds; t += 0.4) m.step(t, moodOf(mood));
