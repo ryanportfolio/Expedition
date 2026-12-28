@@ -59,7 +59,7 @@ function fit(notes, inst, low = false) {
 /** One theme, one time. Notes: { t, inst, midi, len, vel, pan }, sorted by t (s). */
 export function compose(id, seed, { tone = 'plain', hour = 'evening', short = false } = {}) {
   const T = THEMES[id], rng = createRng(seed), cruel = tone === 'cruel' || T.hour === 'cruel', kind = tone === 'kind' && !cruel;
-  const home = T.home + rng.pick([-2, 0, 0, 2]), slow = hour === 'night' && T.hour !== 'night' ? 0.92 : 1;
+  const home = T.home + (short ? 0 : rng.pick([-2, 0, 0, 2])), slow = hour === 'night' && T.hour !== 'night' ? 0.92 : 1;
   const mode = T.mode, notes = [], chords = [];
   const first = rng.int(T.leads.length), lead = (k) => T.leads[(first + k) % T.leads.length];
   const forms = [
