@@ -52,8 +52,9 @@ function contractChecks(t) {
     for (const stage of STAGES) {
       const byOwner = OWNERS.map((owner) => getSprite(kind, { owner, stage, growth: 1 }));
       byOwner.forEach((s, i) => {
-        const [x0, x1] = baseSpan(s);
-        if (s === placeholderSprite() || x1 - x0 + 1 > want + 4 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > 2 || s.ay < 0 || s.ay >= s.h)
+        // On a square plot the corners lie level with the anchor; on an oblong one the whole sprite spans it.
+        const [x0, x1] = k.fw === k.fh ? baseSpan(s) : [0, s.w - 1], mid = k.fw === k.fh ? 2 : 6;
+        if (s === placeholderSprite() || x1 - x0 + 1 > want + 6 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > mid || s.ay < 0 || s.ay >= s.h)
           bad.push(`${OWNERS[i]} ${stage}: base ${x1 - x0 + 1} px, anchor ${s.ax},${s.ay} in ${s.w}x${s.h}`);
       });
       if (same(...byOwner)) shared.push(stage);

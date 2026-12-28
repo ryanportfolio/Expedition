@@ -6,7 +6,7 @@
 //
 //   node scripts/check-town.mjs
 import { KINDS, PLACEABLE, TOWN, MIGRATION, LOOK_COUNT, HOMES } from '../src/village/config.js';
-import { newTown, updateTown, workPace, birthPace, NEEDS } from '../src/village/town.js';
+import { newTown, updateTown, birthPace, NEEDS } from '../src/village/town.js';
 import { splendourPull, beliefStep } from '../src/alignment/model.js';
 import { check, MIN, W, newGame, villagers, buildings, spotNear, stepSampler, finish } from './lib/village-check.mjs';
 
@@ -51,7 +51,7 @@ for (const owner of ['player', 'rival']) for (const seed of [1, 2, 3]) {
 }
 
 // ---- wants, mood and splendour, on made-up towns
-const town = (o = {}) => ({ done: [], sites: [], pop: 13, grain: 13 * 60, grainRoom: true, character: 0, roomy: () => false, onStreet: () => false, ...o });
+const town = (o = {}) => ({ done: [], sites: [], pop: 13, grain: 13 * 60, grainRoom: true, ...o });
 const of = (kinds) => Object.entries(kinds).flatMap(([type, n]) => Array.from({ length: n }, () => ({ type })));
 const fine = { store: 1, house: 5, field: 3, garden: 2, statue: 1, temple: 1 };
 const look = (o, t = newTown(), dt = 1) => updateTown(t, town(o), dt);
@@ -67,7 +67,7 @@ for (const [need, o, build] of [
 {
   const t = newTown();
   for (let i = 0; i < 600; i++) look({ done: [], pop: 40, grain: 0 }, t);
-  check(t.mood >= TOWN.moodMin - 1e-9 && t.mood < 0.35 && workPace(t) >= 0.85 && birthPace(t) >= 0.6, `the worst town still works and has children (mood ${t.mood.toFixed(2)}, pace ${workPace(t).toFixed(2)}, births ${birthPace(t).toFixed(2)})`);
+  check(t.mood >= TOWN.moodMin - 1e-9 && t.mood < 0.35 && birthPace(t) >= 0.6, `the worst town still has children (mood ${t.mood.toFixed(2)}, births ${birthPace(t).toFixed(2)})`);
   for (let i = 0; i < 180; i++) look({ done: of(fine) }, t);
   check(t.mood > 0.9, `three good minutes put it right (${t.mood.toFixed(2)})`);
   check(NEEDS.every((k) => t.felt[k] >= 0 && t.felt[k] <= 1), 'every need stays between 0 and 1');
@@ -75,11 +75,9 @@ for (const [need, o, build] of [
 {
   const s = (o) => look(o).splendour, base = s({ done: of(fine) });
   check(base > 0 && s({ done: of({ ...fine, villa: 1 }) }) > base, 'a villa adds splendour');
-  const add = (n) => s({ done: of({ ...fine, tavern: n + 1 }) }) - s({ done: of({ ...fine, tavern: n }) });
-  check(add(0) > add(5) && add(5) > 0, `the sixth tavern adds less than the first (${add(5)} against ${add(0)})`);
-  check(s({ done: of(fine), roomy: () => true, onStreet: () => true }) > base, 'room and a street add to it');
-  check(s({ done: of(fine), pop: 40 }) < s({ done: of(fine), pop: 20 }), 'people without a bed take away from it');
-  check(s({ done: of(fine), character: 1 }) > base, 'a god of strong character adds to it');
+  check(s({ done: of(fine), pop: 40 }) <= s({ done: of(fine), pop: 20 }), 'people without a bed add nothing');
+  const glum = newTown(); glum.mood = TOWN.moodMin;
+  check(updateTown(glum, town({ done: of(fine) }), 0).splendour < base, 'a glum town is less splendid than a happy one');
 }
 
 // ---- belief by splendour
@@ -121,6 +119,7 @@ for (const [need, o, build] of [
   check(game.systems.village.stats().player.population === p0 + go.count && villagers(game).every((v) => !v.migrant), 'they are the player\'s people now');
   game.clock.run(31, game.tick);
   check(game.state.town.homeless === Math.max(0, p0 + go.count - game.state.town.beds), `they need beds (${game.state.town.homeless} without)`);
+  check(game.state.town.homeless === 0 || game.systems.village.sim.village('player').camp >= 0, 'and have a campfire until they get them');
 }
 {
   // One who dies on the way does not keep the rest from arriving; cruelty sends them over cowed.
@@ -136,7 +135,7 @@ for (const [need, o, build] of [
 {
   // Belief full: everyone left comes, both villages are the player's, the houses there stand empty.
   const game = newGame(4), log = listen(game, 'migrants-leave', 'migrants-arrive', 'village-converted');
-  act(game, 1, 17);
+  act(game, 1, 19);
   check(game.state.won && log.some((e) => e.type === 'village-converted') && villagers(game).every((v) => v.owner === 'player'), 'full belief wins the village');
   const all = villagers(game).length;
   for (let t = 0; t < 4 * MIN && villagers(game).some((v) => v.migrant); t++) game.tick(1 / 30);

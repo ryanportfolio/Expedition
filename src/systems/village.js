@@ -8,6 +8,7 @@
 // API: setup(), placeBlueprint(kind, tx, ty[, owner]) -> building id or null (reason in
 // lastReason), validate(kind, tx, ty[, owner]) -> { ok, reason }, stats().
 import { createVillageSim } from '../village/sim.js';
+import { createSigns, HAPPY } from '../village/signs.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
 import { spriteInView } from '../render/renderer.js';
@@ -25,6 +26,7 @@ const godLook = (a) => (a > 0.25 ? 'kind' : a < -0.25 ? 'cruel' : 'calm');
 
 export function create(game) {
   const sim = createVillageSim(game);
+  const signs = createSigns(game, sim);
   const picked = new WeakMap();
   // Streets lie on the ground: after the land, under everything that stands on it.
   game.renderer?.addTerrainPass((ctx) => { if (sim.ready) sim.streets.draw(ctx, sim.time); });
@@ -51,6 +53,7 @@ export function create(game) {
     update(dt) { sim.update(dt); },
     draw(ctx) {
       if (!sim.ready) return;
+      const happy = { player: sim.village('player').town.mood >= HAPPY, rival: sim.village('rival').town.mood >= HAPPY };
       const near = (e) => !ctx?.cull || !e.sprite || spriteInView(e, ctx.camX, ctx.camY, ctx.w, ctx.h, SPRITE_PAD);
       // getSprite serializes its options into a sorted key on every call; with hundreds of villagers
       // in view that was most of this draw, so the sprite is looked up again only when what it is
@@ -64,7 +67,12 @@ export function create(game) {
           if (!near(e)) continue;
           if (e.migrant && ctx?.list) carryBundle(ctx, e);
           // In the real-time loop the motion layer picks the pose: steps follow the drawn path.
-          const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
+          let { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
+          // Music at the tavern: a happy town dances, arms up and round about.
+          if (e.visit && pose === 'idle' && !e.path && happy[e.owner] && game.world.get(e.visit)?.type === 'tavern') {
+            const beat = Math.floor(game.clock.time * 3 + e.id * 0.37);
+            pose = beat & 1 ? 'pray' : 'idle'; frame = beat & 3; facing = beat & 2 ? 'se' : 'sw'; breath = 0;
+          }
           if (same(e, `${e.job}|${pose}|${frame}|${facing}|${e.owner}|${glow}|${breath || 0}`)) continue;
           e.sprite = getSprite('villager', { job: e.job, pose, frame, facing, owner: e.owner, glow, breath: breath || undefined });
         } else if (e.kind === 'building' && e.madeBy === 'village') {
@@ -97,6 +105,7 @@ export function create(game) {
           e.sprite = getSprite(e.kind);
         }
       }
+      if (ctx?.list && ctx.toView) signs.draw(ctx); // last: it reads the sprites just picked
     },
   };
 }

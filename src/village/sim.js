@@ -33,7 +33,7 @@
 // births then take over as houses and grain return.
 //
 // The town (town.js) says what each village wants, how its people feel and how splendid it looks; the
-// sim feeds it once a second, lets mood set the pace of work and births, and has the rival build what
+// sim feeds it once a second, lets mood set the pace of births, and has the rival build what
 // its own people ask for. Finer buildings cost ore as well as wood: a blueprint turns into a site once
 // both are in. Streets (streets.js) run between finished buildings, and villagers keep to them. When
 // belief crosses a step the alignment system calls migrate(): a group of the rival's people pack up and
@@ -41,7 +41,7 @@
 import { VILLAGE as T, KINDS, PLACEABLE, START_LAYOUT, STOCK_KINDS, TOWN, MIGRATION, HOMES, DECOR, LOOK_COUNT, woodIn, oreIn } from './config.js';
 import { createPaths } from './path.js';
 import { createStreets } from './streets.js';
-import { newTown, updateTown, grieve, workPace, birthPace } from './town.js';
+import { newTown, updateTown, grieve, birthPace } from './town.js';
 import { liveRocks } from '../systems/terrain.js';
 
 const OWNERS = ['player', 'rival'];
@@ -482,7 +482,7 @@ export function createVillageSim(game) {
       const v = villages[owner] = {
         owner, cx: site.x + 0.5, cy: site.y + 0.5, temple: null, phase: game.rng.int(17),
         assignT: 0, birthT: 0, planT: 0, planI: 0, woodDelivered: 0, woodSpent: 0, grainHarvested: 0, oreMined: 0, godWood: 0, spots: null,
-        lost: [], lostSeq: 0, rebuildT: 0, settleT: 0, town: newTown(),
+        lost: [], lostSeq: 0, rebuildT: 0, settleT: 0, town: newTown(), camp: -1,
       };
       const place = (type, tx, ty) => {
         const r = validate(type, tx, ty, owner, { setup: true, margin: 1 });
@@ -691,6 +691,7 @@ export function createVillageSim(game) {
   /** Gives v a job. `byHand`: the hand set it, and it stays until v dies, the job's place is gone
    * (placeGone) or a shake clears it; automatic assignment never moves v meanwhile. */
   function setJob(v, job, target = null, byHand = false) {
+    v.visit = 0;
     v.job = job; v.target = target; v.path = null; v.work = null; v.wait = 0;
     if (byHand) v.byHand = true;
   }
@@ -937,13 +938,19 @@ export function createVillageSim(game) {
       default: {
         if (it) return deliver(v, it);
         v.pose = 'idle';
+        v.visit = 0; // the building they are spending time off at, if any
+        // No bed for everyone: those with time off sit by the campfire.
+        if (vill.town.homeless > 0 && vill.camp >= 0 && game.rng.next() < 0.7) {
+          const [dx, dy] = paths.D8[game.rng.int(8)], x = (vill.camp % world.w) + dx, y = Math.floor(vill.camp / world.w) + dy;
+          if (paths.walkable(x, y) && !buildingOn(x, y)) { v.wait = 6 + game.rng.next() * 6; goto(v, tileAt(x, y)); return; }
+        }
         // Time off: a turn to the tavern, the garden, a statue or the shrine, or just round the middle.
         const roll = game.rng.next();
         if (roll < 0.35) {
           const nice = own(v.owner).filter((b) => (b.type === 'tavern' || b.type === 'shrine' || DECOR.includes(b.type)) && usable(b) && !bad(v, b.id));
           const b = nice.length ? nice[game.rng.int(nice.length)] : null;
           const door = b ? besideOf(b) : -1;
-          if (door >= 0) { v.wait = 4 + game.rng.next() * 6; goto(v, door, b.id); return; }
+          if (door >= 0) { v.wait = 4 + game.rng.next() * 6; v.visit = b.id; goto(v, door, b.id); return; }
         }
         if (roll < 0.6) {
           const tx = Math.floor(vill.cx) + game.rng.int(9) - 4, ty = Math.floor(vill.cy) + game.rng.int(9) - 4;
@@ -1275,20 +1282,7 @@ export function createVillageSim(game) {
     laid = key;
     streets.lay(list);
     paths.weigh(streets.factors());
-    rooms.clear();
   }
-
-  const rooms = new Map(); // building id -> true when no other building stands against it
-  function roomy(b) {
-    let r = rooms.get(b.id);
-    if (r === undefined) {
-      r = !world.query({ kind: 'building', x: b.x, y: b.y, r: 6 }).some((o) => o !== b && o.tx !== undefined && o.stage !== 'wrecked' &&
-        o.tx <= b.tx + b.fw && b.tx <= o.tx + o.fw && o.ty <= b.ty + b.fh && b.ty <= o.ty + o.fh);
-      rooms.set(b.id, r);
-    }
-    return r;
-  }
-  const onStreet = (b) => streets.joined.has(b.id);
 
   /** Works out both villages' wants, mood and splendour and shares them in game.state.town. */
   function lookAtTowns(dt) {
@@ -1299,8 +1293,9 @@ export function createVillageSim(game) {
       const asked = vill.town.want?.need ?? null;
       updateTown(vill.town, {
         done: mine.filter(usable), sites: mine.filter(isSite), pop: pop[owner], grain: grainOf(owner), grainRoom: storesFor(owner, 'grain').length > 0,
-        character: owner === 'player' ? Math.min(1, Math.abs(game.state.alignment ?? 0)) : 0, roomy, onStreet,
       }, dt);
+      if (!vill.town.homeless) vill.camp = -1;
+      else if (!(vill.camp >= 0) || buildingOn(vill.camp % world.w, Math.floor(vill.camp / world.w))) vill.camp = campSite(vill);
       const want = vill.town.want;
       if (owner === 'player' && dt > 0 && want && want.need !== asked) events.emit('town-want', { need: want.need, build: want.build });
     }
@@ -1308,6 +1303,20 @@ export function createVillageSim(game) {
     const st = (game.state.town ??= {});
     Object.assign(st, { splendour: p.splendour, rivalSplendour: r.splendour, want: p.want, mood: p.mood, beds: p.beds, homeless: p.homeless, rivalMood: r.mood });
     game.state.powerCap = T.powerCap + TOWN.shrineCap * (p.shrines ?? 0);
+  }
+
+  /** Open ground near the middle of a village for people without a bed: a free tile with free tiles all round. */
+  function campSite(vill) {
+    let best = -1, bd = Infinity;
+    const cx = Math.floor(vill.cx), cy = Math.floor(vill.cy);
+    for (let y = cy - 12; y <= cy + 12; y++) for (let x = cx - 12; x <= cx + 12; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= bd || !paths.walkable(x, y)) continue;
+      const i = tileAt(x, y);
+      if ([[0, 0], ...paths.D8].every(([dx, dy]) => paths.walkable(x + dx, y + dy) && !streets.on(tileAt(x + dx, y + dy)) && world.height[tileAt(x + dx, y + dy)] === world.height[i] && !buildingOn(x + dx, y + dy)) &&
+        !world.query({ kind: 'tree', x: x + 0.5, y: y + 0.5, r: 1.5 }).length) { bd = d; best = i; }
+    }
+    return best;
   }
 
   // ---- moving house ----------------------------------------------------------------------------
@@ -1487,13 +1496,13 @@ export function createVillageSim(game) {
     if (v.migrant) { travel(v, dt); return; }
     if (v.path && walk(v, dt)) return;
     if (v.work) {
-      const w = v.work, pace = villages[v.owner] ? workPace(villages[v.owner].town) : 1;
+      const w = v.work;
       v.pose = w.pose;
       if (w.tend) { if (usable(w.tend)) w.tend.tendAt = time; else v.work = null; }
       if (w.build) {
         const b = w.build;
         if (!live(b) || b.stage !== 'building' || b.hp <= 0 || b.burning > 0) { v.work = null; return; }
-        b.progress += dt * pace;
+        b.progress += dt;
         if (b.progress >= KINDS[b.type].buildTime) { complete(b); v.work = null; return; }
       }
       if (w.clear) {
@@ -1513,7 +1522,7 @@ export function createVillageSim(game) {
           return;
         }
       }
-      w.t -= dt * pace;
+      w.t -= dt;
       if (w.t <= 0 && v.work === w) { v.work = null; w.done?.(); }
       return;
     }

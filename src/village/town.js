@@ -7,11 +7,10 @@
 // clearly worse. Mood follows what people feel the lack of now (a bed tonight, a meal, a place to go)
 // and the friends they lost. It moves slowly and never reaches 0.
 //
-// Splendour. One number, counted the same way for both villages: the worth of every finished building
-// (each further copy of a kind is worth less; one with room round it or on a street is worth more), and
-// one for each person who has a bed; lifted by mood, and for the player by a god of strong character,
-// kind or cruel.
-import { KINDS, DECOR, HOMES, TOWN as C } from './config.js';
+// Splendour. One number, counted the same way for both villages: what every finished building is worth and
+// one for each person who has a bed, less when they are unhappy. Everything in it stands on the map, and
+// signs.js shows the rest: pennants for a happy town, flags for the finer one.
+import { KINDS, TOWN as C } from './config.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** How much a need weighs when the town picks what to ask for. */
@@ -34,8 +33,7 @@ function answer(need, n, s) {
 
 /**
  * Works town `t` out afresh, `dt` seconds after the last time. `s` is the state of the village:
- * { done: finished usable buildings by id, sites: open sites, pop, grain, grainRoom, character (0..1),
- *   roomy(b), onStreet(b) }.
+ * { done: finished usable buildings, sites: open sites, pop, grain, grainRoom }.
  */
 export function updateTown(t, s, dt) {
   const n = {}, going = {};
@@ -73,22 +71,14 @@ export function updateTown(t, s, dt) {
   t.mood += (Math.max(C.moodMin, Math.min(1, goal)) - t.mood) * Math.min(1, C.moodRate * dt);
 
   // ---- splendour
-  const copies = {};
-  let sum = 0;
-  for (const b of s.done) {
-    const c = (copies[b.type] = (copies[b.type] ?? 0) + 1) - 1;
-    const worth = DECOR.includes(b.type) ? 1 : Math.max(C.repeatMin, C.repeat ** c);
-    sum += KINDS[b.type].splendour * worth * (s.roomy(b) ? C.room : 1) * (s.onStreet(b) ? C.street : 1);
-  }
-  sum = Math.max(0, sum + (pop - homeless) * C.perPerson + homeless * C.perHomeless);
-  t.splendour = Math.round(sum * (C.moodLift[0] + C.moodLift[1] * t.mood) * (1 + C.alignLift * s.character));
+  let sum = pop - homeless;
+  for (const b of s.done) sum += KINDS[b.type].splendour;
+  t.splendour = Math.round(sum * (C.moodLift[0] + C.moodLift[1] * t.mood));
   Object.assign(t, { beds, homeless, pop, shrines: n.shrine });
   return t;
 }
 
 /** Someone of the town died. */
 export function grieve(t) { t.grief = Math.min(C.griefMax, t.grief + C.grief); }
-/** How fast people of this mood work, and how readily they start families. */
-export const workPace = (t) => C.pace[0] + C.pace[1] * t.mood;
+/** How readily people of this mood start families. */
 export const birthPace = (t) => C.birthPace[0] + C.birthPace[1] * t.mood;
-export { HOMES };

@@ -300,8 +300,8 @@ const rivalOwned = (game) => game.world.query({}).filter((e) => (e.kind === 'vil
   const st = game.state, al = game.systems.alignment, ring = al.ring();
   al.tuning.beliefDecay = 0.01; // the same path, 20 times faster
   const gain = al.tuning.beliefGain, slip = al.tuning.beliefSlip;
-  for (let i = 0; i < 5; i++) act(game, 'player', 1, ring.x, ring.y);
-  const top = 5 * gain; // 0.3125: past the second step of eight
+  for (let i = 0; i < 6; i++) act(game, 'player', 1, ring.x, ring.y);
+  const top = 6 * gain; // 0.33: past the second step of eight
   check(near(st.belief, top) && near(al.state().floor, top - slip) && !al.state().fading, `${top} by acts: floor ${slip} under it, not fading (${JSON.stringify(al.state())})`);
   run(game, 31);
   check(al.state().fading === true && st.belief < top, 'fading is true while belief drops');

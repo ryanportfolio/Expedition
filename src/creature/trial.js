@@ -273,6 +273,9 @@ export async function creatureTrial(game, h) {
       const ours = () => world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0).length;
       const oursBefore = ours();
       place(r.x, r.y);
+      // Whatever it did just before has to be long enough ago not to share the blame.
+      cs.debug.candidateFilter = () => false;
+      h.step(12);
       let waited = Infinity;
       for (let i = 0; i < 8 && waited === Infinity; i++) { order(r.x, r.y); waited = force('eat:villager', 18).waited; }
       off();

@@ -128,19 +128,14 @@ export const TOWN = {
   wantFrom: 0.2, // a need under this is not worth asking for
   wantStick: 0.12, // another need must be this much more pressing to take over
   // Mood: 1 less each need's share, moving moodRate of the way a second. It never falls under moodMin, and
-  // everything it slows keeps a floor (pace, births), so an unhappy town is slower but always gets out.
+  // births keep a floor, so an unhappy town grows slower but always gets out.
   moodWeight: { homes: 0.3, food: 0.35, fun: 0.16, beauty: 0.16, faith: 0.12 },
   moodRate: 0.03, moodMin: 0.15, startMood: 0.7,
   grief: 0.12, griefFade: 0.004, griefMax: 0.4, // mood lost per own villager who dies, and got back a second
-  pace: [0.85, 0.2], // work speed at mood 0, and what a full mood adds
-  birthPace: [0.6, 0.7],
-  // Splendour: every finished building's KINDS splendour, less for each further copy of a kind (repeat,
-  // down to repeatMin; gardens and statues are meant to be many), more when it has room round it or
-  // stands on a street; one for each person, less for each without a bed. Mood and a god of strong character, kind or
-  // cruel, then lift the sum.
-  repeat: 0.94, repeatMin: 0.45, room: 1.15, street: 1.1,
-  perPerson: 1, perHomeless: -3,
-  moodLift: [0.7, 0.45], alignLift: 0.15,
+  birthPace: [0.6, 0.7], // how readily they start families at mood 0, and what a full mood adds
+  // Splendour: what every finished building is worth (KINDS), and one for each person with a bed; mood
+  // lifts the sum from moodLift[0] to the whole of it.
+  moodLift: [0.65, 0.35],
   // A shrine lets worship build higher and makes each prayer count for more.
   shrineCap: 25, shrinePrayer: 0.15,
 };
@@ -165,8 +160,8 @@ export const KINDS = {
   field: { fw: 3, fh: 3, cost: 100, ore: 0, buildTime: 10, cap: 0, splendour: 3, beauty: 0, name: 'Field', blurb: 'Grows grain. One feeds about ten.' },
   store: { fw: 2, fh: 2, cost: 400, ore: 0, buildTime: 25, cap: 0, splendour: 6, beauty: 0, name: 'Store', blurb: 'Keeps grain, wood and ore dry.' },
   tavern: { fw: 3, fh: 2, cost: 500, ore: 150, buildTime: 30, cap: 0, splendour: 24, beauty: 0, name: 'Tavern', blurb: 'Songs, stew and gossip. Mostly gossip.' },
-  garden: { fw: 2, fh: 2, cost: 150, ore: 60, buildTime: 14, cap: 0, splendour: 15, beauty: 2, name: 'Garden', blurb: 'Flowers and a fountain. Makes people smile.' },
-  statue: { fw: 1, fh: 1, cost: 60, ore: 250, buildTime: 16, cap: 0, splendour: 18, beauty: 1, name: 'Statue', blurb: 'You, in stone. It changes as you do.' },
+  garden: { fw: 2, fh: 2, cost: 150, ore: 60, buildTime: 14, cap: 0, splendour: 10, beauty: 2, name: 'Garden', blurb: 'Flowers and a fountain. Makes people smile.' },
+  statue: { fw: 1, fh: 1, cost: 60, ore: 250, buildTime: 16, cap: 0, splendour: 15, beauty: 1, name: 'Statue', blurb: 'You, in stone. It changes as you do.' },
   shrine: { fw: 2, fh: 2, cost: 350, ore: 250, buildTime: 28, cap: 0, splendour: 28, beauty: 0, name: 'Shrine', blurb: 'Prayers count for more, and you can save more.' },
   mine: { fw: 2, fh: 2, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, name: 'Mine', blurb: 'Ore comes out. Miners too, usually.' },
 };

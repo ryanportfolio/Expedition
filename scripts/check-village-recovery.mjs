@@ -50,13 +50,15 @@ function fireUntilLost(game, owner, centre, minLost) {
     const b = game.world.get(p.buildingId);
     if (b?.owner === owner) lost.push({ id: b.id, type: b.type, x: b.x, y: b.y });
   });
-  let casts = 0, at = centre;
+  // Gardens and statues do not burn, so a fire is set on the nearest thing that does.
+  const near = (o) => Math.hypot(o.x - centre.x, o.y - centre.y);
+  let casts = 0, at = buildings(game, owner).filter((b) => b.flammable && b.type !== 'temple').sort((a, b) => near(a) - near(b) || a.id - b.id)[0];
   while (at && casts < 4) {
     M.cast('fire', at.x, at.y, { free: true });
     casts++;
     game.clock.run(40 * 30, game.tick);
     if (lost.length >= minLost) break;
-    at = buildings(game, owner).find((b) => b.stage === 'done' && b.type !== 'temple' && b.hp > 0.5 && !(b.burning > 0));
+    at = buildings(game, owner).find((b) => b.stage === 'done' && b.type !== 'temple' && b.flammable && b.hp > 0.5 && !(b.burning > 0));
   }
   return { lost, casts };
 }
@@ -250,7 +252,7 @@ const overlaps = (game) => {
   let casts = 0, destroyed = 0;
   game.events.on('building-destroyed', () => destroyed++);
   for (let m = 0; m < 10; m++) {
-    const b = buildings(game, 'player').filter((u) => u.type !== 'temple' && u.stage === 'done' && u.hp > 0)
+    const b = buildings(game, 'player').filter((u) => u.type !== 'temple' && u.flammable && u.stage === 'done' && u.hp > 0)
       .sort((a, c) => Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(c.x - site.x, c.y - site.y) || a.id - c.id)[0];
     if (b && game.systems.miracles.cast('fire', b.x, b.y, { free: true })) casts++;
     game.clock.run(MIN, game.tick);
