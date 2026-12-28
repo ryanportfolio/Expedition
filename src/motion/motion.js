@@ -266,11 +266,9 @@ export function createMotion(game) {
   }
 
   function drawWalker(ctx, vx, vy) {
-    ctx.blit(getSprite('shadow-s'), vx, vy, false, ctx.lut);
     ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ?? ctx.lut);
   }
   function drawGiant(ctx, vx, vy) {
-    ctx.blit(getSprite('shadow-l'), vx, vy - 1, false, ctx.lut);
     ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ?? ctx.lut);
   }
 

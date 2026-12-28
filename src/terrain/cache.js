@@ -251,24 +251,22 @@ function landTop(g, x, y, gx, gy) {
   const t = 0.6 * valueNoise(gx, gy, 22, S_PATCH + g) + 0.4 * valueNoise(gx, gy, 7, S_FINE + g);
   if (g === GROUND.GRASS) {
     // Sparse tufts: a lit blade with its shadow under it.
-    const T = (px, py) => (hash32(px, py, S_TUFT) & 1023) < 9;
-    if (T(x, y)) return GRASS[t < 0.5 ? 5 : 6];
-    if (T(x, y - 1)) return GRASS[2];
-    const f = valueNoise(gx, gy, 3, S_FINE + 9);
-    return GRASS[t < 0.42 ? (f < 0.3 ? 2 : 3) : t < 0.66 ? 4 : f > 0.6 ? 5 : 4];
+    const T = (px, py) => (hash32(px, py, S_TUFT) & 4095) < 5;
+    if (T(x, y) || T(x - 1, y - 1) || T(x + 1, y - 1)) return GRASS[2];
+    const b = 0.8 * valueNoise(gx, gy, 72, S_PATCH) + 0.2 * valueNoise(gx, gy, 16, S_FINE);
+    return GRASS[b < 0.36 ? 3 : b < 0.62 ? 4 : 5];
   }
   if (g === GROUND.DIRT) {
-    const P = (px, py) => (hash32(px, py, S_PEBBLE) & 1023) < 5;
+    const P = (px, py) => (hash32(px, py, S_PEBBLE) & 4095) < 3;
     if (P(x, y)) return ROCK[6];
     if (P(x - 1, y)) return ROCK[4];
     if (P(x, y - 1) || P(x - 1, y - 1)) return DIRT[2];
-    return DIRT[t < 0.38 ? 3 : t < 0.62 ? 4 : 5];
+    return DIRT[t < 0.5 ? 4 : 5];
   }
   if (g === GROUND.SAND) {
     const r = hash32(x, y, S_GRAIN) & 1023;
-    if (r < 10) return SAND[3];
-    if (r < 18) return SAND[7];
-    return SAND[t < 0.35 ? 4 : t < 0.68 ? 5 : 6];
+    if (r < 2) return SAND[3];
+    return SAND[t < 0.5 ? 4 : 5];
   }
   // Rock top: weathered slate with winding cracks and moss in the hollows.
   const crack = Math.abs(valueNoise(gx, gy, 11, S_CRACK) - 0.5);
@@ -343,9 +341,8 @@ function facePixel(g, left, x, d, depth, z, tile, frontWater) {
     // Bedrock under deep banks: 8-11 px of earth, then cliff rock.
     if (depth > 10 && d > 8 + (hash32(x >> 1, 2, S_LIP) & 3)) return rockFace(x, z, d - 1, depth, left);
     const r = hash32(x, z, S_BANK) & 255;
-    if (r < 6) return ROCK[left ? 4 : 3];
-    if (r < 9) return BARK[2];
-    let s = left ? 3 : 2;
+    if (r < 1) return ROCK[left ? 4 : 3];
+    let s = left ? 5 : 3;
     if ((z + Math.floor(valueNoise(x, 0, 11, S_STRATA) * 3)) % 6 === 0) s -= 1;
     if (foot) s -= 1;
     return DIRT[clamp(s, 1, 7)];

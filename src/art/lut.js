@@ -10,6 +10,7 @@
 import { RAMPS, SHADES } from './palette.js';
 
 const STEPS = 8; // steps per unit of alignment: 2 * 8 + 1 = 17 quantized values
+const NEUTRAL = 0.86; // share of the good look at alignment 0
 const cache = new Map();
 
 function parseHex(hex) {
@@ -33,13 +34,14 @@ export function packRGBA(r, g, b, a = 255) {
 
 /**
  * LUT for an alignment in [-1, 1]. Each ramp color = evil + (good - evil) * t with
- * t = (a + 1) / 2, blended per sRGB channel and rounded. Cached per quantized step.
+ * t running from 0 at -1 through NEUTRAL at 0 to 1 at +1, blended per sRGB channel and rounded. Cached per quantized step.
  */
 export function makeLut(alignment) {
   const step = alignmentStep(alignment);
   let lut = cache.get(step);
   if (lut) return lut;
-  const t = (step / STEPS + 1) / 2;
+  const a = step / STEPS;
+  const t = a >= 0 ? NEUTRAL + (1 - NEUTRAL) * a : NEUTRAL * (1 + a);
   lut = new Uint32Array(256);
   PARSED.forEach((ramp, r) => {
     for (let s = 0; s < SHADES; s++) {

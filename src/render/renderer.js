@@ -10,6 +10,7 @@
 //   7. fx front layer
 //   8. overlays (screen space, registration order), then present to the canvas
 import { createViewBuffer, rgba } from './buffer.js';
+import { createLight } from './light.js';
 import { createDrawList } from './drawlist.js';
 import { blit } from './blit.js';
 import { worldToScreen } from '../world/iso.js';
@@ -29,6 +30,7 @@ const DRAWN_PAD = 32;
 
 export function createRenderer(game) {
   const list = createDrawList();
+  const light = createLight();
   const terrainPasses = [];
   const overlays = [];
   let view = createViewBuffer(0, 0);
@@ -68,9 +70,11 @@ export function createRenderer(game) {
       for (const name of game.systemOrder) systems[name].draw(ctx);
       for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h, pad))) list.push(motion ? motion.item(e) : e);
       motion?.draw(ctx);
+      light.shadows(ctx, list.items);
       fx.draw(view, camX, camY, 'back');
       list.draw(ctx);
       fx.draw(view, camX, camY, 'front');
+      light.vignette(ctx);
       for (const fn of overlays) fn(ctx);
       display.present(view.image);
       return ctx;

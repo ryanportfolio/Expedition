@@ -136,7 +136,7 @@ const mat = {
     if (v % 3 < 1 || (u + off) % 5 < 1) return C(ramp, b - 2);
     const n = hash(col, row, 3);
     if (moss && v < 3 && n % 4 === 0) return C('moss', b - 1);
-    return C(ramp, b + ((n % 3) - 1) * 0.6);
+    return C(ramp, b);
   },
   /** Cut stone blocks in even courses (temple, rival walls). */
   blocks: (b, ramp, h = 4, w = 7) => (u, v) => {
@@ -149,13 +149,8 @@ const mat = {
   /** Lime plaster in a timber frame: corner and middle posts, sill, top plate, a mid rail and a brace. */
   timberFrame: (b) => (u, v, f, x, y) => {
     const wood = C('bark', b - 2);
-    if (u < 1.2 || u > f.lu - 1.2 || Math.abs(u - f.lu / 2) < 0.6) return wood;
-    if (v < 1 || v > f.lv - 1.4 || Math.abs(v - f.lv * 0.55) < 0.5) return wood;
-    if (u < f.lu / 2 && v < f.lv * 0.55 && Math.abs(u - 1 - v * ((f.lu / 2 - 2) / (f.lv * 0.55))) < 0.7) return wood;
-    const n = hash(x, y, 11);
-    if (n % 29 === 0) return C('plaster', b - 2);
-    if (v < 2.5 && n % 3 === 0) return C('plaster', b - 1);
-    return C('plaster', b + (n % 9 === 0 ? -1 : 0));
+    if (u < 1.2 || u > f.lu - 1.2 || v > f.lv - 1.4) return wood;
+    return C('plaster', v > f.lv - 3 ? b - 1 : b);
   },
   /** Vertical boards with dark seams and grain streaks. */
   planks: (b, w = 3) => (u, v, f, x, y) => {
@@ -173,6 +168,12 @@ const mat = {
     const layer = v % 4 < 1;
     return C('thatch', b + (layer ? -1 : 0) + (strand === 0 ? -1 : strand === 4 ? 1 : 0) * 0.6 + (hash(x, y, 2) % 11 === 0 ? -1 : 0));
   },
+  /** Player roof tiles: clean courses down the slope, a lit ridge, a shaded eave. */
+  tiles: (b) => (u, v, f) => {
+    if (v < 1.2) return C('tile', b + 2);
+    if (v > f.lv - 1.2) return C('tile', b - 2);
+    return C('tile', b - (v % 4 < 1 ? 1 : 0));
+  },
   /** Split wooden shingles in staggered rows. */
   shingles: (b) => (u, v) => {
     const row = Math.floor(v / 3);
@@ -182,8 +183,7 @@ const mat = {
   },
   /** Terracotta roof tile courses (barrel vaults). */
   clayTiles: (b) => (u, v) => {
-    if (u % 3 < 1) return C('clay', b - 1);
-    return C('clay', b + (hash(Math.floor(u / 3), Math.floor(v / 2), 31) % 5 === 0 ? -1 : 0));
+    return C('copper', b - (u % 4 < 1 ? 1 : 0));
   },
   /** Flat paving / roof slab with worn joints. */
   slab: (b, ramp, cell = 6) => (u, v, f, x, y) => {
@@ -222,10 +222,8 @@ const aprons = {
   /** Trodden earth with grass creeping in at the edges and a few loose stones. */
   yard: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
     const n = hash(x, y, 51);
-    if (edge < 0.07 && n % 3 !== 0) return C('grass', 3 + (n % 2));
-    if (edge < 0.2 && n % 3 === 0) return C('grass', 4);
-    if (n % 37 === 0) return C('stone', 4);
-    return C('dirt', 4 - (n % 5 === 0 ? 1 : 0) + (n % 11 === 0 ? 1 : 0));
+    if (edge < 0.12 && n % 3 !== 0) return 0;
+    return C('dirt', 5);
   }),
   /** Rival cobbles: rounded sandstone setts in a dark bed. */
   cobbles: (s, fw, fh) => apron(s, fw, fh, (wx, wy, x, y, edge) => {
@@ -272,7 +270,7 @@ function gableY(g, x0, x1, y0, y1, ze, zr, mf, mb, edge) {
 }
 
 /** Dome on a circle of radius r (tiles) at world (cx, cy, z), height h px, terracotta courses. */
-function dome(g, cx, cy, z, r, h, ramp = 'clay') {
+function dome(g, cx, cy, z, r, h, ramp = 'copper') {
   const { s } = g;
   if (z + 1 > g.clip) return;
   const [ox, oy] = P(s, cx, cy, z);
@@ -377,9 +375,9 @@ function playerHouse() {
     draw(g) {
       // Fieldstone plinth, timber-framed walls.
       box(g, x0 - 0.05, y0 - 0.05, x1 + 0.05, y1 + 0.05, -3, 3, { front: mat.fieldstone(4), side: mat.fieldstone(2), top: C('stone', 5) });
-      box(g, x0, y0, x1, y1, 3, zw, { front: mat.timberFrame(5), side: mat.timberFrame(3) });
+      box(g, x0, y0, x1, y1, 3, zw, { front: mat.timberFrame(6), side: mat.timberFrame(4) });
       // Gable end under the roof on the +x side.
-      face(g, [x1, y1, zw], [0, y0 - y1, 0], [0, (y0 + y1) / 2 - y1, 12], mat.timberFrame(3), true);
+      face(g, [x1, y1, zw], [0, y0 - y1, 0], [0, (y0 + y1) / 2 - y1, 12], mat.timberFrame(4), true);
       // Door (front), windows (front and gable side).
       face(g, [-0.3, y1 + 0.001, 3], [0.26, 0, 0], [0, 0, 10], (u, v, f) => (u < 1 || u > f.lu - 1 || v > f.lv - 1 ? C('bark', 1) : C('bark', u % 2 < 1 ? 2 : 3)));
       face(g, [0.16, y1 + 0.001, 9], [0.24, 0, 0], [0, 0, 4], (u, v, f) => (u < 1 || u > f.lu - 1 || v < 1 || v > f.lv - 1 ? C('bark', 2) : C('ink', 1)));
@@ -387,12 +385,12 @@ function playerHouse() {
       // Roof: back slope, chimney through it, front slope.
       const rx0 = x0 - 0.12, rx1 = x1 + 0.12, ry0 = y0 - 0.16, ry1 = y1 + 0.16, ze = 15, zr = 30;
       const L = rx1 - rx0, ym = 0;
-      face(g, [rx0, ry0, ze], [L, 0, 0], [0, ym - ry0, zr - ze], mat.thatch(4));
-      face(g, [rx1, ry0, ze], [0, ym - ry0, zr - ze], [0, 0, -2], C('thatch', 2));
+      face(g, [rx0, ry0, ze], [L, 0, 0], [0, ym - ry0, zr - ze], mat.tiles(3));
+      face(g, [rx1, ry0, ze], [0, ym - ry0, zr - ze], [0, 0, -2], C('tile', 1));
       box(g, -0.48, -0.34, -0.27, -0.12, 16, 36, { front: mat.fieldstone(4, 'stone', false), side: mat.fieldstone(2, 'stone', false), top: C('ink', 1) });
-      face(g, [rx1, ym, zr], [0, ry1 - ym, ze - zr], [0, 0, -2], C('thatch', 2));
-      face(g, [rx0, ym, zr], [L, 0, 0], [0, ry1 - ym, ze - zr], mat.thatch(5));
-      face(g, [rx0, ry1, ze], [L, 0, 0], [0, 0, -2], C('thatch', 2));
+      face(g, [rx1, ym, zr], [0, ry1 - ym, ze - zr], [0, 0, -2], C('tile', 1));
+      face(g, [rx0, ym, zr], [L, 0, 0], [0, ry1 - ym, ze - zr], mat.tiles(4));
+      face(g, [rx0, ry1, ze], [L, 0, 0], [0, 0, -2], C('tile', 1));
       // Water butt by the door.
       barrel(g, 0.28, y1 + 0.22, 0, 6, 'bark');
     },
@@ -405,8 +403,8 @@ function rivalHouse() {
     apron: aprons.cobbles, body: [x0, y0, x1, y1, zw],
     draw(g) {
       box(g, x0, y0, x1, y1, 0, zw, {
-        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: mat.slab(6, STONE_R),
       });
       // Small arched door and a slit window.
@@ -465,7 +463,7 @@ function playerStore() {
         return C('ink', 1);
       });
       const rx0 = x0 - 0.18, rx1 = x1 + 0.18, ry0 = y0 - 0.1, ry1 = y1 + 0.12;
-      gableY(g, rx0, rx1, ry0, ry1, 9, 24, mat.shingles(3), mat.shingles(5), C('bark', 1));
+      gableY(g, rx0, rx1, ry0, ry1, 9, 24, mat.tiles(3), mat.tiles(4), C('tile', 1));
       // Wood on the right: the log stack between its posts.
       for (const [x, y] of [[0.36, -0.86], [0.86, -0.86]]) line(s, ...P(s, x, y, 0), ...P(s, x, y, 11), C('bark', 2));
       logStack(g, 0.62, -0.5, 0.62, o.char);
@@ -630,14 +628,14 @@ function rivalTemple() {
       // Bell tower at the back corner, then the hall, the great dome and the door.
       const tx0 = -1.42, tx1 = -0.86;
       box(g, tx0, tx0, tx1, tx1, 0, 42, {
-        front: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1.5 ? C('ink', 1) : v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1 ? C('ink', 1) : v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1.5 ? C('ink', 1) : v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > 31 && v < 37 && Math.abs(u - f.lu / 2) < 1 ? C('ink', 1) : v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: C(STONE_R, 6),
       });
       dome(g, (tx0 + tx1) / 2, (tx0 + tx1) / 2, 42, 0.27, 6);
       box(g, -0.95, -0.95, 1.0, 1.0, 0, H, {
-        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
-        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('clay', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
+        front: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 4) : mat.blocks(5, STONE_R)(u, v, f, x, y)),
+        side: (u, v, f, x, y) => (v > f.lv - 2 ? C('copper', 2) : mat.blocks(3, STONE_R)(u, v, f, x, y)),
         top: mat.slab(6, STONE_R, 8),
       });
       arch(g, 'y', 1.0, 0.02, 0.36, 0, 12);
