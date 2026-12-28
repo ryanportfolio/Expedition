@@ -5,7 +5,7 @@
 import { getSprite } from '../art/registry.js';
 import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, halved, faded } from './theme.js';
 import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES as BAR, barFill, signedFill, beliefFill, pct, short } from './layout.js';
-import { priceOf, BUILD_KINDS } from './build.js';
+import { priceOf, TABS } from './build.js';
 import { MIRACLES } from '../miracles/tuning.js';
 import { rgba } from '../render/buffer.js';
 
@@ -39,14 +39,15 @@ export function drawVillage(c, r, v) {
 }
 
 /** What the people ask for most, with the building that would give it: a click takes it in hand. */
-export const wantWidth = (w) => (w ? textWidth(w.head) + 48 : 0);
-export function drawWant(c, r, w, hot) {
+export const wantWidth = (w) => (w ? textWidth(w.head) + 15 + 33 * Math.max(1, w.choices.length) : 0);
+export function drawWant(c, r, slots, w, hot) {
   paper(c, r, { rule: false });
-  if (hot) round(c, r.x + 2, r.y + 2, r.w - 4, r.h - 5, 3, PAPER[4]);
-  const s = { x: r.x + 4, y: r.y + 3, w: 30, h: 19 };
-  tile(c, s, w.urgent ? 'hot' : 'on');
-  if (w.build) house(c, w.build, s); else icon(c, w.icon ?? 'person', s.x + 11, s.y + 6);
-  text(c, w.head, r.x + 40, r.y + 9, w.urgent ? RED[1] : INK[1]);
+  w.choices.forEach((k, i) => {
+    const s = slots[i];
+    tile(c, s, hot === `want:${k}` || (w.urgent && !i) ? 'hot' : 'on');
+    house(c, k, s);
+  });
+  text(c, w.head, r.x + 7 + 33 * Math.max(1, w.choices.length), r.y + 9, w.urgent ? RED[1] : INK[1]);
 }
 
 /** What the player is working toward: the other village, won by wonder (gold) and fear (red), and the
@@ -155,23 +156,35 @@ export function drawBuildButton(c, r, v, hot) {
   tile(c, { x: r.x + 4, y: r.y + 5, w: r.w - 8, h: r.h - 11 }, hot || v.tray ? 'hot' : 'on');
   house(c, v.kind ?? 'house', { x: r.x + 5, y: r.y + 7, w: r.w - 10, h: r.h - 14 });
   ribbon(c, 'Build', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
+  if (v.fresh.length) icon(c, 'star', r.x + r.w - 9, r.y - 8);
+}
+function drawTab(c, r, t, hot, on = false) {
+  round(c, r.x, r.y, r.w, r.h, 4, INK[2]);
+  round(c, r.x + 1, r.y + 1, r.w - 2, r.h, 3, on ? PAPER[6] : hot === `tab:${t}` ? PAPER[5] : PAPER[4]);
+  if (on) rect(c, r.x + 1, r.y + r.h - 3, r.w - 2, 5, PAPER[6]);
+  icon(c, t === 'trim' ? 'flower' : 'roof', r.x + 9, r.y + 4);
 }
 /** What the player may build, with its price in wood and ore. */
-export function drawTray(c, r, slots, v, hot) {
+export function drawTray(c, L, v, hot) {
+  const r = L.tray, slots = L.buildSlots;
+  TABS.forEach((t, i) => { if (t !== v.tray) drawTab(c, L.tabs[i], t, hot); });
   paper(c, r);
-  BUILD_KINDS.forEach((k, i) => {
+  TABS.forEach((t, i) => { if (t === v.tray) drawTab(c, L.tabs[i], t, hot, true); });
+  v.kinds.forEach((k, i) => {
     const s = slots[i], { wood, ore } = priceOf(k);
     tile(c, s, v.kind === k || hot === `build:${k}` ? 'hot' : 'on');
     house(c, k, { x: s.x + 1, y: s.y + 2, w: s.w - 2, h: 30 });
+    if (v.fresh.includes(k)) icon(c, 'star', s.x + 2, s.y + 2);
     if (v.wants === k) icon(c, 'heart', s.x + s.w - 10, s.y + 3);
+    if (v.tray === 'trim') return; // free
     rect(c, s.x + 1, s.y + 33, s.w - 2, 1, PAPER[4]);
     // red: planned now, it waits for the wood or ore
     if (!wood && !ore) return; // free
     const parts = [['wood', wood, v.wood], ...(ore ? [['ore', ore, v.ore]] : [])];
     parts.forEach(([n, cost, have], j) => {
       const y = s.y + 36 + (parts.length > 1 ? j * 10 : 5);
-      picture(c, getSprite(n), s.x + 7, y);
-      text(c, short(cost), s.x + s.w - 7, y, have >= cost ? INK[1] : RED[1], { align: 'r' });
+      picture(c, getSprite(n), s.x + 5, y);
+      text(c, short(cost), s.x + s.w - 5, y, have >= cost ? INK[1] : RED[1], { align: 'r' });
     });
   });
 }

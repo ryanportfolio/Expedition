@@ -32,9 +32,9 @@ export const contains = (r, x, y) => !!r && x >= r.x && y >= r.y && x < r.x + r.
 export const withRibbon = (r) => ({ x: r.x, y: r.y - RIBBON, w: r.w, h: r.h + RIBBON });
 
 /** Panel rects for a W x H layer. giant: there is a creature; miracles, kinds: how many of each there
- * are to offer; tray: the buildings are laid out; want: the people want something; words: width of
+ * are to offer; tray: the buildings are laid out; low: in tiles with no price under them; want: the people want something; words: width of
  * what the giant is doing; debug: its mind panel is open. */
-export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray = false, want = 0, words = 0, debug = false } = {}) {
+export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray = false, low = false, want = 0, choices = 1, words = 0, debug = false } = {}) {
   const village = { x: MARGIN, y: MARGIN + 2, w: STRIP.w, h: STRIP.h };
   const pause = { x: W - MARGIN - BUTTON, y: MARGIN + 2, w: BUTTON, h: BUTTON };
   const sound = { ...pause, x: pause.x - BUTTON - 3 };
@@ -52,14 +52,17 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
   const miracles = { x: Math.max(from, Math.min(Math.round((W - mw) / 2), to - mw)), y: base(MIRACLES.h), w: mw, h: MIRACLES.h };
   const doing = giantCard && words ? { x: giantCard.x + giantCard.w + 5, y: giantCard.y + 24, w: Math.min(words + 14, miracles.x - giantCard.x - giantCard.w - 10), h: 18 } : null;
   // a low window lays them out in one row
-  const T = BUILD.tile, wide = H < 290 && W > kinds * T.step + 2 * BUILD.pad + 2 * MARGIN ? kinds
-    : kinds <= 12 ? BUILD.cols : build.y - Math.ceil(kinds / 6) * T.row > 60 ? 6 : 9; // a long list lies wider
+  const T = low ? { ...BUILD.tile, h: 36, row: 39 } : BUILD.tile, wide = H < 290 && W > kinds * T.step + 2 * BUILD.pad + 2 * MARGIN ? kinds
+    : kinds <= 8 ? BUILD.cols : 6;
   const cols = Math.min(wide, kinds), rows = Math.ceil(kinds / wide);
   const tw = cols * T.step - (T.step - T.w) + 2 * BUILD.pad, th = rows * T.row - (T.row - T.h) + 2 * BUILD.pad + 3;
   const trayRect = tray && kinds ? { x: W - MARGIN - tw, y: build.y - RIBBON - 6 - th, w: tw, h: th } : null;
   const S = MIRACLES.slot;
   const out = {
     W, H, village, goal, sound, pause, giant: giantCard, doing: doing && doing.w > 40 ? doing : null, miracles, build, tray: trayRect,
+    tabs: trayRect ? [0, 1].map((i) => ({ x: trayRect.x + 8 + i * 30, y: trayRect.y - 15, w: 28, h: 18 })) : [],
+    /** The answers on offer, side by side, in what the people want. */
+    wantSlots: want ? Array.from({ length: choices }, (_, i) => ({ x: MARGIN + 4 + i * 33, y: village.y + village.h + 8, w: 30, h: 19 })) : [],
     want: want ? { x: MARGIN, y: village.y + village.h + 5, w: want, h: WANT.h } : null,
     miracleSlots: Array.from({ length: nm }, (_, i) => ({ x: miracles.x + S.x + i * S.step, y: miracles.y + S.y, w: S.w, h: S.h })),
     buildSlots: trayRect ? Array.from({ length: kinds }, (_, i) => ({
@@ -70,7 +73,7 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
     edgeY: Math.round(H * 0.33),
     debug: null,
   };
-  if (under && out.want) { out.want.y = goal.y + goal.h + 6; out.advice.y = out.want.y + WANT.h + 8; } else if (under) out.advice.y = goal.y + goal.h + 8;
+  if (under && out.want) { out.want.y = goal.y + goal.h + 6; for (const r of out.wantSlots) r.y = out.want.y + 3; out.advice.y = out.want.y + WANT.h + 8; } else if (under) out.advice.y = goal.y + goal.h + 8;
   if (debug) {
     const y = pause.y + pause.h + GAP;
     out.debug = { x: W - MARGIN - DEBUG.w, y, w: DEBUG.w, h: build.y - RIBBON - GAP - y };
@@ -80,7 +83,7 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
 
 /** Rects of the game panels that keep the pointer (the hand must not act through them). */
 export function panelRects(L) {
-  return [L.village, L.want, { ...withRibbon(L.goal), x: L.goal.x - 14, w: L.goal.w + 14 }, L.sound, L.pause, L.giant && withRibbon(L.giant), L.doing, withRibbon(L.miracles), withRibbon(L.build), L.tray && withRibbon(L.tray), L.debug].filter(Boolean);
+  return [L.village, L.want, { ...withRibbon(L.goal), x: L.goal.x - 14, w: L.goal.w + 14 }, L.sound, L.pause, L.giant && withRibbon(L.giant), L.doing, withRibbon(L.miracles), withRibbon(L.build), L.tray && { ...L.tray, y: L.tray.y - 15, h: L.tray.h + 15 }, L.debug].filter(Boolean);
 }
 
 /** The pause menu's rect and the parts of it that take a click. */

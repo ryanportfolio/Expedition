@@ -12,6 +12,11 @@ import { text, textWidth } from './theme.js';
 import { glow } from '../miracles/paint.js';
 import { godLook } from '../village/wonder.js';
 
+/** People a town must once have had before a building is on offer; one its people ask for comes sooner.
+ * A newcomer meets four, and the rest arrive one by one as the town grows. */
+export const FROM = Object.freeze({ tavern: 18, shrine: 20, villa: 24, windmill: 28, statue: 32, bathhouse: 36, harbour: 40, wonder: 45 });
+/** The tray's two tabs: what is built, and what is set down for looks. */
+export const TABS = Object.freeze(['build', 'trim']);
 /** Tray order; the number keys pick them in this order. */
 export const BUILD_KINDS = Object.freeze([...PLACEABLE]);
 export const BUILD_KEYS = Object.freeze(Object.fromEntries(BUILD_KINDS.slice(0, 9).flatMap((_, i) => [[`Digit${i + 1}`, i], [`Numpad${i + 1}`, i]])));
@@ -20,6 +25,7 @@ export const BUILD_KEYS = Object.freeze(Object.fromEntries(BUILD_KINDS.slice(0, 
 export const costOf = (kind) => KINDS[kind]?.cost ?? 0;
 export const priceOf = (kind) => ({ wood: KINDS[kind]?.cost ?? 0, ore: KINDS[kind]?.ore ?? 0 });
 const WORDS = { house: ['Home', 'More beds, more people.'], field: ['Field', 'Grows the grain your people eat.'], store: ['Store', 'Keeps grain, wood and ore.'] };
+export const tabOf = (kind) => (KINDS[kind]?.tab === 'trim' ? 'trim' : 'build');
 /** Set down at once and one after another while the button is held (src/village/trims.js). */
 export const isTrim = (kind) => KINDS[kind]?.tab === 'trim';
 export const nameOf = (kind) => KINDS[kind]?.name ?? WORDS[kind]?.[0] ?? kind;

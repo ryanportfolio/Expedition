@@ -46,7 +46,7 @@ import { icon, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
-import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, isTrim, drawGhost, reasonText } from '../ui/build.js';
+import { BUILD_KINDS, BUILD_KEYS, FROM, TABS, tabOf, priceOf, nameOf, blurbOf, isTrim, drawGhost, reasonText } from '../ui/build.js';
 
 const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and seconds they take to close in
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
@@ -95,7 +95,8 @@ export function create(game) {
   let last = null; // what the last frame drew, for checks
   let banner = null, banners = []; // { title, text, until }, and those waiting their turn
   let size = 0; // SIZES reached
-  let tray = false;
+  let tray = null; // the tab laid out: 'build', 'trim', or null while put away
+  let lastTab = 'build';
   let arrival = null; // name of the island just reached, until everybody is ashore
   let sure = false; // the title's New button has been pressed once
   const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
@@ -148,8 +149,20 @@ export function create(game) {
     const w = st.town?.want, k = WANT[w?.need];
     if (!k) return null;
     const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[1]) ? k[1] : null;
-    return { need: w.need, head: k[0], build: kind, urgent: w.urgency > 0.7 };
+    if (kind) learn(kind);
+    const choices = [...new Set([kind, ...(w.choices ?? [])])].filter((c) => c && known(c)).slice(0, 3);
+    return { need: w.need, head: k[0], build: kind, choices, urgent: w.urgency > 0.7 };
   }
+  // ---- what is on offer: more of it as the town grows (FROM in src/ui/build.js). Kept with the game.
+  const offered = () => (st.offer ??= { known: [], fresh: [] });
+  const known = (kind) => !FROM[kind] || game.island > 0 || offered().known.includes(kind);
+  function learn(kind) {
+    if (known(kind)) return;
+    offered().known.push(kind);
+    offered().fresh.push(kind);
+    if (playing()) tell(`New: ${nameOf(kind).toLowerCase()}`, '');
+  }
+  const onOffer = (tab) => BUILD_KINDS.filter((k) => tabOf(k) === tab && known(k));
   const costs = () => {
     const c = game.systems.miracles?.costs?.();
     return c && typeof c === 'object' ? c : TUNING.costs;
@@ -178,8 +191,8 @@ export function create(game) {
     layer.fit(display, settings.uiSize);
     const w = playing() ? want() : null;
     const L = layout(layer.w, layer.h, {
-      giant: !!creatureSys(), miracles: miracles().length, kinds: village() ? BUILD_KINDS.length : 0, tray, debug: debugOpen,
-      want: P.wantWidth(w), words: textWidth(doing()),
+      giant: !!creatureSys(), miracles: miracles().length, kinds: village() && tray ? onOffer(tray).length : 0, tray: !!tray, low: tray === 'trim', debug: debugOpen,
+      want: P.wantWidth(w), choices: w?.choices.length ?? 0, words: textWidth(doing()),
     });
     L.edges = [];
     if (playing()) {
@@ -235,9 +248,15 @@ export function create(game) {
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
     for (const b of L.tales) out.push({ id: `tale:${b.id}`, rect: b.rect });
     miracles().forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
-    if (L.tray) BUILD_KINDS.forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
+    if (L.tray) {
+      onOffer(tray).forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
+      TABS.forEach((t, i) => out.push({ id: `tab:${t}`, rect: L.tabs[i] }));
+    }
     if (village()) out.push({ id: 'tray', rect: withRibbon(L.build) });
-    if (L.want) out.push({ id: 'want', rect: L.want });
+    if (L.want) {
+      want()?.choices.forEach((k, i) => out.push({ id: `want:${k}`, rect: L.wantSlots[i] }));
+      out.push({ id: 'want', rect: L.want });
+    }
     out.push({ id: 'village', rect: L.village }, { id: 'goal', rect: withRibbon(L.goal) }, { id: 'worship', rect: withRibbon(L.miracles) });
     if (L.giant) out.push({ id: 'giant', rect: withRibbon(L.giant) });
     return out;
@@ -293,7 +312,7 @@ export function create(game) {
     game.paused = !!menu;
     return !!menu;
   }
-  events.on('village-converted', () => { cancelBuild(); tray = false; });
+  events.on('village-converted', () => { cancelBuild(); tray = null; });
   events.on('island-reached', ({ name }) => { arrival = name; });
   events.on('landed-ashore', () => { if (arrival) proclaim(arrival, ''); arrival = null; });
   events.on('feast-over', ({ how }) => proclaim(WIN_LINE[how === 'scare' ? 'scare' : 'impress'], ''));
@@ -350,6 +369,7 @@ export function create(game) {
   /** Banners: the town reaching a size worth a word, and whatever else asked for one. */
   function celebrate() {
     const n = counts().population;
+    for (const k in FROM) if (n >= FROM[k]) learn(k);
     // the last neighbours have just moved in: the feast is the news, not the head count
     if (st.won && game.systems.voyage?.feast.state) while (size < SIZES.length && n >= SIZES[size][0]) size++;
     while (size < SIZES.length && n >= SIZES[size][0]) {
@@ -401,8 +421,11 @@ export function create(game) {
   function pickBuild(kind) {
     // with a full hand a click puts down what it holds, so it cannot also place a building
     if (!playing() || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
+    if (!known(kind)) return build.kind;
     build.kind = build.kind === kind ? null : kind;
-    tray = false; // out of the way of the ground
+    if (tray) forget();
+    offered().fresh = offered().fresh.filter((k) => k !== kind);
+    tray = null; // out of the way of the ground
     return build.kind;
   }
   function cancelBuild() {
@@ -473,6 +496,9 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- input
+  let seen = []; // new kinds the open tray has shown
+  /** What was new when the tray opened is not new any more. */
+  function forget() { const o = offered(); o.fresh = o.fresh.filter((k) => !seen.includes(k)); seen = []; }
   function click(id) {
     const [what, arg] = id.split(':');
     if (what === 'pause') openMenu();
@@ -483,8 +509,9 @@ export function create(game) {
     else if (what === 'goal') travel(shipView() ? 'ship' : 'rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);
-    else if (what === 'tray') { tray = !tray; if (!tray) cancelBuild(); }
-    else if (what === 'want') { const w = want(); if (w?.build && build.kind !== w.build) pickBuild(w.build); }
+    else if (what === 'tray') { tray = tray ? null : lastTab; if (tray) seen = offered().fresh.slice(); else { cancelBuild(); forget(); } }
+    else if (what === 'tab') tray = lastTab = arg;
+    else if (what === 'want') { const k = arg ?? want()?.build; if (k && build.kind !== k) pickBuild(k); }
     else if (what === 'miracle') takeMiracle(arg);
     else if (what === 'village' || what === 'worship') travel('home');
   }
@@ -508,12 +535,12 @@ export function create(game) {
       const busy = code === 'Escape' && !!game.systems.hand?.state?.escaped;
       if (menu) openMenu(false);
       else if (code === 'Escape' && cancelBuild()) return;
-      else if (code === 'Escape' && tray) tray = false;
+      else if (code === 'Escape' && tray) tray = null;
       else if (!busy) openMenu();
       return;
     }
     if (menu) { menuKey(code); return; }
-    if (code in BUILD_KEYS) pickBuild(BUILD_KINDS[BUILD_KEYS[code]]);
+    if (code in BUILD_KEYS) { const k = onOffer(tray ?? 'build')[BUILD_KEYS[code]]; if (k) pickBuild(k); }
     else if (code === 'KeyB') click('tray');
     else if (code === 'KeyH') travel('home');
     else if (debugOpen && code === 'PageDown') debugScroll += 4;
@@ -566,7 +593,8 @@ export function create(game) {
       return { title: `${nameOf(arg)}: ${wood} wood${ore ? `, ${ore} ore` : ''}`, text: blurbOf(arg) };
     }
     if (what === 'tray') return tray ? null : { title: 'Build', text: 'Key B' };
-    if (what === 'want') { const w = want(); return w?.build ? { title: w.head, text: blurbOf(w.build) } : null; }
+    if (what === 'want') { const k = arg ?? want()?.build; return k ? { title: nameOf(k), text: blurbOf(k) } : null; }
+    if (what === 'tab') return { title: arg === 'trim' ? 'Pretty things' : 'Buildings', text: '' };
     if (what === 'village') {
       const a = st.alignment ?? 0, seen = a > 0.15 ? 'You are seen as kind.' : a < -0.15 ? 'You are seen as cruel.' : 'They have not made up their minds about you.';
       return { title: 'Your village', text: `${n.population} people, ${n.cap} beds. ${seen}` };
@@ -646,7 +674,7 @@ export function create(game) {
     }
     if (step === 'orb') return (st.power ?? 0) >= (costs().rain ?? 0) ? drag(card('rain'), ground(buildings('field')), getSprite('orb', { miracle: 'rain' })) : null;
     if (step === 'build') {
-      if (!build.kind) return tap(L.want && want()?.build ? mid({ ...L.want, w: 38 }) : L.tray ? mid(L.buildSlots[0]) : mid(L.build));
+      if (!build.kind) return tap(L.want && want()?.build ? mid(L.wantSlots[0]) : L.tray ? mid(L.buildSlots[0]) : mid(L.build));
       if (spot?.kind !== build.kind || time - spot.at > 3) spot = { kind: build.kind, at: time, ...freeSpot(build.kind) };
       return Number.isFinite(spot.x) ? tap(ground(spot)) : null;
     }
@@ -675,7 +703,7 @@ export function create(game) {
     const n = counts(), info = creatureInfo(), al = game.systems.alignment?.state?.() ?? {};
     const r2 = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
     return {
-      people: n.population, beds: n.cap, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind, tray,
+      people: n.population, beds: n.cap, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind, tray, kinds: tray ? onOffer(tray) : [], fresh: offered().fresh.slice(),
       want: want(), wants: want()?.build ?? null, miracles: miracles(),
       splendour: Number.isFinite(st.town?.splendour) ? [Math.round(st.town.splendour), Math.round(st.town.rivalSplendour ?? 0)] : null,
       alignment: r2(st.alignment),
@@ -696,11 +724,11 @@ export function create(game) {
     for (const e of L.edges) P.drawEdge(c, e.rect, e.side, e.who, hot === `go:${e.who}`);
     for (const b of L.tales) game.systems.tales.paintBadge(c, b, hot === `tale:${b.id}`);
     for (const w of ['lamb', 'crow']) if (L.advice[w]) P.drawAdvice(c, w, L.advice[w], hot === `hide:${w}`);
-    if (L.want && v.want) P.drawWant(c, L.want, v.want, hot === 'want');
+    if (L.want && v.want) P.drawWant(c, L.want, L.wantSlots, v.want, hot === 'want' ? `want:${v.want.build}` : hot);
     if (L.giant && v.giant) P.drawGiant(c, L, v.giant, hot === 'giant');
     out.miracles = P.drawMiracles(c, L.miracles, L.miracleSlots, v, hot);
     if (village()) P.drawBuildButton(c, L.build, v, hot === 'tray');
-    if (L.tray) P.drawTray(c, L.tray, L.buildSlots, v, hot);
+    if (L.tray) P.drawTray(c, L, v, hot);
     if (banner) P.drawBanner(c, L, banner);
     if (L.debug) {
       out.debug = drawDebug(c, L.debug, creatureInfo() && { ...creatureInfo(), table: creatureSys().brain?.table?.() ?? null }, debugScroll);
@@ -819,7 +847,7 @@ export function create(game) {
     load(s) {
       size = s?.size ?? 0; came = s?.came ?? 0;
       news = banner = judge = dropped = stats = null;
-      banners = []; tray = false; lifted.clear(); cancelBuild();
+      banners = []; tray = null; lifted.clear(); cancelBuild();
       flights = []; crowd = null; swayed = Number.isFinite(st.belief) ? st.belief : 0;
       guide.load(s?.guide ?? {});
     },
@@ -839,7 +867,7 @@ export function create(game) {
     get starts() { return starts; },
     /** Build state: { kind (picked or null), open, hover (what a click would plan now), lastTry, placed }. */
     get build() {
-      return { kind: build.kind, open: build.kind != null, tray, hover: hoverPlacement(), lastTry: build.lastTry, placed: build.placed.slice() };
+      return { kind: build.kind, open: build.kind != null, tray, offer: onOffer(tray ?? 'build'), hover: hoverPlacement(), lastTry: build.lastTry, placed: build.placed.slice() };
     },
     pickBuild,
     cancelBuild,

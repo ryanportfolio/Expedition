@@ -64,7 +64,7 @@ section('layout', () => {
       const rects = panelRects(L), mid = { x: W * 0.36, y: H * 0.36, w: W * 0.28, h: H * 0.28 };
       rects.forEach((r, i) => {
         ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H, `${tag}: panel ${i} ${JSON.stringify(r)} inside`);
-        if (r.y !== (L.tray?.y ?? NaN) - 6) ok(!overlaps(r, mid), `${tag}: panel ${i} ${JSON.stringify(r)} clear of the middle`);
+        if (r.y !== (L.tray?.y ?? NaN) - 15) ok(!overlaps(r, mid), `${tag}: panel ${i} ${JSON.stringify(r)} clear of the middle`);
         for (let j = i + 1; j < rects.length; j++) ok(!overlaps(r, rects[j]), `${tag}: panels ${i} and ${j} apart (${JSON.stringify([r, rects[j]])})`);
       });
       ok(L.miracleSlots.every((r) => contains(L.miracles, r.x, r.y) && contains(L.miracles, r.x + r.w - 1, r.y + r.h - 1)), `${tag}: miracles inside their card`);

@@ -166,7 +166,7 @@ export function picture(c, s, x, y, crop = [0, 0, s.w, s.h], { mask = null, lut 
     if (v && (!mask || mask(i, j))) rect(c, x + i * k, y + j * k, k, k, lut[v]);
   }
 }
-/** Sprite s at half size in the middle of rect r. Each pixel takes the commonest colour of the four it
+/** Sprite s in the middle of rect r, as large as it fits by halves. Each pixel takes the commonest colour of the four it
  * stands for, and the darkest when they tie, so outlines hold. Kept per sprite: it is drawn often. */
 const halves = new WeakMap();
 export function halved(s) {
@@ -185,8 +185,20 @@ export function halved(s) {
   halves.set(s, o);
   return o;
 }
+/** The box round what is painted in s. */
+const boxes = new WeakMap();
+function boxOf(s) {
+  let b = boxes.get(s);
+  if (!b) {
+    let x0 = s.w, x1 = -1, y0 = s.h, y1 = -1;
+    for (let i = 0; i < s.data.length; i++) if (s.data[i]) { const x = i % s.w, y = (i / s.w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    boxes.set(s, (b = x1 < 0 ? [0, 0, s.w, s.h] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]));
+  }
+  return b;
+}
 export function thumb(c, s, r) {
-  const o = halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
+  // small things at full size, houses at half, a wonder at a quarter
+  const full = boxOf(s), o = full[2] <= r.w && full[3] <= r.h ? { ...s, box: full } : full[3] > r.h * 3 ? halved(halved(s)) : halved(s), [bx, by, bw, bh] = o.box, w = Math.min(bw, r.w), h = Math.min(bh, r.h);
   // too tall: keep the roof; too wide: keep the middle
   picture(c, o, r.x + ((r.w - w) >> 1), r.y + ((r.h - h) >> 1), [bx + ((bw - w) >> 1), by, w, h]);
 }
@@ -212,6 +224,8 @@ const ICONS = {
   ball: [{ k: INK[1], r: RED[2], w: W }, '..kkk../.krrwk./krrwwrk/kwwwwrk/kwrrwwk/.krrwk./..kkk..'],
   sun: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '...k.../.k.y.k./..yyy../kyywyyk/..yyy../.k.y.k./...k...'],
   skull: [{ k: RED[0], w: W }, '.kkkkk./kwwwwwk/kwkwkwk/kwwwwwk/.kwkwk./.kkkkk.'],
+  roof: [{ k: INK[1], r: CLAY[2], w: W, d: INK[3] }, '....kk..../...krrk.../..krrrrk../.krrrrrrk./krrrrrrrrk/.kwwwwwwk./.kwwddwwk./.kwwddwwk./.kkkkkkkk.'],
+  flower: [{ k: INK[1], p: RED[3], y: GOLD[3], g: GREEN[1] }, '...kkk..../.kkpppkk../kppkykppk./kppyyyppk./kppkykppk./.kkpppkk../...kkk..../....g.g.../....gg....'],
   star: [{ k: GOLD[0], y: GOLD[2], w: GOLD[3] }, '....k..../...kyk.../kkkkykkkk/kwyyyyyyk/.kyyyyyk./..kyyyk../.kyykyyk./.kkk.kkk.'],
   heart: [{ k: RED[0], r: RED[2], w: RED[3] }, '.kk.kk./kwrkrrk/krrrrrk/krrrrrk/.krrrk./..krk../...k...'],
   pause: [{ k: INK[2] }, 'kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk/kk.kk'],
