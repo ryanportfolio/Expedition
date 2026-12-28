@@ -127,6 +127,7 @@ export function createLook(game) {
       const { verb } = act, pulls = verb === 'haul' && !act.stage && act.c.target?.kind === 'tree';
       if (pulls) return { id: 'uproot', pose: 'uproot', ph: quant(keyAt(UPROOT.keys, elapsed(act) * (UPROOT.of / T.duration.haul)), 4) };
       if (act.key === 'water:tree') return { id: 'stomp', pose: 'stomp', ph: quant(keyAt(STOMP.keys, elapsed(act) * (STOMP.of / T.duration.water)), 4) % 4 };
+      if (act.errand === 'ship') return loop('build', clip?.id === 'build' ? clipT : 0);
       if (act.key === 'play:villager') return loop(lean < 0 ? 'grump' : 'dance', clip?.id === (lean < 0 ? 'grump' : 'dance') ? clipT : 0);
       const once = verb === 'haul' ? (act.stage ? LOWER : LIFT) : ONCE[verb];
       if (once) {

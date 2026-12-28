@@ -43,7 +43,7 @@ import { createLayer } from '../ui/layer.js';
 import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '../ui/layout.js';
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawBands, WIN_LINE } from '../ui/screens.js';
-import { icon, ribbon, textWidth } from '../ui/theme.js';
+import { icon, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
@@ -55,6 +55,8 @@ const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
+/** What is different about an island, in a line under its name, by what it does by itself (src/voyage/nature.js). */
+const ISLAND_LINE = { blizzard: 'Nothing grows in a blizzard. Nothing burns, either.', dryWind: 'A hot wind dries the fields. Bring rain.', eruption: 'The mountain throws rocks. There is ore in them.' };
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
 
@@ -276,6 +278,7 @@ export function create(game) {
       want()?.choices.forEach((k, i) => out.push({ id: `want:${k}`, rect: L.wantSlots[i] }));
       out.push({ id: 'want', rect: L.want });
     }
+    if (shipView()?.boarding) out.push({ id: 'ashore', rect: P.shipCross(L.goal) });
     out.push({ id: 'village', rect: L.village }, { id: 'goal', rect: withRibbon(L.goal) }, { id: 'worship', rect: withRibbon(L.miracles) });
     if (L.giant) out.push({ id: 'giant', rect: withRibbon(L.giant) });
     return out;
@@ -335,7 +338,7 @@ export function create(game) {
   }
   events.on('village-converted', () => { cancelBuild(); tray = null; });
   events.on('island-reached', ({ name }) => { arrival = name; });
-  events.on('ashore', () => { if (arrival) proclaim(arrival, '', true); arrival = null; });
+  events.on('ashore', () => { if (arrival) proclaim(arrival, ISLAND_LINE[game.world.nature] ?? '', true); arrival = null; });
   events.on('feast-line', ({ how }) => proclaim(WIN_LINE[how === 'fear' ? 'scare' : 'impress'], '', true));
   /** A moment worth a banner; two at once take turns. */
   function proclaim(title, text, film = false) { banners.push({ title, text, film }); } // film: it is said in the scene itself
@@ -404,9 +407,9 @@ export function create(game) {
       const [at, title, text] = SIZES[size++];
       if (n < at + 10) proclaim(title, text); // a town that starts bigger has no news in it
     }
-    if (banner && (time >= banner.until || (banner.film && banner.seen && !scene()))) banner = null;
+    if (banner && (time >= banner.until || (banner.film && banner.seen && !banner.text && !scene()))) banner = null;
     if (banner?.film && scene()) banner.seen = true; // it goes with the scene it was said in
-    if (!banner && banners.length && (!scene() || banners[0].film)) banner = { ...banners.shift(), until: time + BANNER_TIME };
+    if (!banner && banners.length && (!scene() || banners[0].film)) banner = { until: time + BANNER_TIME + (banners[0].text ? 3 : 0), ...banners.shift() };
   }
 
   // Winning people over shows: what they felt flies from the crowd to the goal bar.
@@ -532,6 +535,7 @@ export function create(game) {
   function click(id) {
     const [what, arg] = id.split(':');
     if (what === 'pause') openMenu();
+    else if (what === 'ashore') game.systems.voyage.ship.callOff();
     else if (what === 'sound') game.systems.audio?.toggleMute?.();
     else if (what === 'hide') guide.dismiss(arg);
     else if (what === 'go') travel(arg);
@@ -566,6 +570,7 @@ export function create(game) {
       if (menu) openMenu(false);
       else if (code === 'Escape' && cancelBuild()) return;
       else if (code === 'Escape' && tray) tray = null;
+      else if (code === 'Escape' && !busy && game.systems.voyage?.ship.callOff()) return;
       else if (!busy) openMenu();
       return;
     }
@@ -617,6 +622,7 @@ export function create(game) {
       const lack = cost - Math.floor(st.power ?? 0);
       return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${lack} more worship needed.` : words };
     }
+    if (what === 'ashore') return { title: 'Stay here', text: 'Esc' };
     if (what === 'worship') return { title: 'Worship', text: `${n.jobs?.worshipper ?? 0} are praying.` };
     if (what === 'build') {
       const { wood, ore } = priceOf(arg);
@@ -630,7 +636,7 @@ export function create(game) {
       return { title: 'Your village', text: `${n.population} people, ${n.cap} beds. ${seen}` };
     }
     if (what === 'goal' || arg === 'rival') {
-      if (shipView()) return { title: 'Your ship', text: shipView().ready ? 'Click it to sail. No hurry.' : '' };
+      if (shipView()) return { title: 'Your ship', text: shipView().boarding ? 'Click it to hurry them.' : shipView().ready ? 'Click it to sail. No hurry.' : 'Bring wood or rocks. It goes faster.' };
       if (st.won) return null;
       const s = game.systems.alignment?.state?.() ?? {}, im = s.mix?.impress ?? 0, sc = s.mix?.scare ?? 0;
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
@@ -740,7 +746,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
-      won: st.won === true, ship: shipView(),
+      won: st.won === true, ship: shipView() && { ...shipView(), look: info ? Math.round(info.lean * 2) / 2 : 0, hot: hitAt(L, pointer()) === 'ashore', beat: shipView().giant === 'coming' && Math.floor(time * 5) % 2 === 0 },
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };
@@ -795,7 +801,7 @@ export function create(game) {
     } else if (playing() && !menu && scene()) {
       const h = bandHeight();
       key = `scene ${h} ${banner?.title ?? ''}`;
-      paint = (c) => { drawBands(c, h); if (banner) ribbon(c, banner.title, c.w >> 1, c.h - h - 30, { k: 2, align: 'c' }); };
+      paint = (c) => { drawBands(c, h); if (banner) P.drawBanner(c, { W: c.w, goal: { y: c.h - h - (banner.text ? 68 : 46), h: 0 } }, banner); };
     } else if (playing()) {
       const v = model(L), h = bandHeight(), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
       base.model = v;

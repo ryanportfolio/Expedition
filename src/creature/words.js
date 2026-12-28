@@ -25,6 +25,8 @@ export const lessonWords = (key) => LESSONS[key] ?? null;
 /** What it is up to, from its current act (src/systems/creature.js), or null for nothing. */
 export function doingWords(act) {
   if (!act) return 'looking about';
+  if (act.errand === 'ship') return act.phase === 'walk' ? 'off to help with the ship' : 'building the ship';
+  if (act.errand === 'board') return act.phase === 'walk' ? 'running for the ship' : 'ready to sail';
   if (act.verb === 'haul' && act.stage === 1) return act.target === 'rock' ? 'carrying ore to the store' : 'carrying wood home';
   if (act.phase === 'think') return 'having a think';
   if (act.phase === 'walk') return GOING[act.key] ?? 'having a wander';

@@ -142,6 +142,7 @@ section('event map', () => {
     ['nature', { kind: 'eruption', phase: 'on' }, ['volcano-roar']],
     ['nature', { kind: 'blizzard', phase: 'on' }, []],
     ['nature', { kind: 'blizzard', phase: 'over' }, ['storm-over']],
+    ['ship-plank', { x: 4, y: 4 }, ['pour']],
     ...['ship-begin', 'ship-stage', 'ship-ready', 'ship-bell', 'ship-call', 'aboard'].map((n) => [n, { x: 4, y: 4, stage: 1, count: 1 }, [n]]),
     ...['ship-sail', 'island-reached', 'landed-ashore'].map((n) => [n, { x: 4, y: 4, island: 1 }, [n]]),
     ['miracle-fizzle', { miracle: 'rain', x: 6, y: 6, cost: 15, power: 3 }, ['miracle-fizzle']],

@@ -91,7 +91,7 @@ export function restore(game, data) {
 
 /** Things made by others than the village carry their own picture. */
 function spriteOf(e) {
-  if (e.kind === 'rock') return getSprite('rock', { size: e.size, ore: e.ore });
+  if (e.kind === 'rock') return e.snow ? getSprite('snowball') : getSprite('rock', { size: e.size, ore: e.ore });
   if (e.kind === 'orb') return getSprite('orb', { miracle: e.miracle });
   if (['wood', 'grain', 'ore', 'dung'].includes(e.kind) && e.madeBy !== 'village' && listSprites().includes(e.kind)) return getSprite(e.kind);
   return undefined;
