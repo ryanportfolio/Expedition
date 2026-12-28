@@ -32,6 +32,11 @@
 // fewer than settlerMinPop villagers, a settler arrives at the temple every settlerInterval seconds;
 // births then take over as houses and grain return.
 //
+// Everything people do that is not their job (homes, families, evenings, nights, errands) is in lives.js,
+// asked first whenever somebody has finished what they were doing. The sim keeps the time of day itself
+// (dayTime). When beds, food or store room are short for `patience` seconds and the player has planned
+// nothing for it, the player's people put up a plain building themselves (fend).
+//
 // The town (town.js) says what each village wants, how its people feel and how splendid it looks; the
 // sim feeds it once a second, lets mood set the pace of births, and has the rival build what
 // its own people ask for. Finer buildings cost ore as well as wood: a blueprint turns into a site once

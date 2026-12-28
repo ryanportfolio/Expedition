@@ -214,7 +214,7 @@ function frameSpec(job, pose, f, off = false) {
 // ---- colors ----------------------------------------------------------------------------------
 
 const HAIR = {
-  farmer: ['ui-ink', 2], forester: ['ink', 1], miner: ['ink', 2], builder: ['skin', 1], worshipper: ['ui-ink', 2], idle: ['ui-ink', 3], child: ['skin', 2],
+  farmer: ['ui-ink', 2], forester: ['ink', 1], miner: ['ink', 2], builder: ['skin', 1], worshipper: ['ui-ink', 2], idle: ['ui-ink', 3], child: ['ui-parchment', 3],
 };
 
 /** Tunic of the player's people by job: [ramp, shade of its lit side]. Warm and pale colours stand out

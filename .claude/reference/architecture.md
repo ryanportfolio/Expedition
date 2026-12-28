@@ -36,7 +36,7 @@ flowchart LR
 - Check: `src/dev/scenarios/motion.js` (also proves the sim is the same with the layer on or off).
 
 ## Light and scenery (visual only)
-- `src/render/light.js`: shadows, lamplight (both kept as pixel runs between frames), vignette. Hours: `KEYS` in `src/render/daylight.js`; `game.motion.setDayTime(s)` moves the sky's clock.
+- `src/render/light.js`: shadows, lamplight (both kept as pixel runs between frames), vignette. Hours: `KEYS` in `src/render/daylight.js`; clock comes from the village (`sim.dayTime()`); `game.motion.setDayTime(s)` shifts the sky alone.
 - World draws use `ctx.lut` (tinted by the hour); overlays (hand, UI) get the untinted one. An item with its own LUT goes through `ctx.tint(lut)`.
 - Paint windows and lamp flames with ramp `glass`: it lights up at night.
 - A draw-list item that stands for an entity names it in `copyOf` (`src` is taken: a tree's map record).
@@ -61,6 +61,10 @@ flowchart LR
 ## Villager jobs (`src/village/sim.js`)
 - `assign()` deals jobs in tiers every `assignInterval`; a villager with `byHand` keeps its job and fills that tier's slot.
 - Hand drops: `release` / `landed` events → `dropAssign()`; `thrown`, `shaken` or `by: 'creature'` puts the id in `keepJob` (no job set). Only player villagers get `byHand`.
+- People's own lives: `src/village/lives.js`. Order in `think()`: `v.task` (errand) → move house → plan → hour (`partOfDay`, `duty`) → job. Idle people and those whose job has nothing to do → `spare()`. Children: `v.job === 'child'`, no job dealt.
+- `v.inside` (home id): no sprite, `grabbable` false. Code that looks for people near something skips them.
+- Clock: `sim.day` 0..1, opens at 0.86; `sim.setDay(p)` moves people and sky, `motion.setDayTime(s)` the sky alone. Fixed-seed check whose window reaches ~70 s of sim runs into evening → `setDay(0.5)` first.
+- No plan from the player for beds, food or store for `patience` s → people build one plain building themselves (`fend()` in `sim.js`, `b.self`). Check that counts buildings: `VILLAGE.patience = Infinity`.
 - `placeGone()` clears `byHand` when the job's place is gone; glow (`JOB_GLOW`, `src/art/painters/villagers.js`) follows `byHand` in the village draw key.
 
 ```mermaid

@@ -30,8 +30,8 @@ export const TUNING = {
    * (45 heals, 30 lightning strikes). Good acts impress, evil acts scare; both count. The fast road. */
   beliefGain: 0.055,
   /** The slow road: belief a second while the player's town is the more splendid one, at its most once
-   * it is better by the share splendourLead (from nothing to full in about 9 minutes). */
-  splendourPull: 0.0018,
+   * it is better by the share splendourLead (from nothing to full in about 8 minutes). */
+  splendourPull: 0.0022,
   splendourLead: 0.55,
   /** Each of these equal parts of belief that fills sends a group of the rival's people over. */
   steps: 8,
