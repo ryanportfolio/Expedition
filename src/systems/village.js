@@ -114,7 +114,7 @@ export function create(game) {
           // glow: a job the hand set shows its colour (step 4).
           const glow = !!e.byHand;
           if (!near(e)) continue;
-          if ((e.migrant || (e.shift && !e.task && e.path)) && ctx?.list) carryBundle(ctx, e);
+          if ((e.migrant || e.leaving || (e.shift && !e.task && e.path)) && ctx?.list) carryBundle(ctx, e);
           // In the real-time loop the motion layer picks the pose: steps follow the drawn path.
           const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
           // Time off: the tools stay at home. The watchman carries a lantern.

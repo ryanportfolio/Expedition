@@ -27,7 +27,7 @@
 // |weight| * beliefGain to game.state.belief (0..1), good acts as `impress`, evil acts as `scare` (game.state.beliefMix
 // totals). A player's town more splendid than the rival's (game.state.town) adds to belief slowly, as `impress`. Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
 // of the rival's villagers) counts wherever it happens: the village hears of its dead. What is
-// won stays won: belief never falls by itself. A deed counts only when somebody of theirs is near enough to
+// won stays won: belief never falls by itself; only their god's answers take a little back (yield, src/rival/answer.js). A deed counts only when somebody of theirs is near enough to
 // see it (tuning.sight; sleepers wake, src/village/react.js), inside the ring or out of it; one that nobody
 // saw emits `unseen { x, y }`. The same deed again soon counts for less (tuning.tired, state().tired), and
 // a pile the hand sets down gently among them is a gift. A value written to game.state.belief by a scenario or
@@ -248,6 +248,18 @@ export function create(game) {
       if (converted || !(add > 0) || !ring()) return;
       gain(add, how);
       events.emit('belief-gain', { x, y, amount: add, how });
+    },
+    /** Their god wins a little back: at most `amount`, and never past the last quarter of the way that was
+     * reached. Announced as `belief-lost { x, y, amount }`. Returns what was lost. */
+    yield(amount, x, y) {
+      syncBelief();
+      const lost = Math.min(amount, known - Math.floor(known * 4 + 1e-9) / 4);
+      if (converted || !(lost > 1e-6) || !ring()) return 0;
+      const m = mix(), k = (known - lost) / known;
+      m.impress *= k; m.scare *= k;
+      setBelief(known - lost);
+      events.emit('belief-lost', { x, y, amount: lost });
+      return lost;
     },
     /** True when their people have had enough of this deed for now. */
     jaded: (key) => tiredOf(key) >= tuning.hardened,

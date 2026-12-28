@@ -60,6 +60,7 @@ export function create(game) {
     }
     if (!free) game.state.power = power - cost;
     show.sync();
+    if (game.systems.rival?.parry(miracle, x, y, mighty)) return true; // their god has caught it (src/rival/shield.js)
     const { radius } = MIRACLE_LIST.find((m) => m.id === miracle);
     const joke = home.find(miracle, x, y, radius), due = !joke && KIND[miracle] && amends.due(x, y, radius);
     const { at, awe } = effects.apply[miracle](x, y, { big: mighty, joke: !!joke, due });

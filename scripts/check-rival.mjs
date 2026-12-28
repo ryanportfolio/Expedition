@@ -3,6 +3,7 @@
 // never kills, that it keeps away from tales and feasts, bows at the win and turns up on the next island, that
 // it survives a save in the middle of anything; and that kind and cruel deeds weigh alike, tire alike, count
 // only when somebody sees them, and count by night. Exits 1 and prints each failing check.
+// Also its shield (every miracle caught, feints, waiting, might) and its three answers, won and lost.
 //
 //   node scripts/check-rival.mjs
 import { createGame } from '../src/game.js';
@@ -51,16 +52,20 @@ function prank(id, opts = {}) {
   const game = newGame({ seed: 3 });
   run(game, 960);
   const come = game.seen.filter((e) => e.type === 'rival-come'), gaps = come.slice(1).map((e, i) => e.at - come[i].at);
-  check(come.length >= 4 && come.length <= 8, `${come.length} visits in 16 minutes`);
+  check(come.length >= 6 && come.length <= 9, `${come.length} visits in 16 minutes`);
   check(come[0]?.at > RIVAL.first && come[0].prank === 'hello', `the first is only a look round, at ${come[0]?.at.toFixed(0)} s`);
-  check(Math.min(...gaps) > 120, `never sooner than two minutes after the last (${gaps.map((g) => g.toFixed(0)).join(', ')})`);
+  check(come[0].at < 200 && come.filter((e) => e.at < 720).length >= 5, `five of them in the first twelve minutes (${come.map((e) => (e.at / 60).toFixed(1)).join(', ')})`);
+  check(Math.min(...gaps) > 60, `never hard on the heels of the last (${gaps.map((g) => g.toFixed(0)).join(', ')})`);
   check(come.every((e, i) => i === 0 || e.prank !== come[i - 1].prank), `never the same thing twice running (${come.map((e) => e.prank).join(', ')})`);
   check(!game.seen.some((e) => e.type === 'villager-died'), 'nobody died of it');
   check(game.world.query({ kind: 'building' }).every((b) => b.owner !== 'player' || b.hp > 0.7), 'no building is worse than a tile short');
   const quiet = newGame({ seed: 3 });
+  run(quiet, RIVAL.first - 1);
   quiet.state.tales.open = [{ id: 'x', on: true }];
-  run(quiet, 200);
-  check(count(quiet, 'rival-come') === 0, 'it stays at home while a tale is played');
+  run(quiet, RIVAL.hush - 1);
+  check(S(quiet).mode === 'home', 'a tale under way keeps it at home');
+  run(quiet, 60);
+  check(count(quiet, 'rival-come') === 1, 'but not for ever');
   const off = newGame({ seed: 3, play: false });
   run(off, 100);
   check(S(off).mode === null, 'and sleeps unless the game is being played');
@@ -71,13 +76,15 @@ const TAKES = new Set(['sack', 'tile', 'sheep', 'tempt']);
 for (const id of R(newGame()).god.pranks) {
   const game = prank(id), people = folk(game, 'player').length;
   let frogs = 0, dark = 0;
-  check(run(game, 70, () => { frogs = Math.max(frogs, game.world.query({ kind: 'beast' }).length); dark = Math.max(dark, S(game).dark.length); return atHome(game); }), `${id}: it goes home again`);
+  check(run(game, 110, () => { frogs = Math.max(frogs, game.world.query({ kind: 'beast' }).length); dark = Math.max(dark, S(game).dark.length); return atHome(game); }), `${id}: it goes home again`);
   if (TAKES.has(id)) check(count(game, 'rival-away') === 1, `${id}: it gets away with something`);
   if (id === 'frogs') check(frogs === RIVAL.frogs, `${frogs} frogs`);
   if (id === 'dark') check(dark >= 3, `${dark} homes in the dark`);
   if (id === 'tempt') check(folk(game, 'player').length >= people - 1, 'one person at most');
   run(game, RIVAL.dark);
+  if (id === 'dare') check(game.state.belief === 0 && S(game).rope === null, 'a dare nobody takes costs nothing');
   check(game.world.query({ kind: 'beast' }).length === 0 && S(game).dark.length === 0 && S(game).strays.length === 0, `${id}: and in a minute nothing is left of it`);
+  run(game, 60, () => !S(game).leavers); // those a hamper won over are a while on the road
   check(!game.seen.some((e) => e.type === 'villager-died') && !game.world.query({ kind: 'villager' }).some((v) => v.taken), `${id}: nobody hurt, nobody left hanging`);
 }
 
@@ -138,10 +145,154 @@ for (const [id, kind] of [['sack', 'grain'], ['tempt', 'villager'], ['sheep', 'b
   check(g.seen.some((e) => e.type === 'rival-beaten' && e.how === 'giant'), 'the giant shoos it when nobody else does');
 }
 
+// ---- the shield
+{
+  const HOLD = 1.4;
+  /** A game with an orb of `m` in the hand over their village at (dx, dy) from its middle, for `secs`. */
+  function aim(m, { power = 70, secs = HOLD, dx = 0, dy = 0, wary = true } = {}) {
+    const game = newGame({ seed: 6 }), r = game.world.sites.rival;
+    game.input.now = () => game.clock.time * 1000;
+    run(game, 25);
+    game.systems.village.sim.setDay(0.62);
+    game.systems.alignment.tuning.splendourPull = 0;
+    S(game).wary = wary; S(game).next = 999;
+    game.state.power = power;
+    game.camera.centerOn(r.x, r.y, game.world.heightAt(r.x, r.y));
+    run(game, 0.1);
+    move(game, dx, dy, 1);
+    check(game.systems.hand.takeOrb(m), `${m}: the orb is in the hand`);
+    run(game, secs);
+    return game;
+  }
+  function move(game, dx, dy, n = 4) {
+    const r = game.world.sites.rival, p = game.input.pointer, a = p.sx, b = p.sy, v = game.camera.worldToView(r.x + dx, r.y + dy, game.world.heightAt(r.x + dx, r.y + dy));
+    for (let i = 1; i <= n; i++) { game.input.synth.move(Math.round(a + ((v.sx - a) * i) / n), Math.round(b + ((v.sy - b) * i) / n)); run(game, 1 / 30); }
+  }
+  const drop = (game) => { game.input.synth.down(0); game.input.synth.up(0); run(game, 0.1); };
+  for (const m of ['rain', 'heal', 'bounty', 'fire', 'lightning', 'meteor']) {
+    const game = aim(m), hp = () => game.world.query({ kind: 'building' }).filter((b) => b.owner === 'rival').reduce((n, b) => n + b.hp, 0), before = hp();
+    let landed = 0, caught = 0;
+    game.events.on('miracle-cast', () => landed++); game.events.on('miracle-caught', () => caught++);
+    check(S(game).pose === 'cup' && S(game).dome === 1, `${m}: it holds its dome there before anything falls (${S(game).pose})`);
+    drop(game);
+    check(caught === 1 && landed === 0, `${m} is caught`);
+    run(game, 6);
+    check(hp() >= before - 1e-6 && S(game).spent > 10 && S(game).pose === 'droop', `${m}: nothing is harmed, and it is worn out (${S(game).spent.toFixed(0)} s)`);
+    check(game.state.belief > 0 && game.state.belief < 0.02, `${m}: they saw a little of it (${(game.state.belief * 100).toFixed(1)}%)`);
+    game.state.power = 70;
+    game.systems.hand.takeOrb(m); run(game, HOLD); drop(game);
+    check(landed === 1, `${m}: the next one gets through`);
+  }
+  const casts = (game) => { const n = { landed: 0, caught: 0 }; game.events.on('miracle-cast', () => n.landed++); game.events.on('miracle-caught', () => n.caught++); return n; };
+  const feint = aim('fire'), f = casts(feint);
+  move(feint, 7, 0); run(feint, 0.12); drop(feint);
+  check(f.landed === 1 && f.caught === 0, 'a feint: it guards one place and the other burns');
+  const slow = aim('fire'), g = casts(slow);
+  move(slow, 7, 0, 10); run(slow, 2); drop(slow);
+  check(g.caught === 1, 'too slow, and it is there first');
+  const wait = aim('fire', { secs: RIVAL.guard.holds + 1.6 }), w = casts(wait);
+  check(S(wait).spent > 5, 'it cannot hold the dome for ever');
+  drop(wait);
+  check(w.landed === 1, 'and then nothing is in the way');
+  const might = aim('fire', { power: 100 }), k = casts(might);
+  might.state.power = might.state.powerCap ?? 100;
+  drop(might);
+  check(k.landed === 1 && S(might).mode === 'stun', `a mighty one goes through and takes it along (${S(might).mode})`);
+  const first = aim('fire', { wary: false }), o = casts(first);
+  drop(first);
+  check(o.landed === 1 && S(first).wary, 'the very first takes it by surprise');
+  const away = newGame();
+  run(away, 20); R(away).visit('cloud'); run(away, 40, () => S(away).mode === 'prank');
+  away.systems.miracles.cast('fire', away.world.sites.rival.x, away.world.sites.rival.y, { free: true });
+  run(away, 1);
+  check(S(away).mode === 'leave' && S(away).loot === null, 'struck at home while it is out, it drops everything and runs back');
+}
+
+// ---- its answers
+{
+  /** A game at 40% in which nothing else moves belief, with that answer under way. */
+  function answer(kind, belief = 0.4) {
+    const game = newGame({ seed: 5 });
+    run(game, 30);
+    game.systems.alignment.tuning.splendourPull = 0;
+    game.systems.village.sim.setDay(0.6);
+    game.state.belief = belief;
+    run(game, 1);
+    S(game).next = 999;
+    check(R(game).answerWith(kind), `${kind}: it sets about it`);
+    return game;
+  }
+  const storm = answer('storm');
+  check(run(storm, 10, () => S(storm).storm), 'it brews a storm and lets it go');
+  const from = Math.hypot(S(storm).storm.x - storm.world.sites.rival.x, S(storm).storm.y - storm.world.sites.rival.y);
+  check(from < 6 && R(storm).focus() !== null, 'which starts from its village, with a marker on it');
+  check(run(storm, 40, () => S(storm).storm.phase === 'rage'), 'and drifts to the town');
+  run(storm, 20, () => !S(storm).storm);
+  check(Math.abs(storm.state.belief - (0.4 - RIVAL.answer.costs.storm)) < 1e-9 && storm.world.query({ kind: 'building' }).every((b) => b.owner !== 'player' || b.hp > 0.7), `left alone it costs a few hearts and tiles, no more (${storm.state.belief.toFixed(3)})`);
+  const edge = answer('storm', 0.51);
+  run(edge, 60, () => S(edge).storm); run(edge, 60, () => !S(edge).storm);
+  check(Math.abs(edge.state.belief - 0.5) < 1e-9, `never past the last quarter reached (${edge.state.belief})`);
+  const blown = answer('storm');
+  run(blown, 10, () => S(blown).storm); run(blown, 6);
+  for (let i = 0; i < 8 && S(blown).storm; i++) {
+    const q = S(blown).storm, z = blown.world.heightAt(q.x, q.y);
+    blown.camera.centerOn(q.x, q.y, z);
+    const v = blown.camera.worldToView(q.x, q.y, z + 8), s = blown.input.synth;
+    s.move(Math.round(v.sx - 90), Math.round(v.sy)); run(blown, 0.6);
+    for (let n = 1; n <= 4; n++) { s.move(Math.round(v.sx - 90 + 45 * n), Math.round(v.sy)); run(blown, 1 / 30); }
+  }
+  check(!S(blown).storm && blown.state.belief > 0.4, 'the hand can blow it apart, and that pays');
+  const rained = answer('storm');
+  run(rained, 10, () => S(rained).storm); run(rained, 3);
+  rained.systems.miracles.cast('rain', S(rained).storm.x, S(rained).storm.y, { free: true });
+  run(rained, 0.2);
+  check(!S(rained).storm, 'and any miracle ends it');
+
+  const lured = answer('basket');
+  check(run(lured, 60, () => S(lured).leavers), 'a hamper wins some neighbours over');
+  const n = S(lured).leavers.ids.length, people = folk(lured, 'player').length;
+  check(n >= 1 && n <= 3, `${n} of them`);
+  check(run(lured, 150, () => !S(lured).leavers), 'they walk there');
+  check(folk(lured, 'player').length >= people - n && lured.state.belief < 0.4 && lured.state.belief >= 0.4 - 3 * RIVAL.answer.costs.each - 1e-9, `and take a few hearts along (${lured.state.belief.toFixed(3)})`);
+  const kept = answer('basket');
+  run(kept, 60, () => S(kept).leavers); run(kept, 8);
+  for (const id of [...S(kept).leavers.ids]) kept.world.get(id).held = true;
+  run(kept, 0.2);
+  check(!S(kept).leavers && kept.state.belief >= 0.4, 'picked up on the way, they stay');
+  const better = answer('basket');
+  run(better, 60, () => S(better).leavers); run(better, 5);
+  const h = better.world.sites.village;
+  better.systems.miracles.cast('bounty', h.x, h.y, { free: true });
+  run(better, 0.2);
+  check(!S(better).leavers, 'and so they do for a better present');
+  const taken = answer('basket');
+  run(taken, 60, () => S(taken).basket !== null);
+  taken.world.get(S(taken).basket).held = true;
+  run(taken, 0.2);
+  check(S(taken).mode === 'shy' && !S(taken).leavers, 'take the hamper away and nobody goes');
+
+  for (const [pull, won] of [[6, true], [0.5, false]]) {
+    const dare = answer('dare');
+    run(dare, 60, () => S(dare).rope !== null);
+    const p = S(dare).prank, e = dare.world.get(S(dare).rope), hand = dare.systems.hand.state;
+    e.held = true; hand.held = [e.id];
+    dare.systems.hand.update = () => {};
+    for (let i = 0; i < 600 && S(dare).rope !== null; i++) { dare.world.move(e, S(dare).x + p.dx * pull, S(dare).y + p.dy * pull, e.z); run(dare, 1 / 30); }
+    check(S(dare).rope === null && (won ? S(dare).mode === 'stun' && dare.state.belief > 0.4 : dare.state.belief < 0.4), `a tug of war with ${won ? 'a good pull is won' : 'a slack rope is lost'} (${dare.state.belief.toFixed(3)})`);
+  }
+  // it does answer by itself, in time
+  const hit = newGame({ seed: 5 });
+  run(hit, 30);
+  hit.systems.miracles.cast('meteor', hit.world.sites.rival.x, hit.world.sites.rival.y, { free: true });
+  const t0 = hit.clock.time;
+  check(run(hit, 80, () => count(hit, 'rival-come') > 0) && hit.clock.time - t0 > 15, `struck, it answers after ${(hit.clock.time - t0).toFixed(0)} s (${hit.seen.find((e) => e.type === 'rival-come')?.prank})`);
+}
+
 // ---- saved in the middle of anything
-for (const id of ['tempt', 'frogs', 'dark']) {
-  const a = prank(id);
-  run(a, id === 'tempt' ? 14 : 3);
+for (const id of ['tempt', 'frogs', 'dark', 'basket', 'dare', 'storm']) {
+  const a = id === 'storm' ? newGame() : prank(id);
+  if (id === 'storm') { run(a, 20); R(a).answerWith('storm'); run(a, 9); }
+  run(a, id === 'tempt' ? 14 : id === 'basket' ? 20 : 3);
   const b = createGame({ seed: 9 });
   b.systems.tales.update = () => {};
   restore(b, JSON.parse(JSON.stringify(capture(a))));
@@ -158,7 +309,7 @@ for (const id of ['tempt', 'frogs', 'dark']) {
   run(game, 30);
   game.state.belief = 0.93;
   let gifts = 0;
-  for (let i = 0; i < 6; i++) { run(game, 90, () => atHome(game)); S(game).next = 0; S(game).visits = 5; run(game, 3); if (S(game).prank?.id === 'gift') gifts++; }
+  for (let i = 0; i < 6; i++) { run(game, 90, () => atHome(game)); S(game).answer = null; S(game).next = 0; S(game).visits = 5; S(game).greeted = true; run(game, 3); if (S(game).prank?.id === 'gift') gifts++; }
   check(gifts >= 3, `near the end it mostly comes with flowers (${gifts} of 6)`);
   game.state.belief = 1;
   run(game, 1);
@@ -170,7 +321,7 @@ for (const id of ['tempt', 'frogs', 'dark']) {
   game.moveTo(1, (fresh) => { fresh.systems.rival.luggage.set(R(game).luggage.get()); });
   game.state.screen = 'play';
   check(run(game, 60, () => atHome(game)) && S(game).met === 1, 'on the next island it is there first');
-  check(run(game, 120, () => S(game).mode === 'come'), 'and up to its tricks again');
+  check(run(game, 120, () => S(game).mode === 'come') && S(game).wary, 'and up to its tricks again, and on its guard');
 }
 
 // ---- kind and cruel

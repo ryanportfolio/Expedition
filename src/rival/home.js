@@ -8,7 +8,7 @@
 import { RIVAL as R } from './tuning.js';
 import { KINDS } from '../village/config.js';
 import { isDark } from '../village/day.js';
-import { GOLD, WATER, DUST } from './colors.js';
+import { GOLD, WATER, DUST, VIOLET } from './colors.js';
 
 export function createHome(c) {
   const { game, world, rng } = c;
@@ -33,6 +33,13 @@ export function createHome(c) {
   }
 
   const JOBS = {
+    /** Anybody can see that this is going to be a storm. */
+    brew(j, dt) {
+      const s = c.s, v = c.spot('rival');
+      c.to(v.x, v.y, 5, dt); s.pose = 'fist'; s.th = 7; s.hold = 'cloud'; s.brew = 1 - Math.max(0, j.t) / j.n;
+      if (Math.floor(j.t * 2) !== Math.floor((j.t + dt) * 2)) { c.say('squeeze'); c.puff(4, VIOLET, { z: s.z + 2, speed: 40 }); }
+      if (j.t <= 0) { s.brew = 0; s.hold = null; c.say('laugh'); c.loose(); s.job = { k: 'gloat', t: 3 }; }
+    },
     stroll(j, dt) { c.s.pose = 'walk'; c.s.th = 0; if (c.to(j.x, j.y, 2.2, dt) < 0.4) j.t = Math.min(j.t, 0.4), (c.s.pose = 'hover'); },
     preen(j, dt) { const s = c.s; c.halt(dt); s.pose = 'wave'; s.th = 2; if (Math.floor(j.t * 1.2) !== Math.floor((j.t + dt) * 1.2)) c.sparkle(4, GOLD, { z: s.z + 4, up: 30, wide: 20 }); },
     gloat(j, dt) { const s = c.s; c.halt(dt); s.pose = Math.floor(j.t * 1.5) & 1 ? 'wave' : 'snap'; s.th = 2 + Math.abs(Math.sin(j.t * 7)); },
@@ -105,11 +112,11 @@ export function createHome(c) {
       s.hold = null; s.pour = Math.max(0, (s.pour ?? 0) - dt); s.bored = Math.max(0, (s.bored ?? 0) - dt);
       const j = s.job;
       // those who are frightened come first
-      if (s.comfort > 0 && (!j || j.k !== 'pat')) {
+      if (s.comfort > 0 && j?.k !== 'brew' && (!j || j.k !== 'pat')) {
         const o = world.query({ kind: 'villager', x: v.x, y: v.y, r: 13 }).filter((q) => q.owner === 'rival' && !q.inside && !q.held && q.hp > 0 && (q.flee > 0 || q.react?.steps?.some((x) => x[0] === 'cower')))[0] ?? some(c.folk(v.x, v.y, 11, 'rival'));
         s.comfort--;
         if (o) job('pat', 3.6, { id: o.id });
-      } else if (j?.k !== 'taunt' && j?.k !== 'flinch' && j?.k !== 'rage' && !s.bored && c.handNear(v.x, v.y, 9)) job('taunt', 1);
+      } else if (j?.k !== 'brew' && j?.k !== 'taunt' && j?.k !== 'flinch' && j?.k !== 'rage' && !s.bored && c.handNear(v.x, v.y, 9)) job('taunt', 1);
       if (!s.job) choose();
       const now = s.job;
       now.t -= dt;
@@ -119,6 +126,7 @@ export function createHome(c) {
     miracle(name, x, y, near) {
       const v = c.spot('rival');
       if (!v || Math.hypot(v.x - x, v.y - y) > 15) return;
+      if (c.s.job?.k === 'brew') { c.say('yelp'); return; } // now more than ever
       if (name === 'fire' || name === 'lightning' || name === 'meteor') { job('flinch', name === 'meteor' ? 2.6 : 1.7, { x, y }); c.say('yelp'); return; }
       c.s.comfort = 0;
       if (name === 'rain' && near < 4.5) c.s.wet = 10;

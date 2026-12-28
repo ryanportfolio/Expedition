@@ -3,17 +3,19 @@
 // sprites of its own things.
 import { getSprite } from '../art/registry.js';
 import { rotateSprite } from '../motion/sprite-fx.js';
-import { shadowItem } from '../hand/draw.js';
+import { shadowItem, drawOutline } from '../hand/draw.js';
+import { createCircle } from '../hand/aim.js';
+import { RIVAL as R } from './tuning.js';
 import { glow, hash, hex, mix, add } from '../miracles/paint.js';
 import { rivalLut } from './look.js';
 
 /** Frames a second of each pose. */
-const PACE = { walk: 7, run: 12, hover: 1.6, pat: 3.4, fist: 9, wag: 4.5, shy: 9, wave: 4, limp: 5, sleep: 0.8, snap: 2, pinch: 3, sulk: 2.6 };
+const PACE = { walk: 7, run: 12, hover: 1.6, pat: 3.4, fist: 9, wag: 4.5, shy: 9, wave: 4, limp: 5, sleep: 0.8, snap: 2, pinch: 3, cup: 5, droop: 1.6, sulk: 2.6 };
 const FRAMES = { walk: 4, run: 4, freeze: 1, kneel: 1 };
 const DOFF = [0.35, 0.7, 1.05]; // s after which it is on to the next frame of taking its cuff off
 const HOP = 0.45; // s from one hop of its dance to the next
 const ID = -9700000, STEP = (Math.PI * 2) / 64; // of rotateSprite
-const STAR = hex('#ffe27a'), STARD = hex('#e8a53a'), DROP = hex('#a8d4ee'), WHITE = hex('#ffffff'), PINK = hex('#f3a0e0'), ZED = hex('#f6ead2');
+const STAR = hex('#ffe27a'), STARD = hex('#e8a53a'), DROP = hex('#a8d4ee'), WHITE = hex('#ffffff'), PINK = hex('#f3a0e0'), ZED = hex('#f6ead2'), INKY = hex('#1c0f26');
 const CLOUD = [hex('#3b2148'), hex('#5a3868'), hex('#7d5a8c')], RAIN = [hex('#c9b6ea'), hex('#8f7cc4')];
 
 export function createRivalDraw(game, god) {
@@ -35,10 +37,15 @@ export function createRivalDraw(game, god) {
     return turn ? rotateSprite(spr, turn, 'anchor') : spr;
   }
 
+  const ring = createCircle();
+  const cloud = { id: ID - 4, x: 0, y: 0, z: 0, sortDepth: 0, draw: paintStorm, q: null, t: 0 };
   function draw(ctx) {
     const s = god.state;
     if (s.mode === null || s.mode === 'gone' || !ctx.list) return;
     const T = game.motion?.enabled ? game.motion : null, k = T ? T.alpha : 1;
+    if (s.storm) { const q = s.storm, x = mixed(q.px, q.x, k), y = mixed(q.py, q.y, k); Object.assign(cloud, { x, y, z: world.heightAt(x, y) + 9, sortDepth: x + y + 6, q, t: s.beat }); ctx.list.push(cloud); }
+    const end = s.rope === null ? null : world.get(s.rope);
+    if (end) ctx.overlay((c) => { if (!end.held && (s.beat * 1.4) % 1 < 0.65) drawOutline(c, end, 'hand-glow', 7, T ? T.item(end) : end); });
     const body = s.body === null ? null : world.get(s.body);
     if (body) { // the hand can take it: it is drawn like any other thing
       body.sprite = getSprite('rival-hand', { pose: 'limp', f: Math.floor(s.beat * (body.held ? 9 : 4)) & 1, soot: s.soot > 0 || undefined });
@@ -59,7 +66,9 @@ export function createRivalDraw(game, god) {
     glove.sortDepth = x + y + (s.h > 1 ? 3.2 : 0.7); // it reaches down in front of what it is at
     ctx.list.push(glove);
     held(ctx, s, x, y, z);
-    if (s.cloud || s.hold === 'cloud' || s.spark > 0 || s.zap || s.pour > 0 || s.pose === 'sleep' || s.mode === 'stun') {
+    if (s.dome > 0.05) ring.push(ctx.list, world, x, y, R.guard.cover * Math.min(1, s.dome), 'rose', s.beat * 0.4);
+    over.end = end ? (T ? T.at(end) : end) : null;
+    if (end || s.dome > 0.05 || s.cloud || s.hold === 'cloud' || s.spark > 0 || s.zap || s.pour > 0 || s.pose === 'sleep' || s.mode === 'stun') {
       over.x = x; over.y = y; over.z = z; over.sortDepth = glove.sortDepth + 1; over.s = s;
       ctx.list.push(over);
     }
@@ -68,10 +77,10 @@ export function createRivalDraw(game, god) {
   function held(ctx, s, x, y, z) {
     if (!s.hold || s.hold === 'cloud') return;
     const down = s.hold === 'bag-down', it = s.hold === 'tub' ? tubs : extra;
-    it.sprite = s.hold.startsWith('bag') ? getSprite('rival-bag') : s.hold === 'tub' ? getSprite('rival-tub') : getSprite('rival-loot', { what: s.hold });
+    it.sprite = s.hold.startsWith('bag') ? getSprite('rival-bag') : s.hold === 'tub' ? getSprite('rival-tub') : s.hold === 'basket' ? getSprite('rival-basket') : s.hold === 'umbrella' ? getSprite('rival-umbrella') : s.hold === 'stone' ? getSprite('rock', { size: 3, ore: true }) : getSprite('rival-loot', { what: s.hold });
     const side = down ? 26 : s.hold === 'bag' ? -20 : 0;
     it.x = x + side / 32; it.y = y - side / 32;
-    it.z = down ? world.heightAt(it.x, it.y) : s.hold === 'bag' ? z + 2.4 : s.hold === 'tub' ? z - 0.5 : z - (s.hold === 'cake' ? 0.9 : 0.5);
+    it.z = down ? world.heightAt(it.x, it.y) : s.hold === 'bag' ? z + 2.4 : s.hold === 'tub' ? z - 0.5 : s.hold === 'umbrella' ? z + 3.2 : s.hold === 'stone' ? z + 5.3 : z - (s.hold === 'basket' ? 1.5 : s.hold === 'cake' ? 0.9 : 0.5);
     it.flipX = s.face < 0; it.sortDepth = x + y + 3.4;
     ctx.list.push(it);
   }
@@ -86,8 +95,54 @@ export function createRivalDraw(game, god) {
       dot(c, X, Y, WHITE);
     }
   }
+  /** The dome: a shell of light over what it guards, that flickers as its strength goes. */
+  function dome(c, vx, vy, s) {
+    const tired = Math.max(0, ((s.guard?.t ?? 0) / R.guard.holds - 0.5) * 2), rx = Math.round(R.guard.cover * 22.6 * s.dome), ry = Math.round(66 * s.dome), foot = vy + Math.round(s.h * 8);
+    if (tired > 0 && hash(Math.floor(s.beat * 16), 5) < tired * 0.45) return;
+    for (let y = -ry; y <= rx >> 1; y++) {
+      const half = y < 0 ? rx * Math.sqrt(1 - (y / ry) ** 2) : rx * Math.sqrt(Math.max(0, 1 - (y / (rx / 2)) ** 2)), Y = foot + y;
+      if (Y < 0 || Y >= c.h) continue;
+      for (let x = Math.max(-Math.floor(half), -vx); x <= half && vx + x < c.w; x++) {
+        const edge = half - Math.abs(x), rim = edge < 2 || y < -ry + 2, shine = y < 0 && x < -half * 0.45 && x > -half * 0.62 && y > -ry * 0.8 && y < -ry * 0.25, i = Y * c.w + vx + x;
+        if (rim) mix(c.buf, i, PINK, y > 0 ? 150 : 225); else if (shine) add(c.buf, i, 80, 50, 76); else add(c.buf, i, 26, 8, 24);
+      }
+    }
+  }
+  /** Its storm: a cloud with its own opinion of the player. It shrinks and worries as it is blown apart. */
+  function paintStorm(c, vx, vy) {
+    const q = this.q, t = this.t, big = 0.55 + 0.45 * Math.min(1, q.hp / R.answer.hp), jolt = q.calm > 0 ? Math.round(Math.sin(t * 60) * 3) : 0, X0 = vx + jolt, mad = q.phase === 'rage';
+    const p = c.toView(q.x, q.y, world.heightAt(q.x, q.y));
+    for (let y = -13; y <= 13; y++) for (let x = -40; x <= 40; x++) if ((x / 40) ** 2 + (y / 13) ** 2 <= big && (x + y) & 1) dot(c, p.vx + x, p.vy + y, CLOUD[0], 120);
+    for (let i = 0; i < (mad ? 110 : 34); i++) {
+      const f = (t * 1.8 + hash(i, 3)) % 1, X = Math.round(X0 + (hash(i, 1) - 0.5) * 92 * big - f * 9), Y = Math.round(vy + 8 + f * 76);
+      for (let k = 0; k < 6; k++) dot(c, X - (k >> 2), Y + k, RAIN[i & 1]);
+    }
+    for (const [dx, dy, r0] of [[-40, 5, 10], [-25, -1, 15], [-5, -8, 20], [18, -4, 17], [36, 4, 11]]) {
+      const r = Math.round(r0 * big + Math.sin(t * 2 + dx) * 0.8);
+      for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) {
+        const d = Math.hypot(xx, yy), foot = 13 * big + 1.8 * Math.sin((dx + xx) * 0.5 + t * 2);
+        if (d <= r && dy * big + yy < foot) dot(c, Math.round(X0 + dx * big + xx), Math.round(vy + dy * big + yy), dy * big + yy > foot - 3 || d > r - 1 && yy > 0 ? CLOUD[0] : xx + yy * 1.4 < -r * 0.6 ? CLOUD[2] : CLOUD[1]);
+      }
+    }
+    // the face: brows down while it is winning, up when it is not
+    const worried = q.hp < R.answer.hp || q.calm > 0, blink = t % 3 < 0.12;
+    for (const side of [-1, 1]) {
+      const ex = X0 + side * 9 - 2;
+      for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y <= 11 && !(blink && y !== 0)) dot(c, ex + x, vy - 3 + y, Math.abs(x - 1) < 2 && Math.abs(y - (worried ? -1 : 1)) < 2 ? INKY : WHITE);
+      for (let x = -4; x <= 4; x++) { const y = Math.round((worried ? side * x : -side * x) * 0.45); dot(c, ex + x, vy - 8 + y, INKY); dot(c, ex + x, vy - 7 + y, INKY); }
+    }
+    for (let x = -4; x <= 4; x++) { const y = Math.round((worried ? -1 : 1) * (1 - (x / 4) ** 2) * -2); dot(c, X0 - 2 + x, vy + 6 + y, INKY); dot(c, X0 - 2 + x, vy + 7 + y, INKY); }
+    if (mad && t % 1.7 < 0.12) glow(c, X0, vy + 4, 60, 34, 120, 70, 130);
+  }
+  /** The rope from its fingers to the end (over there or in the player's hand): slack or taut. */
+  function rope(c, vx, vy, end) {
+    const p = c.toView(end.x, end.y, (end.z ?? 0) + 0.6), dx = p.vx - vx, dy = p.vy - vy, n = Math.max(Math.abs(dx), Math.abs(dy), 1), sag = Math.max(0, 16 - n * 0.12);
+    for (let i = 0; i <= n; i++) { const k = i / n, X = Math.round(vx + dx * k), Y = Math.round(vy + dy * k + Math.sin(k * Math.PI) * sag); dot(c, X, Y - 1, STAR); dot(c, X, Y, (i >> 1) & 1 ? STARD : STAR); dot(c, X, Y + 1, INKY); }
+  }
   function paintOver(c, vx, vy) {
     const s = this.s, t = s.beat;
+    if (s.dome > 0.05) dome(c, vx, vy, s);
+    if (this.end) rope(c, vx, vy, this.end);
     if (s.mode === 'stun') stars(c, vx, vy - 22, t);
     if (s.pour > 0) for (let i = 0; i < 9; i++) { const q = (t * 2.4 + i * 0.37) % 1, X = Math.round(vx + s.face * (4 + q * 5 + (i % 3))), Y = Math.round(vy + 2 + q * 24); dot(c, X, Y, DROP); dot(c, X, Y + 1, DROP); }
     if (s.pose === 'sleep') for (let i = 0; i < 3; i++) { // z z z
@@ -95,7 +150,7 @@ export function createRivalDraw(game, god) {
       if (q < 0.9) for (let k = 0; k < n; k++) { dot(c, X + k, Y, ZED); dot(c, X + k, Y + n - 1, ZED); dot(c, X + n - 1 - k, Y + k, ZED); }
     }
     if (s.hold === 'cloud' || s.cloud) {
-      const X0 = vx, Y0 = vy + (s.cloud ? 4 : 6), sq = s.cloud ? 1 + 0.12 * Math.sin(t * 14) : 1;
+      const brew = s.brew > 0 ? s.brew : 0, X0 = vx, Y0 = vy + (s.cloud ? 4 : 6) - Math.round(brew * 44), sq = s.cloud ? 1 + 0.12 * Math.sin(t * 14) : brew ? 0.35 + brew : 1;
       if (s.cloud) for (let i = 0; i < 80; i++) {
         const q = (t * 1.7 + hash(i, 3)) % 1, X = Math.round(X0 + (hash(i, 1) - 0.5) * 58 - q * 7), Y = Math.round(Y0 + 9 + q * 76);
         for (let k = 0; k < 6; k++) dot(c, X - (k >> 2), Y + k, RAIN[i & 1]);
