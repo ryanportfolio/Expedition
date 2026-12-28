@@ -11,6 +11,7 @@ const FIRE = [
   ['#fff6cf', '#ffd75e', '#f29a2e', '#a8481c'], ['#fff0f4', '#ff9db4', '#e0486e', '#7a1f45'], ['#eafcff', '#8fe0f0', '#3f93cf', '#24427f'],
   ['#f4ffd8', '#b6e86a', '#5aa545', '#23563a'], ['#fbf0ff', '#d3a5ff', '#8a5fdc', '#40307f'],
 ].map((r) => r.map(hex));
+const WHITE = hex('#ffffff');
 const EMBER = ['#fff0a0', '#ffb23a', '#f0641e', '#a02a14', '#4a1410'].map(hex);
 const PAPER = [['#fff3c0', '#ffd276', '#f0963a', '#a8501f'], ['#ffe6d0', '#ffb08a', '#e4694c', '#93342f'], ['#fffbe6', '#ffe9a6', '#f2bd58', '#ad7428']].map((r) => r.map(hex));
 // A lantern: 0 clear, then PAPER from light to dark; its mouth glows.
@@ -42,8 +43,8 @@ export function createLights(game) {
     clear() { rockets = []; sparks = []; lanterns = []; embers = []; flashes = []; },
     /** A rocket from the ground at (x, y) that bursts `high` px up. */
     rocket(x, y, high) { rockets.push({ x, y, z: world.heightAt(x, y), u: 0, v: 8, high, bend: (rnd(8) - 0.5) * 26, t: 0 }); },
-    /** Somebody at (x, y) lets a lantern go. */
-    lantern(x, y) { lanterns.push({ x, y, z: world.heightAt(x, y), u: 0, v: 13, t: 0, life: 15 + rnd(9) * 7, up: 9 + rnd(10) * 7, seed: rnd(11), c: PAPER[Math.floor(rnd(12) * 3)] }); },
+    /** Somebody at (x, y) lets a lantern go, or did so `ago` seconds ago. */
+    lantern(x, y, ago = 0) { lanterns.push({ x, y, z: world.heightAt(x, y), u: 0, v: 13 + ago * 20, t: ago, life: 15 + rnd(9) * 7, up: 9 + rnd(10) * 7, seed: rnd(11), c: PAPER[Math.floor(rnd(12) * 3)] }); },
     /** An ember on the hot air over (x, y). */
     ember(x, y, wide = 30) { embers.push({ x, y, z: world.heightAt(x, y), u: (rnd(13) - 0.5) * wide, v: rnd(14) * 10, t: 0, life: 2.6 + rnd(15) * 3, up: 24 + rnd(16) * 34, seed: rnd(17) }); },
 
@@ -99,9 +100,10 @@ export function createLights(game) {
     for (const s of sparks) {
       const t = s.t / s.life;
       if (t > 0.72 && Math.floor(s.t * 18 + s.seed) & 1) continue; // crackles out
-      const p = at(ctx, s), c = s.c[Math.min(3, Math.floor(t * 4))];
+      const p = at(ctx, s), c = s.c[Math.min(3, Math.floor(t * 4 + 0.6))];
       dot(p.sx, p.sy, c);
       if (t < 0.6) { dot(p.sx + 1, p.sy, c, 190); dot(p.sx + 1, p.sy + 1, c, 150); dot(p.sx - 1, p.sy, c, 150); dot(p.sx, p.sy + 1, c, 150); dot(p.sx, p.sy - 1, c, 150); }
+      if (t < 0.4) { dot(p.sx + 2, p.sy, c, 130); dot(p.sx - 2, p.sy, c, 110); dot(p.sx, p.sy + 2, c, 110); dot(p.sx, p.sy - 2, c, 130); if (t < 0.2) dot(p.sx, p.sy, WHITE, 256 - Math.round(t * 1200)); }
       if (s.trail) for (let k = 1; k < 5; k++) dot(p.sx - Math.round(s.du * k * 0.02), p.sy + Math.round(s.dv * k * 0.02), s.c[Math.min(3, Math.floor(t * 4) + (k >> 1))], 220 - k * 40);
     }
     for (const f of flashes) if (f.t < 0.12) { const p = at(ctx, f); for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const X = p.sx + x, Y = p.sy + y; if (X >= 0 && Y >= 0 && X < w && Y < h) add(buf, Y * w + X, 200, 200, 180); } }

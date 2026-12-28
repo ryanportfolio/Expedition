@@ -69,6 +69,13 @@ export function createCamera({ display, input, world, events = null, settings = 
     d.sx = sx; d.sy = sy;
   }
   const zoomEase = createZoomEase();
+  /** Sets the display scale; the pointer stays on the same device pixel. */
+  function rescale(scale) {
+    const k = display.scale / scale, p = input.pointer;
+    if (k === 1) return;
+    display.setScale(scale);
+    p.sx = Math.floor(p.sx * k); p.sy = Math.floor(p.sy * k);
+  }
   const camera = {
     x: 0, y: 0,
     zoomEase,
@@ -110,6 +117,23 @@ export function createCamera({ display, input, world, events = null, settings = 
      * calls another of these, or follow(null). `leading` tells whether it still does. */
     follow(at, rate = 1.1) { glide = slide = null; lead = at ? { at, rate, speed: 0 } : null; },
     get leading() { return !!lead; },
+    /** A scene's cut: the view is centred on (x, y, z) at `scale` at once, and the picture that was there
+     * melts away over `seconds`. */
+    cut(x, y, z, scale, seconds = 0.5) {
+      const old = display.scale;
+      rescale(scale);
+      camera.centerOn(x, y, z);
+      if (smooth()) zoomEase.cut(old, scale, seconds);
+    },
+    /** Eases to `scale` about the middle of the view. A scene goes on leading. */
+    zoomTo(scale, seconds = 0.6) {
+      const old = display.scale, cx = camera.x + display.w / 2, cy = camera.y + display.h / 2;
+      if (scale === old) return;
+      rescale(scale);
+      camera.x = cx - display.w / 2; camera.y = cy - display.h / 2;
+      camera.clamp();
+      if (smooth()) zoomEase.start(old, scale, display.devW / 2, display.devH / 2, seconds);
+    },
     /** Eases the view just far enough that world point (x, y, z) is well inside it, no more. Nothing moves when
      * it already is, while a scene leads the view, or where the view may not glide. */
     glimpse(x, y, z = 0) {

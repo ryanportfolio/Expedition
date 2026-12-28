@@ -111,9 +111,36 @@ function near({ stage = 4 }) {
   return s;
 }
 
+/** The flag of a landing: a pole in a heap of stones, and the cloth on its way up. rise 0-1 in eighths; flap 0-2. */
+function landingFlag({ rise = 8, flap = 0, mark = 'calm' }) {
+  const s = createSprite(38, 72, 9, 67), top = Math.round(48 - rise * 5.5);
+  for (const [x, y, r] of [[5, 66, 3], [12, 67, 3], [8, 68, 4]]) for (let j = -r; j <= 1; j++) for (let i = -r; i <= r; i++) if (i * i + j * j * 1.6 <= r * r) px(s, x + i, y + j, P(i + j < -1 ? 6 : i + j < 2 ? 4 : 3));
+  for (let y = 3; y < 66; y++) { px(s, 8, y, D(6)); px(s, 9, y, D(3)); }
+  for (let k = -1; k <= 2; k++) { px(s, 8 + k, 2, GOLD(6)); px(s, 8 + k, 1, GOLD(k < 1 ? 7 : 5)); }
+  for (let x = 0; x < 25; x++) {
+    const wave = Math.round(Math.sin(x * 0.42 + flap * 2.1) * (x / 25) * 2.4), slope = Math.cos(x * 0.42 + flap * 2.1);
+    for (let y = 0; y < 17; y++) {
+      if (x > 20 && Math.abs(y - 8) < (x - 20) * 1.6) continue; // a swallowtail
+      const dx = x - 9, dy = y - 8, d = Math.hypot(dx, dy);
+      let c = mark === 'cruel' ? RED(slope > 0.3 ? 3 : 2) : TILE(slope > 0.3 ? 6 : slope > -0.5 ? 5 : 4);
+      if (mark === 'cruel') { if (Math.abs(dy) < 4 * (1 - (dx / 8) ** 2)) c = Math.abs(dx) < 2 ? INK : GOLD(6); } else if (d < 3.6) c = GOLD(dx + dy < 0 ? 7 : 6); else if (d > 4.6 && d < 6.6 && Math.abs(((Math.atan2(dy, dx) / 6.2832) * 8 + 8.5) % 1 - 0.5) < 0.24) c = GOLD(6);
+      px(s, 10 + x, top + 2 + y + wave, c);
+    }
+  }
+  return s;
+}
+/** The map to the next island, held up in both hands: a coast, a dotted way, a cross. */
+function seaMap() {
+  const s = createSprite(19, 13, 9, 12), rows = ['ppppppppppppppppppp', 'pwwwwwwwwwwwwwwwwwp', 'pwggwwwwwwwwwwwwwwp', 'pgGGgwwwwwwwwrwrwwp', 'pwgGgwwwwwwwwwrwwwp', 'pwwgwrwwwwwwwrwrwwp', 'pwwwwwwrwwrwwwwwwwp', 'pwwwwwwwwwwwwwwwwwp', 'pwbbwwwwwwwwwwbbwwp', 'pwwwbbwwwwwwbbwwwwp', 'pPPPPPPPPPPPPPPPPPp'];
+  const key = { p: P(5), P: P(4), w: P(7), g: idx('grass', 4), G: idx('grass', 5), r: RED(3), b: idx('water', 5) };
+  rows.forEach((row, y) => [...row].forEach((ch, x) => px(s, x, y + 1, key[ch])));
+  return s;
+}
+
 const finish = (s) => { const o = outline(s, INK); return { ...o, ax: o.ax, ay: o.ay }; };
-export const sprites = { ship: (o = {}) => finish(far(o)), 'ship-near': (o = {}) => finish(near(o)) };
+export const sprites = { ship: (o = {}) => finish(far(o)), 'ship-near': (o = {}) => finish(near(o)), 'landing-flag': (o = {}) => finish(landingFlag(o)), 'sea-map': () => finish(seaMap()) };
 export const previews = {
   ship: [{ stage: 0 }, { stage: 1 }, { stage: 2 }, { stage: 3 }, { stage: 4, sail: true, mark: 'kind' }, { stage: 4, sail: true, mark: 'cruel', flap: 2 }],
   'ship-near': [{ stage: 0 }, { stage: 1 }, { stage: 4 }],
+  'landing-flag': [{ rise: 0 }, { rise: 5, flap: 1 }, {}, { mark: 'cruel', flap: 2 }],
 };

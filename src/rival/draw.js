@@ -8,8 +8,10 @@ import { glow, hash, hex, mix, add } from '../miracles/paint.js';
 import { rivalLut } from './look.js';
 
 /** Frames a second of each pose. */
-const PACE = { walk: 7, run: 12, hover: 1.6, pat: 3.4, fist: 9, wag: 4.5, shy: 9, wave: 4, limp: 5, sleep: 0.8, snap: 2, pinch: 3 };
+const PACE = { walk: 7, run: 12, hover: 1.6, pat: 3.4, fist: 9, wag: 4.5, shy: 9, wave: 4, limp: 5, sleep: 0.8, snap: 2, pinch: 3, sulk: 2.6 };
 const FRAMES = { walk: 4, run: 4, freeze: 1, kneel: 1 };
+const DOFF = [0.35, 0.7, 1.05]; // s after which it is on to the next frame of taking its cuff off
+const HOP = 0.45; // s from one hop of its dance to the next
 const ID = -9700000, STEP = (Math.PI * 2) / 64; // of rotateSprite
 const STAR = hex('#ffe27a'), STARD = hex('#e8a53a'), DROP = hex('#a8d4ee'), WHITE = hex('#ffffff'), PINK = hex('#f3a0e0'), ZED = hex('#f6ead2');
 const CLOUD = [hex('#3b2148'), hex('#5a3868'), hex('#7d5a8c')], RAIN = [hex('#c9b6ea'), hex('#8f7cc4')];
@@ -24,8 +26,11 @@ export function createRivalDraw(game, god) {
   const over = { id: ID - 3, x: 0, y: 0, z: 0, sortDepth: 0, draw: paintOver };
 
   function handSprite(s) {
-    const n = FRAMES[s.pose] ?? 2, f = Math.floor(s.beat * (PACE[s.pose] ?? 3)) % n;
-    const spr = getSprite('rival-hand', { pose: s.pose, f, wet: s.wet > 0 || undefined, soot: s.soot > 0 || undefined });
+    const n = FRAMES[s.pose] ?? 2, step = Math.floor(s.t / HOP);
+    let pose = s.pose, f = Math.floor(s.beat * (PACE[pose] ?? 3)) % n;
+    if (pose === 'doff') f = DOFF.filter((t) => s.t > t).length;
+    if (pose === 'jig') { pose = step % 8 === 7 ? 'freeze' : 'run'; f = pose === 'run' ? step & 3 : 0; }
+    const spr = getSprite('rival-hand', { pose, f, wet: s.wet > 0 || undefined, soot: s.soot > 0 || undefined });
     const turn = Math.round((s.tilt * s.face) / STEP);
     return turn ? rotateSprite(spr, turn, 'anchor') : spr;
   }
@@ -46,9 +51,10 @@ export function createRivalDraw(game, god) {
     const { w, h } = ctx, v = ctx.toView(x, y, z);
     if (v.vx < -90 || v.vy < -60 || v.vx > w + 90 || v.vy > h + 110) return;
     if (s.pose === 'hover' || s.pose === 'wave' || s.pose === 'pinch') z += Math.round(Math.sin(s.beat * 2.3) * 1.4) / 8;
+    if (s.pose === 'jig') z += Math.abs(Math.sin((s.t / HOP) * Math.PI)) * 0.9;
     if (s.pose === 'fist') z += Math.abs(Math.sin(s.beat * 14)) * 0.35;
     if (s.mode !== 'sail') ctx.list.push(shadowItem(world, x, y, s.h > 5 ? 'shadow-m' : 'shadow-l', ID - 9));
-    glove.x = x; glove.y = y; glove.z = z; glove.flipX = s.face < 0;
+    glove.x = x; glove.y = y; glove.z = z; glove.flipX = s.pose === 'jig' ? Math.floor(s.t / (HOP * 4)) % 2 === 1 : s.face < 0;
     glove.sprite = handSprite(s);
     glove.sortDepth = x + y + (s.h > 1 ? 3.2 : 0.7); // it reaches down in front of what it is at
     ctx.list.push(glove);

@@ -2,6 +2,8 @@
 // falls, the sky warms, and an island comes up out of the haze. Painted whole over the game view, pixel
 // by pixel in its own colours; nothing in the world is touched.
 import { hex, mix, add, hash, noise } from '../miracles/paint.js';
+import { getSprite } from '../art/registry.js';
+import { rivalLut } from '../rival/look.js';
 
 export const CROSSING = 15; // seconds
 const DAWN = 8.5; // when the sky begins to turn
@@ -12,7 +14,8 @@ const GULL = [[[-3, -1], [-2, -2], [-1, -1], [0, 0], [1, -1], [2, -2], [3, -1]],
 const ease = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 const blend = (a, b, k) => { const j = 256 - k; return (0xff000000 | ((((a & 0xff00ff) * j + (b & 0xff00ff) * k) >>> 8) & 0xff00ff) | ((((a >>> 8) & 255) * j + ((b >>> 8) & 255) * k) & 0xff00)) >>> 0; };
 
-/** Paints second `t` of the crossing. cast: { size of the giant 0-2, people, cruel, land: a kind of coast }. */
+/** Paints second `t` of the crossing. cast: { size of the giant 0-2, people, cruel, land: a kind of coast,
+ * glove: the other god comes along in its washtub }. */
 export function paintCrossing(ctx, t, cast, calm = false) {
   const { buf, w, h } = ctx, day = ease((t - DAWN) / 5), k = Math.round(day * 256), sea = Math.round(h * 0.64), time = calm ? 0 : t;
   const cruel = cast.cruel ? hex('#7a1c1c') : 0;
@@ -67,6 +70,23 @@ export function paintCrossing(ctx, t, cast, calm = false) {
     if (t > 1.5) for (const [a, b] of GULL[f === 3 ? 1 : f]) dot(ctx, x + a, y + b, blend(hex('#cdd9ee'), hex('#4b3a55'), k), 256);
   }
   vessel(ctx, Math.round(w * (0.3 + 0.05 * ease(t / CROSSING))), sea + Math.round((h - sea) * 0.24), time, cast, day);
+  if (cast.glove) washtub(ctx, Math.round(w * (0.075 + 0.055 * ease(t / CROSSING))), sea + Math.round((h - sea) * 0.52), time, day);
+}
+/** Behind them, nearer to us, the other god in its tub, paddling like mad: up to its hoop in the water. */
+function washtub(ctx, x0, y0, time, day) {
+  const S = Math.max(1, Math.round(ctx.h / 260)), lift = Math.round(Math.sin(time * 1.7) * 1.4), lean = Math.round(Math.sin(time * 1.7 + 0.8) * 1.2), lut = rivalLut();
+  const glove = getSprite('rival-hand', { pose: 'wave', f: Math.floor(time * 4) & 1 }), tub = getSprite('rival-tub'), LINE = 10; // px of the tub over the water
+  const night = hex('#101a3c'), dawn = hex('#7a4a5a'), q = Math.round(150 - day * 90);
+  const put = (x, y, c, k = 256) => { for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) dot(ctx, x0 + x * S + a, y0 + y * S + b, c, k); };
+  const stamp = (s, dx, dy, below) => { for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) { const v = s.data[y * s.w + x], Y = y - s.ay + dy; if (v && Y < below) put(x - s.ax + dx, Y, blend(lut[v], blend(night, dawn, Math.round(day * 256)), q)); } };
+  // its picture in the water, broken by the waves
+  for (let y = 1; y < 15; y++) for (let x = -17; x <= 17; x++) if (Math.abs(x) < 18 - y * 0.6 && hash(y, Math.floor(time * 4) + (x >> 2)) > 0.35) put(x + Math.round(Math.sin(y * 0.9 + time * 4) * 1.5), y, blend(hex('#2a1a3a'), hex('#5a3040'), Math.round(day * 256)), 150);
+  stamp(glove, lean, lift - LINE + 5, lift - LINE + 1);
+  stamp(tub, 0, lift - LINE, 0);
+  const foam = blend(hex('#a9c0e6'), hex('#ffe9d0'), Math.round(day * 256));
+  for (let x = -20; x <= 20; x++) if (hash(x, Math.floor(time * 6)) > 0.25) put(x, Math.abs(x) > 16 ? -1 : 0, foam, 220);
+  for (let n = 0; n < 26; n++) { const a = hash(n, 41), x = -20 - a * 34 - ((time * 16 + n * 5) % 9), y = 1 + (n % 4) + a * 3; if (hash(n, Math.floor(time * 6)) > 0.4) put(Math.round(x), Math.round(y), foam, Math.round(190 * (1 - a))); }
+  for (let n = 0; n < 7; n++) { const k = (time * 1.6 + n / 7) % 1, x = -14 - n * 2.4 - k * 7, y = -k * 17 + k * k * 18; put(Math.round(x), Math.round(y) - 1, foam, Math.round(230 * (1 - k))); } // splashes
 }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 const STAR = hex('#eef4ff'), MOON = ['#fdf6df', '#e8ddc4', '#cfc2ac'].map(hex);

@@ -80,6 +80,7 @@ export const LIMITS = {
   'ship-begin': lim(1, 1),
   'ship-stage': lim(1, 1),
   'ship-ready': lim(1, 1),
+  'ship-bell': lim(1, 1),
   'ship-call': lim(1, 1),
   aboard: lim(0.12, 3, small),
   'ship-sail': lim(1, 1),

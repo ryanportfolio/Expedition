@@ -42,7 +42,7 @@ import { createLayer } from '../ui/layer.js';
 import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '../ui/layout.js';
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawBands, WIN_LINE } from '../ui/screens.js';
-import { icon, textWidth } from '../ui/theme.js';
+import { icon, ribbon, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
@@ -314,10 +314,10 @@ export function create(game) {
   }
   events.on('village-converted', () => { cancelBuild(); tray = null; });
   events.on('island-reached', ({ name }) => { arrival = name; });
-  events.on('landed-ashore', () => { if (arrival) proclaim(arrival, ''); arrival = null; });
-  events.on('feast-over', ({ how }) => proclaim(WIN_LINE[how === 'scare' ? 'scare' : 'impress'], ''));
+  events.on('ashore', () => { if (arrival) proclaim(arrival, '', true); arrival = null; });
+  events.on('feast-line', ({ how }) => proclaim(WIN_LINE[how === 'fear' ? 'scare' : 'impress'], '', true));
   /** A moment worth a banner; two at once take turns. */
-  function proclaim(title, text) { banners.push({ title, text }); }
+  function proclaim(title, text, film = false) { banners.push({ title, text, film }); } // film: it is said in the scene itself
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
   function travel(who) {
     const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? site(who === 'rival' || who === 'ship' ? who : 'home');
@@ -370,14 +370,15 @@ export function create(game) {
   function celebrate() {
     const n = counts().population;
     for (const k in FROM) if (n >= FROM[k]) learn(k);
-    // the last neighbours have just moved in: the feast is the news, not the head count
-    if (st.won && game.systems.voyage?.feast.state) while (size < SIZES.length && n >= SIZES[size][0]) size++;
+    // the last neighbours have just moved in, or everybody is just ashore: that is the news, not the head count
+    if (scene() || (st.won && game.systems.voyage?.feast.state)) while (size < SIZES.length && n >= SIZES[size][0]) size++;
     while (size < SIZES.length && n >= SIZES[size][0]) {
       const [at, title, text] = SIZES[size++];
       if (n < at + 10) proclaim(title, text); // a town that starts bigger has no news in it
     }
-    if (banner && time >= banner.until) banner = null;
-    if (!banner && !scene() && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
+    if (banner && (time >= banner.until || (banner.film && banner.seen && !scene()))) banner = null;
+    if (banner?.film && scene()) banner.seen = true; // it goes with the scene it was said in
+    if (!banner && banners.length && (!scene() || banners[0].film)) banner = { ...banners.shift(), until: time + BANNER_TIME };
   }
 
   // Winning people over shows: what they felt flies from the crowd to the goal bar.
@@ -764,8 +765,8 @@ export function create(game) {
       paint = (c) => { base.title = drawTitle(c, hot, game.saved ?? null, sure); };
     } else if (playing() && !menu && scene()) {
       const h = bandHeight();
-      key = `scene ${h}`;
-      paint = (c) => drawBands(c, h);
+      key = `scene ${h} ${banner?.title ?? ''}`;
+      paint = (c) => { drawBands(c, h); if (banner) ribbon(c, banner.title, c.w >> 1, c.h - h - 30, { k: 2, align: 'c' }); };
     } else if (playing()) {
       const v = model(L), h = bandHeight(), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
       base.model = v;

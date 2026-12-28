@@ -1,4 +1,5 @@
-// The other god once its village is won. It kneels before its temple, packs a bag, and walks to the
+// The other god once its village is won. While the evening is filmed (src/voyage/feast.js) it goes and does
+// what the scene says: it bows, crosses the bridge, sulks and dances. Then it packs a bag and walks to the
 // player's jetty, where it waits, waves, sulks and sleeps while the ship is built. When the ship sails it
 // follows in a washtub, and it is on the next island first, with a village of its own again.
 import { jettyTile } from '../scenery/wild.js';
@@ -6,24 +7,30 @@ import { isDark } from '../village/day.js';
 import { RIVAL as R } from './tuning.js';
 import { WATER } from './colors.js';
 
-const BOW = 10.5; // s on its knees: their village turns to the player's colours meanwhile
-
 export function createAfter(c) {
   const { game, world } = c;
   function begin() {
-    const s = c.s, t = world.sites.rivalTemple ?? world.sites.rival, at = c.ashore(t.x + 3.4, t.y + 3.4);
-    s.job = s.prank = s.route = null; s.hold = null;
-    s.goal = { x: at.x, y: at.y };
-    if (Math.hypot(s.x - at.x, s.y - at.y) > 16) { s.x = s.px = at.x + 4; s.y = s.py = at.y + 4; s.h = 3; }
-    c.go('bow');
-  }
-  function bow(dt) {
     const s = c.s;
+    s.job = s.prank = s.route = s.hold = s.cue = null;
+    s.pour = 0; // whatever it was watering
+    c.go('film');
+  }
+  /** What the scene wants of it from now on: { x, y, pose, h: how high, hold, face, speed, jump: be there at once }. */
+  function cue(q) {
+    const s = c.s;
+    if (s.mode === null || s.mode === 'gone') return;
+    if (s.mode !== 'film') begin();
+    if (s.pose !== q.pose) s.t = 0;
+    s.cue = q; s.pose = q.pose; s.hold = q.hold ?? null; s.th = q.h ?? 0;
+    if (q.jump) { s.x = s.px = q.x; s.y = s.py = q.y; s.vx = s.vy = 0; s.h = s.th; s.z = s.pz = world.heightAt(q.x, q.y) + s.h; }
+  }
+  function film(dt) {
+    const s = c.s, q = s.cue;
     s.t += dt;
-    if (c.to(s.goal.x, s.goal.y, 7, dt) > 0.6 && s.t < 4) { s.pose = 'hover'; s.th = 2; return; }
-    if (s.t < BOW) { if (s.pose !== 'kneel') { s.pose = 'kneel'; c.say('bow'); } s.th = 0; c.halt(dt); return; }
-    if (s.t < BOW + 2) { s.pose = 'wave'; s.th = 1; c.halt(dt); return; }
-    stay();
+    if (!game.systems.voyage?.feast.state) { stay(); return; }
+    if (!q) { c.halt(dt); return; }
+    c.to(q.x, q.y, q.speed ?? 5, dt);
+    if (q.face) s.face = q.face;
   }
   /** Off to the jetty with its bag. */
   function stay() {
@@ -66,5 +73,5 @@ export function createAfter(c) {
     c.to(p.x + (s.off ?? 0), p.y + WAKE, 3.4, dt); s.face = 1;
     if (Math.floor(s.t * 5) !== Math.floor((s.t - dt) * 5)) c.puff(3, WATER, { z: world.seaLevel, speed: 14 });
   }
-  return { begin, bow, stay, guest, sail, sailing };
+  return { begin, cue, film, stay, guest, sail, sailing };
 }

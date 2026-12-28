@@ -7,13 +7,20 @@
 // Events out: `feast { x, y, how }` when everybody has gathered, `firework { x, y, z }`, `feast-over
 // { how }` when the scene is done and the player has the view back; `ship-begin`, `ship-stage { stage }`,
 // `ship-ready`, `ship-call` (boarding begins), `aboard { count }`, `ship-sail` as it leaves; `crossing
-// { island }` at sea, `island-reached { island, name }` as the next one comes in, `landed-ashore` once
-// everybody is off the ship.
+// { island }` at sea, `island-reached { island, name }` as the next one comes in, `ashore { x, y }` when they
+// stand on the beach, `ship-bell` now and then while it waits, `landed-ashore` once the landing is over.
+//
+// The landing is ten seconds: the view flies in over the sea, past the ship and on over the land; then the
+// beach, close, where the giant leaps ashore, everybody cheers and a flag goes up, which stays (`flag`). A
+// press cuts it short.
 // Shared state written: game.state.scene ('win' or 'sail' while a scene has the view: the panels step
 // aside), and game.state.screen ('crossing' at sea, else as it was).
 import { createLights } from '../voyage/lights.js';
 import { createFeast } from '../voyage/feast.js';
-import { createShip } from '../voyage/ship.js';
+import { createShip, IN } from '../voyage/ship.js';
+import { scaleFor, wider } from '../voyage/shots.js';
+import { getSprite } from '../art/registry.js';
+import { spriteInView } from '../render/renderer.js';
 import { createNature } from '../voyage/nature.js';
 import { createWeather } from '../voyage/weather.js';
 import { paintCrossing, CROSSING } from '../voyage/crossing.js';
@@ -31,6 +38,8 @@ export function create(game) {
   let sea = null; // { t, cast, built, aboard }: the night at sea
   let dark = 0; // how black the view is, 0 to 1
   let dimming = false;
+  let flag = null; // { x, y, t }: where they landed on this island, and for how long it has stood
+  let zoom = null; // the player's own, while a landing is filmed
 
   const ship = createShip(game, {
     onSail() {
@@ -41,21 +50,47 @@ export function create(game) {
     },
     onGone(aboard) {
       const next = (game.world.island ?? 0) + 1, g = game.systems.creature;
-      sea = { t: 0, aboard, next, built: false, cast: { giant: !!g?.entity, size: g?.state().size ?? 0, people: aboard.length, cruel: (st.alignment ?? 0) < -0.25, land: islandInfo(next).coast } };
+      sea = { t: 0, aboard, next, built: false, cast: { giant: !!g?.entity, size: g?.state().size ?? 0, people: aboard.length, cruel: (st.alignment ?? 0) < -0.25, land: islandInfo(next).coast, glove: !!game.systems.rival?.state.mode } };
       game.saves.quiet = true;
       st.screen = 'crossing';
       dark = 1; dimming = false;
       events.emit('crossing', { island: next });
     },
     onLanded() {
-      st.scene = null;
-      camera.follow(null);
+      if (st.scene === 'sail') endLanding();
       events.emit('landed-ashore', {});
       game.saves.quiet = false;
       game.saves.soon();
     },
   });
   events.on('village-converted', ({ how } = {}) => { ship.clear(); feast.begin(how === 'scare' ? 'fear' : 'awe'); });
+
+  function endLanding() {
+    st.scene = null;
+    camera.follow(null);
+    if (zoom) camera.zoomTo(zoom, 0.7);
+    zoom = null;
+  }
+  /** From over the sea, past the ship, over the town to be and a good way on into the land, or up to its fire mountain. */
+  function flyIn() {
+    const w = game.world, p = ship.spot(), v = w.sites.village, peak = w.landmarks?.find((m) => m.kind === 'crater'), r = peak ? { x: peak.x + 3, y: peak.y + 3 } : w.sites.rival, t0 = ship.state, scale = wider(scaleFor(game.display));
+    const way = [[p.x + 2, p.y + 1, w.seaLevel + 4], [p.x - 7, p.y, w.seaLevel + 4], [v.x, v.y, w.heightAt(v.x, v.y) + 3], ...(peak ? [0.55, 1] : [0.3, 0.42]).map((k) => { const x = v.x + (r.x - v.x) * k, y = v.y + (r.y - v.y) * k; return [x, y, w.heightAt(x, y) + 3]; })];
+    const at = () => { // a curve through them all
+      const k = Math.min(1, t0.t / (IN + 0.4)), u = k * k * (3 - 2 * k) * (way.length - 1), i = Math.min(way.length - 2, Math.floor(u)), q = u - i, P = (n) => way[Math.max(0, Math.min(way.length - 1, n))];
+      const [a, b, c, d] = [P(i - 1), P(i), P(i + 1), P(i + 2)], f = (n) => 0.5 * (2 * b[n] + (c[n] - a[n]) * q + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * q * q + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * q ** 3);
+      return { x: f(0), y: f(1), z: f(2) };
+    };
+    zoom ??= game.display.scale;
+    camera.cut(...way[0], scale, 0.01);
+    camera.follow(at, 14);
+  }
+  events.on('ashore', ({ x, y }) => {
+    flag = { x, y, t: -1.5 };
+    if (st.scene !== 'sail') return;
+    const z = game.world.heightAt(x, y), from = ship.state, at = () => ({ x: x + 0.9, y: y - 0.9, z: z + 2.5 + Math.min(1, (from?.t ?? 9) / 5) * 1.5 });
+    camera.cut(x + 0.9, y - 0.9, z + 2.5, scaleFor(game.display), 0.45);
+    camera.follow(at, 8);
+  });
 
   /** Makes the next island ready and moves the game there, with everybody aboard. */
   function reach() {
@@ -76,10 +111,11 @@ export function create(game) {
     events.emit('island-reached', { island: next, name: islandInfo(next).name });
   }
 
-  const pressed = () => { if (sea && sea.t > 2.5 && sea.t < CROSSING - 1.5) sea.t = CROSSING - 1.5; }; // seen it before: on with it
+  const pressed = () => { if (!sea && st.scene === 'sail' && zoom) { endLanding(); ship.hurry(); } if (sea && sea.t > 2.5 && sea.t < CROSSING - 1.5) sea.t = CROSSING - 1.5; }; // seen it before: on with it
   events.on('pointer-down', pressed);
   events.on('key-down', pressed);
 
+  const pole = { id: -9550000, x: 0, y: 0, z: 0, sprite: null, sortDepth: 0, flipX: false };
   let kept = new Uint32Array(0), keptAt = -1;
   return {
     feast,
@@ -87,7 +123,9 @@ export function create(game) {
     ship,
     nature,
     get atSea() { return !!sea; },
-    save: () => ({ feast: feast.save(), ship: ship.save(), wait, nature: nature.save() }),
+    /** Where the settlers of this island came ashore: { x, y, t } or null. */
+    get flag() { return flag; },
+    save: () => ({ flag, feast: feast.save(), ship: ship.save(), wait, nature: nature.save() }),
     load(s) {
       sea = null; dark = 0; dimming = false;
       feast.clear();
@@ -95,6 +133,7 @@ export function create(game) {
       feast.load(s?.feast ?? null);
       ship.load(s?.ship ?? null);
       wait = s?.wait ?? null;
+      flag = s?.flag ?? null; zoom = null;
       nature.load(s?.nature ?? null);
       // a game saved under sail goes on from the jetty: the scene is not half shown
       if (ship.state?.phase === 'leaving') { ship.state.phase = 'boarding'; ship.state.off = 0; ship.state.t = 4; }
@@ -103,6 +142,7 @@ export function create(game) {
       if (feast.update(dt)) events.emit('feast-over', { how: st.wonHow });
       if (st.won && !feast.state && !ship.state && wait === null && game.systems.village?.ready) wait = REST;
       if (wait !== null && !feast.state && (wait -= dt) <= 0) { ship.begin(); wait = null; }
+      if (flag && flag.t < 60) flag.t += dt;
       if (!sea) ship.update(dt);
       nature.update(dt, !!sea || !!feast.state || !!st.scene || st.screen === 'title');
       weather.update(dt, game.world.sky, nature.storm);
@@ -114,9 +154,7 @@ export function create(game) {
           sea = null; dark = 1; dimming = false;
           st.screen = 'play';
           st.scene = 'sail';
-          const p = ship.spot();
-          camera.centerOn(p.x - 9, p.y - 1, game.world.seaLevel + 3);
-          camera.follow(() => { const q = ship.spot() ?? p, v = game.world.sites.village; return ship.state?.phase === 'landing' || ship.state?.phase === 'gone' ? { x: (q.x - 6 + v.x) / 2, y: (q.y + v.y) / 2, z: 4 } : { x: q.x - 2.5, y: q.y - 1, z: 4 }; }, 1.1);
+          flyIn();
         }
       } else dimming = ship.state?.phase === 'leaving' && ship.state.t > 7 - DARK;
       dark = Math.max(0, Math.min(1, dark + (dimming ? dt : -dt) / DARK));
@@ -137,11 +175,21 @@ export function create(game) {
     },
     draw(ctx) {
       ship.draw(ctx);
+      drawFlag(ctx);
       lights.draw(ctx);
       weather.draw(ctx);
       if (dark > 0) ctx.overlay(shade);
     },
   };
+
+  /** The flag where they landed. It climbs its pole in steps, and flaps for good. */
+  function drawFlag(ctx) {
+    if (!flag) return;
+    const rise = Math.max(0, Math.min(8, Math.floor(flag.t * 4.5))), a = st.alignment ?? 0;
+    pole.x = flag.x; pole.y = flag.y; pole.z = game.world.heightAt(flag.x, flag.y); pole.sortDepth = flag.x + flag.y + 0.1;
+    pole.sprite = getSprite('landing-flag', { rise, flap: game.motion.reduced ? 0 : Math.floor(game.clock.time * 3) % 3, mark: a < -0.25 ? 'cruel' : 'calm' });
+    if (spriteInView(pole, ctx.camX, ctx.camY, ctx.w, ctx.h, 8)) ctx.list.push(pole);
+  }
 
   /** Blacks the view out by `dark`, in steps like the rest of the light. */
   function shade({ buf }) {

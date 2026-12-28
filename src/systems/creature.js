@@ -95,6 +95,7 @@ export function create(game) {
   let lastDeed = null; // { key, at, told: 'stroke'|'slap'|null }
   let grown = 0; // kind deeds so far, see T.grownAt
   let hello = 0; // sim time until which it waves on arriving
+  let beck = null; // { x, y, by, left }: it waves toward there as soon as it has nothing on, before time `by`
   let bed = null; // { x, y, goal }: where it sleeps
   let petted = 0; // sim time until which it stands still under the hand
   let toll = null; // Float32Array of path tolls, one per tile
@@ -974,6 +975,7 @@ export function create(game) {
     heedSite();
     if (act) runAction(dt);
     else if (time < hello) { facing = 'se'; setPose('wave'); }
+    else if (beck && time < beck.by && beck.left > 0) { beck.left -= dt; facing = beck.x - beck.y > entity.x - entity.y ? 'se' : 'sw'; setPose('wave'); }
     else if (review && waitForWord()) setPose(review.near ? 'offer' : 'ask');
     else if (wait > 0) { wait -= dt; setPose('idle'); }
     else decide();
@@ -1052,7 +1054,7 @@ export function create(game) {
   function save() {
     return {
       here: !!entity && live(entity), entity, brain: brain.serialize(), time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed,
-      grown, hello, bed, toll, lastChoice, avoid, paused, wet, alarmT, siteT, dung, flights,
+      grown, hello, beck, bed, toll, lastChoice, avoid, paused, wet, alarmT, siteT, dung, flights,
     };
   }
   /** Takes save()'s state back; null: no giant, and one that comes later knows nothing. */
@@ -1061,7 +1063,7 @@ export function create(game) {
     sync();
     brain.load(s?.brain);
     if (!s) return;
-    ({ time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed, grown, hello, bed, toll, lastChoice, alarmT, siteT } = s);
+    ({ time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed, grown, hello, beck = null, bed, toll, lastChoice, alarmT, siteT } = s);
     wanted = s.here;
     entity = s.entity ?? null;
     if (toll) for (let i = 0; i < toll.length; i++) if (toll[i]) tolled.push(i);
@@ -1082,6 +1084,8 @@ export function create(game) {
     act = { ...quiet, key: 'dance', verb: 'wander', target: 'none', phase: 'walk', path: paths.pathTo(f, g) ?? [], pi: 0, hurry: true, until: time + seconds };
     return true;
   }
+  /** It would like to be off to (x, y): in the next `within` seconds, once it is free, it waves that way. */
+  function beckon(x, y, within = 20) { beck = { x, y, by: time + within, left: 2.6 }; }
   /** Keeps it at what it is doing now, or standing merrily, for another moment: something else moves it. */
   function stay() {
     if (!entity) return;
@@ -1102,6 +1106,7 @@ export function create(game) {
     luggage,
     dance,
     stay,
+    beckon,
     rest,
     /** On its way to a dance, and at it. */
     get coming() { return act?.key === 'dance'; },
