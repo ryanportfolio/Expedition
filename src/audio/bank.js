@@ -309,12 +309,36 @@ function recipe(name, rate) {
   return (LOOPS[kind] ?? HITS[kind])(rate);
 }
 
+/** One sound worked out from start to end: { rate, chans }. */
+export function bake(name, rate) {
+  const g = recipe(name, rate);
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
+// The bank being built by src/audio/bank-worker.js, or null where that is not to be had: then warm()
+// builds it on the main thread, a slice per frame. made: finished sounds no context has taken yet.
+let ahead = null;
+/** Starts building the bank in a worker, for contexts of sample rate `rate`; before there is one, so that
+ * it is ready when the player's first press opens the sound. */
+export function bakeAhead(rate) {
+  if (ahead || typeof Worker === 'undefined') return;
+  try {
+    const worker = new Worker(new URL('./bank-worker.js', import.meta.url), { type: 'module' });
+    const mine = ahead = { rate, made: new Map(), done: false, first: (names) => worker.postMessage({ first: names }) };
+    worker.onmessage = ({ data }) => {
+      if (data.done) { mine.done = true; worker.terminate(); } else mine.made.set(data.name, data);
+    };
+    worker.onerror = () => { worker.terminate(); ahead = null; };
+    worker.postMessage({ rate, names: wholeBank() });
+  } catch { ahead = null; }
+}
+
 const banks = new WeakMap();
-/** The buffers of one audio context. */
-export function bankOf(ctx) {
-  let bank = banks.get(ctx);
-  if (bank) return bank;
-  const done = new Map(), started = new Map(), todo = ['room', 'doum', 'tak', 'seeds'];
+/** Every sound in the bank, the most needed first. */
+function wholeBank() {
+  const todo = ['room', 'doum', 'tak', 'seeds'];
   for (let i = 0; i < 18; i++) for (const tone of ['harp', 'lute']) { // from the middle of the range outward
     const [lo, hi] = RANGES[tone], mid = near(tone, 60), m = mid + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * NOTE_STEP;
     if (m >= lo && m <= hi) todo.push(`${tone}:${m}`);
@@ -325,6 +349,16 @@ export function bankOf(ctx) {
   for (const w of GIANT_WORDS) for (let i = 0; i < 2; i++) todo.push(`giant:${w}/${i}`);
   todo.push('sea', 'leaves', 'murmur', 'crickets', 'fire', 'rain');
   for (const tone of ['thumb', 'glass', 'slats']) for (let m = RANGES[tone][0]; m <= RANGES[tone][1]; m += NOTE_STEP) todo.push(`${tone}:${m}`);
+  return todo;
+}
+
+/** The buffers of one audio context. */
+export function bankOf(ctx) {
+  let bank = banks.get(ctx);
+  if (bank) return bank;
+  const done = new Map(), started = new Map(), todo = wholeBank();
+  /** The worker's bank, when it is made for this context's rate. */
+  const helper = () => (ahead?.rate === ctx.sampleRate ? ahead : null);
 
   const finish = (name, { rate, chans }) => {
     const b = ctx.createBuffer(chans.length, chans[0].length, rate);
@@ -334,10 +368,12 @@ export function bankOf(ctx) {
     return b;
   };
   bank = {
-    has: (name) => done.has(name),
+    has: (name) => done.has(name) || !!helper()?.made.has(name),
     /** The buffer, built now if it is not there yet. */
     get(name) {
       if (done.has(name)) return done.get(name);
+      const h = helper(), made = h?.made.get(name);
+      if (made) { h.made.delete(name); return finish(name, made); }
       const g = started.get(name) ?? recipe(name, ctx.sampleRate);
       let r = g.next();
       while (!r.done) r = g.next();
@@ -353,10 +389,18 @@ export function bankOf(ctx) {
     /** One of these buffers: `first` when it is there, else any that is, else `first` built now. */
     oneOf(names, first) { return bank.get(bank.has(first) ? first : names.find(bank.has) ?? first); },
     /** These next: what the coming piece of music needs. */
-    want(names) { const now = [...new Set(names)].filter((n) => !done.has(n)); todo.unshift(...now); },
+    want(names) { const now = [...new Set(names)].filter((n) => !done.has(n)); todo.unshift(...now); if (now.length && helper() && !helper().done) helper().first(now); },
     /** Spends about `ms` on what is not built yet. Returns whether everything is. */
     warm(ms) {
-      const end = performance.now() + ms;
+      const end = performance.now() + ms, h = helper();
+      if (h) { // take over what the worker has finished
+        for (const [name, made] of h.made) {
+          h.made.delete(name);
+          if (!done.has(name)) finish(name, made);
+          if (performance.now() >= end) return false;
+        }
+        return h.done;
+      }
       while (todo.length) {
         const name = todo[0];
         if (done.has(name)) { todo.shift(); continue; }

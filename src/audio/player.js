@@ -3,10 +3,12 @@
 // music and the island's own sound are built with it. A hidden tab is suspended and comes back.
 // Nothing here throws: missing Web Audio, a blocked context or a failing node leaves the game silent.
 import { SOUNDS, UI_SOUNDS } from './sounds.js';
-import { bankOf } from './bank.js';
+import { bankOf, bakeAhead } from './bank.js';
 import { createMixer } from './mixer.js';
 import { createMusic } from './music.js';
 import { createAmbience } from './ambience.js';
+
+const RATE = 48000; // Hz
 
 /** `?mute=1` (also `?mute`, `?mute=true`) in a URL query string. */
 export function muteFlag(search) {
@@ -52,6 +54,7 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
       if (player.attached || !w?.addEventListener) return;
       player.attached = true;
       win = w;
+      bakeAhead(RATE);
       w.addEventListener('pointerdown', unlock, true);
       w.addEventListener('keydown', unlock, true);
       w.document?.addEventListener?.('visibilitychange', () => {
@@ -111,8 +114,8 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
       if (!player.ctx) {
         const AC = win.AudioContext || win.webkitAudioContext;
         if (!AC) { giveUp(); return; }
-        // 48 kHz whatever the sound card runs at: at 192 kHz the same music costs four times the work
-        const ac = new AC({ sampleRate: 48000 });
+        // the same whatever the sound card runs at: at 192 kHz the same music costs four times the work
+        const ac = new AC({ sampleRate: RATE });
         player.mixer = createMixer(ac, { volume: player.muted ? 0 : player.volume, music: player.musicVolume });
         player.music = createMusic(player.mixer, { seed });
         player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
