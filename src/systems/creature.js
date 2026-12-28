@@ -67,6 +67,7 @@ try {
   FRAMES = {}; // node: import.meta.glob is undefined
 }
 
+const PETTED = 1.2; // seconds a stroke keeps it standing
 const VERB_POSE = { eat: 'eat', throw: 'throw', smash: 'smash', haul: 'haul', water: 'water', play: 'play', sleep: 'sleep', poop: 'poop', idle: 'idle', wander: 'idle', build: 'build' };
 /** Pose of an act, by its whole key where that differs from the verb's. */
 const KEY_POSE = { 'water:tree': 'stomp', 'play:villager': 'dance' };
@@ -95,6 +96,7 @@ export function create(game) {
   let grown = 0; // kind deeds so far, see T.grownAt
   let hello = 0; // sim time until which it waves on arriving
   let bed = null; // { x, y, goal }: where it sleeps
+  let petted = 0; // sim time until which it stands still under the hand
   let toll = null; // Float32Array of path tolls, one per tile
   const tolled = []; // the tiles with one
   const notes = []; // { kind, key, t }: what floats up over it, newest last
@@ -124,7 +126,7 @@ export function create(game) {
       entity = null; act = null; tether = null; wait = 0; alarmT = siteT = 0;
       avoid.clear(); paused.clear(); wet.clear();
       dung.clear(); flights.clear();
-      review = null; lastDeed = null; bed = null; grown = 0; hello = 0; toll = null; tolled.length = 0; notes.length = 0;
+      review = null; lastDeed = null; bed = null; grown = 0; hello = 0; petted = 0; toll = null; tolled.length = 0; notes.length = 0;
       look.reset();
     }
     if (!entity && wanted && world.sites?.creatureStart) spawn();
@@ -837,6 +839,8 @@ export function create(game) {
       return;
     }
     if (act.phase === 'walk') {
+      // being petted is worth stopping for, unless the player sent it off or something burns
+      if (time < petted && !act.hurry) { facing = `s${facing[1]}`; setPose('happy'); return; }
       if (act.key !== 'tether' && act.key !== 'dance' && (act.look -= dt) <= 0) {
         act.look = T.recheck;
         if (!stillNeeded()) return abort('not-needed');
@@ -920,7 +924,7 @@ export function create(game) {
   }
   /** How it feels about an act: -1 will not do it, 0 no opinion, 1 loves it. */
   const liking = (key) => (brain.isForbidden(key) ? -1 : Math.max(-1, Math.min(1, brain.liking(key) / T.likingFull)));
-  events.on('stroke', (p) => onFeedback('stroke', p));
+  events.on('stroke', (p) => { if (entity && p?.creatureId === entity.id) petted = time + PETTED; onFeedback('stroke', p); });
   events.on('slap', (p) => onFeedback('slap', p));
 
   events.on('tether', (p) => {
