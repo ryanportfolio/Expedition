@@ -16,7 +16,8 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/engine/events.js` | Event bus: `on(type, fn)` (returns an unsubscribe function), `off`, `emit`. |
 | `src/engine/input.js` | Pointer, buttons, drag, velocity, wheel and keys, fed by DOM listeners or by the synthetic API. |
 | `src/engine/display.js` | Pixel scale and view size math, and presenting the view buffer on the canvas. |
-| `src/engine/camera.js` | Pan (keys, edge, middle drag), an eased move to a point (`glideTo`), wheel zoom about the pointer, clamping to the map. |
+| `src/engine/camera.js` | Pan (keys, edge, and a drag that pulls the land: middle button, or right where the hand allows it), an eased move to a point (`glideTo`), wheel zoom about the pointer, clamping to the map. In the real-time loop pans ease in and out and dragged land slides on a little. |
+| `src/engine/zoom-ease.js` | Eases a zoom step by resampling the finished frame for 0.17 s, so the picture grows or shrinks to its new whole scale without a half-size pixel. |
 | `src/render/light.js`, `src/render/daylight.js` | Shadows on the ground, the colour of the hour, lamplight after dark, darker view edges. The hours pass only in the real-time loop. |
 | `src/scenery/` | Props round the houses (flowers, fences, lamps, a stall), placed from the buildings that stand. Drawn only; nothing in the sim knows them. |
 | `src/motion/` | How things move on screen in the real-time loop: positions between ticks, eased walking, falling trees, dust, smoke, the swinging load in the hand. Reads the sim and never changes it. |
@@ -83,7 +84,7 @@ Each system keeps its internals in a folder of the same name under `src/` (`src/
 | `terrain.js` | Loads the island when the world has no map, draws land, water and cliffs from a cached buffer kept in 128 px chunks, painted when the view first needs them and kept in a least-recently-used set of at least 256 (more for very large views), and spawns the map's rocks. |
 | `village.js` | Both villages: villagers, jobs, hauling, building from blueprints, fields and worship power in `game.state.power`. Inert until `setup()`. |
 | `creature.js` | The giant: senses the world, scores the jobs the village needs now, lets its brain (`src/creature/brain.js`) pick one, walks there and does it; learns from strokes and slaps; follows tethers. `src/creature/care.js` holds the one rule that keeps it from harming the player's village, whatever it has learned, and the rival's unless it was sent there. Inert until `setup()`. |
-| `hand.js` | The player's hand: grab, carry, drop and throw with arcs and shadows, stroke, slap and tether the creature. |
+| `hand.js` | The player's hand: outlines what a press would take (`target`), grab, carry, drop and throw with arcs and shadows, shows the job or store a drop leads to, takes a miracle orb straight from its card (`takeOrb(miracle, pointer)`), stroke, slap and tether the creature. |
 | `miracles.js` | Orbs on the temple pedestals; rain, fire, heal and lightning cast when an orb is dropped or thrown, paid from worship power. |
 | `alignment.js` | Good or evil alignment from the player's acts, the palette LUT that follows it, and the rival village's belief meter that converts it and wins the game. |
 | `ui.js` | Title, panels, advisors, tips, pause menu and win card on the interface layer (`src/ui/layer.js`), a second canvas that keeps its size at every zoom and redraws only on change. The thought bubble, building ghost and advisors' arrows are drawn into the game view. |

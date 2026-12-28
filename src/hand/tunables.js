@@ -3,14 +3,15 @@
 // seconds of sim time; screen distances in view pixels (one game pixel each).
 export const HAND = {
   // ---- where the hand and a carried object sit
-  hoverZ: 2.5, // empty hand: height above the terrain under the pointer
+  hoverZ: 0, // empty hand: height of its hot spot above the terrain. The open hand's art sits beside that spot, so the pointer is never covered
   carryZ: 1.5, // held object's foot: height above the terrain under it
   gripGap: -0.4, // holding: hand fingertips sit this far above the top of the held object (negative = overlap, a grip)
-  followRate: 14, // 1/s: held object closes this share of the gap per second (exponential lag)
+  followRate: [20, 8], // 1/s: a held object closes this share of the gap per second (exponential lag): the lightest, the heaviest
+  heft: { orb: 0, villager: 0.25, grain: 0.35, wood: 0.5, ore: 0.65, tree: 0.85, rock: 0.8 }, // 0 light .. 1 heavy: how much a load drags
 
   // ---- release: pointer velocity over the last 100 ms (view px/s) -> ground velocity (tiles/s)
   throwGain: 0.5, // multiplies the ground velocity of the pointer
-  throwMin: 1.5, // tiles/s: slower releases drop straight down (no throw)
+  throwMin: 3, // tiles/s: slower releases drop straight down (no throw), so a hand still drifting sets things down
   throwMax: 16, // tiles/s: cap on horizontal throw speed
   loft: 1.0, // vertical launch speed (height units/s) per tile/s of horizontal speed
 
@@ -37,6 +38,10 @@ export const HAND = {
   pickPad: 2, // grow every sprite's box by this much on each side
   pickMin: 10, // boxes smaller than this are widened to it (10 px villagers stay easy to grab)
   hitBox: { creature: { w: 40, h: 76 }, villager: { w: 8, h: 12 }, default: { w: 12, h: 12 } }, // entities without a sprite
+  reach: 26, // screen px: a small thing this near the pointer is picked when nothing is right under it
+  storeReach: 6, // screen px: that reach with the pointer on one of the player's stores, where people always mill about
+  stick: 9, // screen px: the thing already picked out keeps its place until another is this much nearer
+  small: ['villager', 'orb', 'wood', 'grain', 'ore'], // kinds with that reach
   queryRadius: 10, // tiles around the pointer's ground point searched for candidates
 
   // ---- stroke and slap
@@ -46,7 +51,7 @@ export const HAND = {
   strokeFullSpeed: 240, // view px/s of drag that gives strength 1 (clamped 0.2..1)
 
   // ---- pose timers (seconds the pose is held after the action)
-  grabPose: 0.18,
+  grabPose: 0.1,
   slapPose: 0.3,
   strokePose: 0.4,
 
@@ -72,6 +77,12 @@ export const HAND = {
   // ---- act weights the hand emits (good positive)
   weights: { uproot: -0.05, kill: -0.6, throw: 0, drop: 0 },
 };
+
+/** 0 (light) .. 1 (heavy): how much entity e drags on the hand. */
+export function heftOf(e, T = HAND) {
+  const h = T.heft[e?.kind] ?? 0.4;
+  return e?.kind === 'rock' ? Math.min(1, h + 0.1 * ((e.size ?? 1) - 1)) : h;
+}
 
 /** Draw or pour rate (units/s) after `t` seconds of drawing or pouring, for HAND.draw or HAND.pour. */
 export function bulkRate(r, t) {

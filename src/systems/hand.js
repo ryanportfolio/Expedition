@@ -2,11 +2,16 @@
 // carries and throws things, draws grain, wood and ore out in bulk, strokes and slaps the creature, and
 // points the creature somewhere.
 //
+// What a press will do is always shown: pressTarget() picks it, the outline is drawn round it, and
+// leftDown acts on that same pick. A small thing (a villager, an orb) is caught when the pointer is
+// near it (pickReach in src/hand/pick.js) and wins over the field or store it stands on.
+//
 // Input map (user decisions): left press on a grabbable thing grabs it; dragging carries it and
 // letting go releases it with the pointer's speed (slow = drop, fast = throw). Left-drag back and
 // forth over the creature strokes it. Left click (no drag) on the creature selects it; a right click
-// on the ground then sends it there (tether). Right click on the creature slaps it. Wheel zoom and
-// edge or middle-drag pan belong to the camera.
+// on the ground then sends it there (tether, on letting the button go). Right click on the creature
+// slaps it. A right drag anywhere else pulls the land along, as a middle drag does anywhere; a double
+// click on empty ground travels there. Wheel zoom and edge pan belong to the camera.
 //
 // The hand in bulk (gameplay spec step 1):
 // - Drawing. Holding the left button (past drawDelay, so a click takes nothing) on one of the
@@ -49,11 +54,13 @@
 // release with no tick between) works. update(dt) moves the hand, the carried objects and every
 // flight; it never touches the DOM. draw(ctx) only reads.
 import * as splash from 'pixelfx/fx/water/splash';
-import { HAND, isGrabbable, releaseVelocity, bulkRate, PILE_KINDS } from '../hand/tunables.js';
-import { stepBody } from '../hand/flight.js';
-import { pickEntity } from '../hand/pick.js';
+import { HAND, isGrabbable, releaseVelocity, bulkRate, heftOf, PILE_KINDS } from '../hand/tunables.js';
+import { stepBody, predictLanding } from '../hand/flight.js';
+import { pickEntity, pickReach } from '../hand/pick.js';
+import { MIRACLE_RAMP, areaOf, affects, createCircle, drawArc, drawTip } from '../hand/aim.js';
+import { TUNING } from '../miracles/tuning.js';
 import { createStrokeTracker } from '../hand/stroke.js';
-import { shadowFor, shadowItem, outlineItem, drawTop } from '../hand/draw.js';
+import { shadowFor, shadowItem, drawOutline, drawTop } from '../hand/draw.js';
 import { getSprite, listSprites } from '../art/registry.js';
 import { woodIn, oreIn } from '../village/config.js';
 import { removeTree } from '../village/sim.js';
@@ -61,6 +68,17 @@ import '../hand/placeholder-art.js';
 
 export { HAND };
 
+const DOUBLE_CLICK = 0.35, DOUBLE_PX = 5; // s and view px between the two clicks that travel
+const LIT_MAX = 60; // things outlined at once inside a miracle's circle
+/** What a villager set down somewhere will do there, by job: { text, icon }. */
+const JOB_TAG = {
+  worshipper: { text: 'pray', sprite: ['ui-mark', { kind: 'glow' }] },
+  farmer: { text: 'farm', sprite: ['ui-target', { target: 'field' }] },
+  forester: { text: 'chop', sprite: ['ui-target', { target: 'tree' }] },
+  builder: { text: 'build', sprite: ['ui-target', { target: 'building' }] },
+  miner: { text: 'mine', sprite: ['ui-target', { target: 'rock' }] },
+  breeder: { text: 'family', sprite: ['ui-target', { target: 'villager' }] },
+};
 const STILL = Object.freeze({ vx: 0, vy: 0, vz: 0, speed: 0, thrown: false });
 
 export function create(game) {
@@ -78,6 +96,8 @@ export function create(game) {
     load: null, // { kind, count, amount } of what is held, for the label and checks
     pouring: null, // id of the site wood is being poured into this tick
     hoverId: null,
+    drawing: null, // id of what is being drawn from this tick
+    drop: null, // { job, place } or { sink } or { drown }: what letting go now would do
     escaped: false, // the last Esc dropped something or let go of the giant (the interface then does not pause)
     time: 0,
     flights: new Map(), // id -> { x, y, z, vx, vy, vz, bounces, landed, thrown, hit, fromX, fromY }
@@ -90,6 +110,10 @@ export function create(game) {
   // 'put' (a stowed group) | 'shaken', t, ... }
   let press = null;
   let lastSx = 0, lastSy = 0;
+  let order = null; // a right press on the ground with the giant picked out: { x, y }, sent when it comes up undragged
+  let clicked = null; // { t, sx, sy } of the last click on empty ground
+  let throwAim = null; // { vsx, vsy }: the pointer's speed, smoothed over frames, for the arc
+  const circle = createCircle(), spot = createCircle();
   const tracker = createStrokeTracker({
     within: HAND.strokeWindow, need: HAND.strokeReversals, minTravel: HAND.strokeMinTravel, fullSpeed: HAND.strokeFullSpeed,
   });
@@ -99,7 +123,16 @@ export function create(game) {
 
   const near = () => (p.hit ? { x: p.x, y: p.y } : null);
   const canTouch = (e) => !e.sinking && !e.held && (e.kind === 'creature' || isGrabbable(e));
-  const pickTouchable = () => pickEntity(world, camera, p.sx, p.sy, canTouch, near());
+  /** Whatever a left press would act on now: { e } to take hold of (or the giant), else { b, kind } to
+   * draw from, else {}. The same answer for the outline and for the press itself. */
+  function pressTarget() {
+    const b = buildingUnder((o) => sim().handSource(o));
+    const e = pickReach(world, camera, p.sx, p.sy, canTouch, near(), { scale: game.display.scale, keepId: hand.hoverId, reachPx: b && b.type !== 'field' ? HAND.storeReach : HAND.reach });
+    if (e) return { e };
+    if (!b) return {};
+    const kind = b.type === 'store' ? sim().handSource(b, { kind: storeKindAt(b) }) : sim().handSource(b);
+    return kind ? { b, kind } : {};
+  }
   const pickCreature = () => pickEntity(world, camera, p.sx, p.sy, (e) => e.kind === 'creature', near());
   const isWater = (x, y) => {
     const t = world.tile(Math.floor(x), Math.floor(y));
@@ -145,9 +178,11 @@ export function create(game) {
   events.on('pointer-up', ({ button }) => {
     if (button === 0 && covered()) lateUp = true;
     else if (button === 0) leftUp();
+    else if (button === 2) rightUp();
     updatePose();
   });
   events.on('drag-start', ({ button }) => {
+    if (button === 2) order = null; // the land is being dragged: not an order
     if (button !== 0 || covered()) return;
     if (gesture) gesture.dragged = true;
     // a press on a tree that moves before it is held still pulls the tree up
@@ -173,12 +208,10 @@ export function create(game) {
       if (hand.stowed) press = { mode: 'put', t: 0, next: 0, put: false };
       return;
     }
-    const e = pickTouchable();
+    const { e = null, b, kind } = pressTarget();
     if (drawable(e)) { press = { mode: 'pending', id: e.id, src: e.kind, t: 0, sx: p.sx, sy: p.sy }; return; }
     if (e && e.kind !== 'creature') { grab(e); press = { mode: 'grab', t: 0, sx: p.sx, sy: p.sy }; return; }
     if (!e) {
-      const b = buildingUnder((o) => sim().handSource(o));
-      const kind = b && (b.type === 'store' ? sim().handSource(b, { kind: storeKindAt(b) }) : sim().handSource(b));
       // the press may still turn out to be a rub across the creature or a click: it keeps a gesture
       if (kind) press = { mode: 'draw', t: 0, kind, trees: false, stores: b.type !== 'field' };
     }
@@ -207,7 +240,15 @@ export function create(game) {
     }
     if (!g || g.dragged || g.stroked) return;
     // a click: on the creature selects it, anywhere else clears the selection
+    const had = game.state.selectedCreature;
     game.state.selectedCreature = g.pressedId;
+    if (g.pressedId != null || pr || had != null || !p.hit) { clicked = null; return; }
+    // the second of two quick clicks on empty ground travels there
+    const t = input.now() / 1000;
+    if (clicked && t - clicked.t < DOUBLE_CLICK && Math.hypot(p.sx - clicked.sx, p.sy - clicked.sy) <= DOUBLE_PX) {
+      clicked = null;
+      camera.glideTo(p.x, p.y, p.z);
+    } else clicked = { t, sx: p.sx, sy: p.sy };
   }
 
   function rightDown() {
@@ -217,11 +258,43 @@ export function create(game) {
       events.emit('slap', { creatureId: c.id, strength: 1 });
       return;
     }
-    const sel = game.state.selectedCreature;
-    if (sel != null && world.get(sel) && p.hit) {
-      events.emit('tether', { creatureId: sel, x: p.x, y: p.y });
-      game.state.selectedCreature = null;
-    }
+    order = game.state.selectedCreature != null && p.hit ? { x: p.x, y: p.y } : null;
+    camera.grabLand(2, p.sx, p.sy);
+  }
+
+  /** The right button comes up: a press that did not drag the land sends the picked-out giant there. */
+  function rightUp() {
+    const to = order, sel = game.state.selectedCreature;
+    order = null;
+    if (!to || covered() || sel == null || !world.get(sel)) return;
+    events.emit('tether', { creatureId: sel, x: to.x, y: to.y });
+    game.state.selectedCreature = null;
+  }
+
+  /**
+   * Puts the orb of `miracle` in the hand at once, wherever the camera is: the interface calls this on
+   * a press on a miracle card, so a drag starts there. `pointer` ({ sx, sy } in view px) defaults to
+   * the live pointer. Letting go over a panel cancels it for free. Called with no button down (a key),
+   * the orb stays in the hand until the next click. True when the hand now carries that orb; false
+   * with the hand full, behind the menu, with no temple, or without the worship to pay for it (which
+   * also reports `miracle-fizzle`, so the player hears why).
+   */
+  function takeOrb(miracle, pointer = null) {
+    if (covered() || heldList().length || !(miracle in TUNING.costs)) return false;
+    const at = pointer && Number.isFinite(pointer.sx) ? input.toWorld(pointer.sx, pointer.sy) : p.hit ? p : null;
+    const x = at?.x ?? hand.x, y = at?.y ?? hand.y;
+    const cost = TUNING.costs[miracle], power = game.state.power ?? 0;
+    if (power < cost) { events.emit('miracle-fizzle', { miracle, x, y, cost, power }); return false; }
+    const e = game.systems.miracles.orbs.conjure(miracle);
+    if (!e) return false;
+    hand.x = x; hand.y = y; hand.ground = world.heightAt(x, y);
+    world.move(e, x, y, hand.ground + HAND.carryZ);
+    gesture = null;
+    grab(e);
+    if (p.buttons & 1) press = { mode: 'grab', t: 0, sx: p.sx, sy: p.sy };
+    else { press = null; hand.stowed = true; }
+    updatePose();
+    return true;
   }
 
   function setHeld(ids) {
@@ -296,7 +369,8 @@ export function create(game) {
   /** Puts entity e in flight from where it is with velocity (vx, vy, vz). Also used by checks. */
   function launch(e, vx, vy, vz, thrown = Math.hypot(vx, vy) > 0) {
     e.z ??= world.heightAt(e.x, e.y);
-    hand.flights.set(e.id, { x: e.x, y: e.y, z: e.z, vx, vy, vz, bounces: 0, landed: false, thrown, hit: new Set(), fromX: e.x, fromY: e.y });
+    hand.flights.set(e.id, { x: e.x, y: e.y, z: e.z, vx, vy, vz, bounces: 0, landed: false, thrown, hit: new Set(), fromX: e.x, fromY: e.y,
+      land: thrown && e.kind === 'orb' ? predictLanding(e.x, e.y, e.z, vx, vy, vz, world.heightAt, HAND.gravity, world) : null });
     e.airborne = true;
     e.vx = vx; e.vy = vy; e.vz = vz;
   }
@@ -304,7 +378,7 @@ export function create(game) {
   // ---------------------------------------------------------------- bulk
   /** One step of a press with the button down. */
   function work(dt) {
-    hand.pouring = null;
+    hand.pouring = hand.drawing = null;
     if (!press) return;
     press.t += dt;
     if (press.mode === 'pending' && press.t >= HAND.treeDrawDelay) {
@@ -345,15 +419,18 @@ export function create(game) {
       pile = list[0]; kind = pile.kind;
     }
     if (!p.hit) return;
-    let take = null;
+    let take = null, from = null;
     if (trees) {
       const tr = pickEntity(world, camera, p.sx, p.sy, (o) => o.kind === 'tree' && canTouch(o) && !o.airborne && !(o.burning > 0), near());
+      from = tr;
       if (tr) take = (n) => drainTree(tr, n);
     } else if (rocks) {
       const r = pickEntity(world, camera, p.sx, p.sy, (o) => o.kind === 'rock' && canTouch(o) && !o.airborne && oreIn(o) >= 1, near());
+      from = r;
       if (r) take = (n) => drainRock(r, n);
     } else {
       const s = sim(), b = s && buildingUnder((o) => s.handSource(o, { kind, stores }));
+      from = b;
       if (b) take = (n) => s.handTake(b, kind, n);
     }
     if (!take) return;
@@ -364,6 +441,7 @@ export function create(game) {
     press.frac -= want;
     const got = take(want);
     if (got <= 0) return;
+    hand.drawing = from.id;
     if (pile) { pile.amount = (pile.amount ?? 0) + got; return; }
     const sprite = listSprites().includes(kind) ? getSprite(kind) : undefined;
     const z = hand.ground + HAND.carryZ;
@@ -536,14 +614,15 @@ export function create(game) {
       : strokeT > 0 ? 'hand-stroke'
         : grabT > 0 ? 'hand-grab'
           : hand.held.length ? 'hand-hold'
-            : p.buttons & 1 ? 'hand-grab'
+            : p.buttons & 1 || camera.dragging ? 'hand-grab'
               : game.state.selectedCreature != null ? 'hand-point'
                 : 'hand-open';
   }
 
   /** Moves the held things after the hand: the anchor lags behind it, each thing at its spread offset. */
   function carryHeld(list, dt) {
-    const k = 1 - Math.exp(-HAND.followRate * dt);
+    const [light, heavy] = HAND.followRate, heft = heftOf(list[0]);
+    const k = 1 - Math.exp(-(light + (heavy - light) * heft) * dt); // heavy things trail
     carry.x += (hand.x - carry.x) * k;
     carry.y += (hand.y - carry.y) * k;
     const floor = world.heightAt(carry.x, carry.y);
@@ -578,7 +657,7 @@ export function create(game) {
     hand.ground = world.heightAt(hand.x, hand.y);
 
     if (p.buttons & 1 && !covered()) work(dt);
-    else hand.pouring = null;
+    else hand.pouring = hand.drawing = null;
 
     let list = heldList();
     // shake: fast back-and-forth while holding anything empties the hand
@@ -617,16 +696,43 @@ export function create(game) {
 
     stepFlights(dt);
 
-    hand.hoverId = !list.length && p.inside ? pickTouchable()?.id ?? null : null;
+    hand.hoverId = !list.length && p.inside ? pressTarget().e?.id ?? null : null;
+    hand.drop = list.length ? dropHint(list[0]) : null;
     updatePose();
+  }
+
+  /** What letting go of e here, gently, would do: { sink } (goes into that building), { job, place }
+   * (the job a villager of ours takes), { drown }, or null. */
+  function dropHint(e) {
+    if (overPanel()) return null;
+    if (e.kind === 'villager') {
+      if (isWater(hand.x, hand.y)) return { drown: true };
+      const to = e.owner === 'player' ? sim()?.dropPlace(e, hand.x, hand.y) : null;
+      return to ? { job: to.job, place: to.place ?? null } : null;
+    }
+    const b = sinkUnder(e.kind, e);
+    return b ? { sink: b.id } : null;
+  }
+
+  /** The entity a left press would act on this instant, or null: the one the outline is drawn round. */
+  function target() {
+    if (hand.held.length || !p.inside || camera.dragging || game.state.uiCapture || overPanel() || covered()) return null;
+    if (hand.drawing != null) return world.get(hand.drawing) ?? null;
+    const t = pressTarget();
+    return t.e ?? t.b ?? null;
   }
 
   // ---------------------------------------------------------------- draw
   /** Text for the amount carried: a pile's amount, a group's count, or null for one thing. */
-  function label(list) {
+  function label(list, d) {
     if (!list.length) return null;
-    if (PILE_KINDS.has(list[0].kind)) return { text: String(Math.floor(list[0].amount ?? 1)), icon: list[0].kind };
-    return list.length > 1 ? { text: `x${list.length}`, icon: null } : null;
+    const { kind } = list[0], n = list.length > 1 ? `x${list.length}` : '';
+    if (PILE_KINDS.has(kind)) return { text: String(Math.floor(list[0].amount ?? 1)), icon: getSprite(kind) };
+    if (d?.drown) return { text: `${n} drown`.trim(), icon: null, bad: true };
+    const job = d?.job && JOB_TAG[d.job];
+    if (job) return { text: `${n} ${job.text}`.trim(), icon: getSprite(...job.sprite) };
+    if (d?.sink != null) return { text: `+${Math.floor(hand.load?.amount ?? 0)}`, icon: getSprite(kind === 'rock' ? 'ore' : 'wood') };
+    return n ? { text: n, icon: null } : null;
   }
 
   function draw(ctx) {
@@ -644,20 +750,68 @@ export function create(game) {
       if (e) shadow(e);
     }
     const visible = list.length > 0 || (p.inside && !overPanel());
+    // the hand is the pointer over the world; the arrow comes back over the interface
+    const page = game.display?.canvas?.parentElement, arrow = visible && !overPanel() && !covered() ? 'none' : '';
+    if (page && page.style.cursor !== arrow) page.style.cursor = arrow;
     if (visible && !list.length) ctx.list.push(shadowItem(world, drawn.x, drawn.y, 'shadow-s', 0));
+    const look = (e) => (motion ? motion.item(e) : e);
+    const marks = []; // [entity, ramp, shade]: outlines
     const sel = game.state.selectedCreature != null ? world.get(game.state.selectedCreature) : null;
-    if (sel) ctx.list.push(outlineItem(sel, 'lightning', 6, motion ? motion.item(sel) : sel));
-    const hover = visible && hand.hoverId != null ? world.get(hand.hoverId) : null;
-    if (hover && hover !== sel) ctx.list.push(outlineItem(hover, 'hand-glow', 7, motion ? motion.item(hover) : hover));
+    if (sel) marks.push([sel, 'lightning', 6]);
+    const aimed = visible ? target() : null;
+    if (aimed && aimed !== sel) marks.push([aimed, 'hand-glow', 7]);
+    const arc = list.length ? throwArc(shown[0]) : null;
+    // a throw gives no job and fills no store, so nothing promises one while the arc shows
+    const into = arc ? null : world.get(hand.drop?.sink ?? hand.drop?.place ?? null);
+    if (into) marks.push([into, 'hand-glow', 7]);
+    if (list[0]?.kind === 'orb' && !overPanel()) showArea(ctx, list[0].miracle, arc?.land ?? shown[0], marks);
+    else if (arc) spot.push(ctx.list, world, arc.land.x, arc.land.y, 0.45, 'hand-glow');
+    for (const [id, f] of hand.flights) {
+      const e = f.land && !f.landed ? world.get(id) : null;
+      if (e?.kind === 'orb') showArea(ctx, e.miracle, f.land, marks);
+    }
+    ctx.overlay((c) => {
+      camera.zoomEase.apply(c);
+      if (!camera.zoomEase.active) for (const [e, ramp, shade] of marks) drawOutline(c, e, ramp, shade, look(e));
+      if (arc) drawArc(c, shown[0].x, shown[0].y, shown[0].z, arc.v, arc.land, HAND.gravity, motion?.time ?? hand.time);
+    });
     // the hand goes over everything: queue an overlay that queues itself again, so it lands after
     // the overlays systems later in the order (ui) registered this frame
-    const tag = label(list);
-    if (visible) ctx.overlay((c) => c.overlay((c2) => drawTop(c2, drawn, shown, tag)));
+    const tag = label(list, arc ? null : hand.drop);
+    const tip = visible && !list.length && !aimed && hand.pose === 'hand-open';
+    if (visible) ctx.overlay((c) => c.overlay((c2) => { if (tip) drawTip(c2, drawn); drawTop(c2, drawn, shown, tag); }));
+  }
+
+  /** The circle miracle `m` would cover round `at`, with everything it would change outlined. */
+  function showArea(ctx, m, at, marks) {
+    const r = areaOf(m), ramp = MIRACLE_RAMP[m] ?? 'hand-glow';
+    circle.push(ctx.list, world, at.x, at.y, r, ramp, hand.time * 0.5);
+    let n = 0;
+    for (const e of world.query({ x: at.x, y: at.y, r })) {
+      if (n >= LIT_MAX) break;
+      if (affects(m, e, Math.hypot(e.x - at.x, e.y - at.y))) { marks.push([e, ramp, 7]); n++; }
+    }
+  }
+
+  /** Where letting go now would throw what is held: { v, land }, or null when it would only drop. */
+  function throwArc(from) {
+    if (hand.stowed || !from) { throwAim = null; return null; }
+    throwAim ??= { vsx: 0, vsy: 0 };
+    throwAim.vsx += (p.vsx - throwAim.vsx) * 0.3;
+    throwAim.vsy += (p.vsy - throwAim.vsy) * 0.3;
+    if (!releaseVelocity(p.vsx, p.vsy).thrown) return null;
+    const v = releaseVelocity(throwAim.vsx, throwAim.vsy);
+    if (!v.thrown) return null;
+    const land = predictLanding(from.x, from.y, from.z, v.vx, v.vy, v.vz, world.heightAt, HAND.gravity, world);
+    return land && { v, land };
   }
 
   return {
     update,
     draw,
+    takeOrb,
+    /** The entity a press would act on now, or null. */
+    get target() { return target(); },
     /** Live hand state (read-only for other systems): position, pose, heldId, held, stowed, load, hoverId, flights. */
     state: hand,
     launch,

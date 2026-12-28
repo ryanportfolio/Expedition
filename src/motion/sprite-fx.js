@@ -123,6 +123,20 @@ export function squashSprite(sprite, level) {
   });
 }
 
+/** Taller and narrower by a tenth: something snatched up. The feet stay on their row. */
+export function stretchSprite(sprite) {
+  return cached(sprite, 'x', () => {
+    const s = trim(sprite);
+    const w = s.w > 6 ? Math.min(s.w - 1, Math.round(s.w * 0.9)) : s.w, h = Math.max(s.h + 1, Math.round(s.h * 1.12));
+    const out = createSprite(w, h, Math.floor(((s.ax + 0.5) * w) / s.w), s.ay + (h - s.h));
+    for (let y = 0; y < h; y++) {
+      const sy = Math.floor(((y + 0.5) * s.h) / h);
+      for (let x = 0; x < w; x++) out.data[y * w + x] = s.data[sy * s.w + Math.floor(((x + 0.5) * s.w) / w)];
+    }
+    return out;
+  });
+}
+
 /**
  * Tree with its crown leaning: k = -1 left, 0 still, 1 right. Whole rows shift, so nothing tears:
  * the trunk and anchor stay, the crown moves 1 px, and the very top of a full tree 2 px.
