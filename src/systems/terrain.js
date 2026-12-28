@@ -26,7 +26,7 @@ import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
 import { VILLAGE } from '../village/config.js';
 import { createTerrainChunks } from '../terrain/cache.js';
-import { drawTerrain, prefetchTerrain } from '../terrain/pass.js';
+import { drawTerrain, glintStep, prefetchTerrain } from '../terrain/pass.js';
 
 /** True when the world holds a map: a fresh world is all zero with no sites, trees or rocks. */
 export function hasMap(world) {
@@ -101,12 +101,28 @@ export function create(game) {
     }
     return cache;
   };
+  // The ground as last drawn, kept while the view, the colours, the map and the glint step stay the same
+  // (most frames: the loop draws several a tick and the camera is usually still). It is only used when
+  // this pass is the first thing drawn, over the clear colour it was kept with.
+  const kept = { px: new Uint32Array(0), key: '', lut: null, cache: null };
+  const drawGround = (ctx, c) => {
+    const key = `${ctx.w},${ctx.h},${ctx.camX},${ctx.camY},${glintStep(game.clock.time)},${renderer.clearColor}`;
+    const alone = renderer.firstPass === pass;
+    if (alone && kept.key === key && kept.lut === ctx.lut && kept.cache === c) { ctx.buf.set(kept.px); return 0; }
+    const painted = drawTerrain(ctx, c, game.clock.time);
+    if (alone) {
+      if (kept.px.length !== ctx.buf.length) kept.px = new Uint32Array(ctx.buf.length);
+      kept.px.set(ctx.buf);
+      Object.assign(kept, { key, lut: ctx.lut, cache: c });
+    }
+    return painted;
+  };
   // Timed per frame: the window copy and any chunks painted for it (and the one prefetched).
   const pass = (ctx) => {
     syncRocks(); // before the renderer collects entity sprites, so a new map's rocks show at once
     const c = current();
     const t0 = performance.now();
-    if (!drawTerrain(ctx, c, game.clock.time)) prefetchTerrain(ctx, c, 1);
+    if (!drawGround(ctx, c)) prefetchTerrain(ctx, c, 1);
     stats.chunks = c.built;
     stats.paintMs = c.paintMs;
     stats.lastMs = performance.now() - t0;

@@ -45,6 +45,8 @@ export function createRenderer(game) {
      * compare a frame against the same frame with every sprite drawn. */
     cull: true,
     get view() { return view; },
+    /** The terrain pass that draws first, straight over the clear colour. */
+    get firstPass() { return terrainPasses[0]; },
     list,
     /** fn(ctx) runs after clear and before entities. Returns an unregister function. */
     addTerrainPass(fn) {
