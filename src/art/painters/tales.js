@@ -1,6 +1,9 @@
 // Tale painters: the people, animals and things of the little stories (src/tales/), the scroll that
 // marks one, the small pictures in their thought bubbles and the keepsakes they leave in the town.
 //
+// Everybody in a tale wears a red cap with a gold brim and bobble, which no villager does (the bride: a white
+// dress and a wreath of roses), so a player can pick them out of a crowd at any zoom.
+//
 // People are villagers in other clothes: the villager painter draws them and the cloth ramp is swapped,
 // so they walk and lift their arms like everyone else. Pure and deterministic; light from the upper
 // left; the usual dark outline. Anchors are the middle of the thing's feet.
@@ -25,8 +28,8 @@ function fromMap(rows, key, ax) {
 
 // ---- people ------------------------------------------------------------------------------------
 const LOOKS = {
-  farmer: { job: 'farmer', cloth: 'tile' }, mother: { job: 'idle' }, fisher: { job: 'idle', cloth: 'fire' },
-  keeper: { job: 'idle', cloth: 'bark', up: 1 }, lady: { job: 'idle', cloth: 'heal' }, bride: { job: 'worshipper' },
+  farmer: { job: 'idle', cloth: 'grain' }, mother: { job: 'idle' }, fisher: { job: 'idle', cloth: 'fire' },
+  keeper: { job: 'idle', cloth: 'bark', up: 1 }, lady: { job: 'idle', cloth: 'heal' }, bride: { job: 'worshipper', cloth: 'plaster', wreath: true },
   groom: { job: 'idle', cloth: 'ink', up: -3 }, red: { job: 'idle', cloth: 'tile', up: -1 }, green: { job: 'idle', cloth: 'copper' }, violet: { job: 'idle', cloth: 'lightning' },
   old: { job: 'idle', cloth: 'ui-parchment', white: true },
 };
@@ -40,15 +43,35 @@ function person({ look = 'red', pose = 'idle', frame = 0, facing = 'se', soot = 
     else if (L.white && i < s.w * 5 && (v === idx('ui-ink', 3) || v === idx('ui-ink', 4))) s.data[i] = CREAM;
     else if (soot && v >= idx('skin', 4) && v <= idx('skin', 7)) s.data[i] = v - 3;
   }
-  return s;
+  return pose === 'dead' ? s : capped(s, L);
+}
+/** Puts the cap on: over the top row of the head, wherever the pose holds it. */
+function capped(s, { wreath = false }) {
+  const hair = [idx('ui-ink', 3), idx('ui-ink', 4), CREAM, WHITE, idx('plaster', 5), SHADE];
+  let row = -1, x0 = 99, x1 = 0;
+  for (let y = 0; y < s.h && row < 0; y++) for (let x = 0; x < s.w; x++) if (hair.includes(get(s, x, y))) { row = y; x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+  if (row < 0) return s;
+  const up = 4, out = createSprite(s.w + 2, s.h + up, s.ax + 1, s.ay + up), mid = 1 + Math.round((x0 + x1) / 2), y = row + up;
+  stamp(out, s, 1, up);
+  if (wreath) {
+    for (let i = -2; i <= 2; i++) px(out, mid + i, y, idx('rose', i & 1 ? 7 : 5));
+    return trim(out);
+  }
+  const ink = [[-3, 0], [-3, 1], [3, 0], [3, 1], [-2, -1], [2, -1], [-1, -2], [0, -4], [1, -4], [-1, -3], [2, -3], [2, -2]];
+  for (const [i, j] of ink) if (!get(out, mid + i, y + j)) px(out, mid + i, y + j, INK);
+  for (let i = -2; i <= 2; i++) { px(out, mid + i, y, RED); px(out, mid + i, y + 1, i < 2 ? GOLDL : GOLD); }
+  for (let i = -1; i <= 1; i++) px(out, mid + i, y - 1, i < 0 ? idx('tile', 5) : RED);
+  px(out, mid, y - 2, RED); px(out, mid + 1, y - 2, REDD);
+  px(out, mid, y - 3, GOLDL); px(out, mid + 1, y - 3, GOLD);
+  return trim(out);
 }
 
-const KID = { h: idx('fire', 3), H: idx('fire', 2), s: idx('skin', 6), z: idx('skin', 4), R: idx('fire', 6), r: idx('fire', 5), n: idx('ui-ink', 3), t: idx('water', 6), k: idx('ink', 1) };
+const KID = { h: idx('fire', 3), H: idx('fire', 2), s: idx('skin', 6), z: idx('skin', 4), R: idx('fire', 6), r: idx('fire', 5), n: idx('ui-ink', 3), t: idx('water', 6), k: idx('ink', 1), c: RED, w: GOLDL, g: GOLDL };
 const KIDS = {
-  idle: ['hhhh./Hhss./Hhsz./.RRr./sRRrs/.n.n.'],
-  walk: ['hhhh./Hhss./Hhsz./.RRr./.RRs./n..n.', 'hhhh./Hhss./Hhsz./.RRr./.sRr./.nn..'],
-  cheer: ['hhhh.s/Hhss.s/shszs./.RRr../.RRr../.n.n..', 'hhhh../Hhss../Hhsz../sRRrs./.RRr../n..n..'],
-  cry: ['....../hhhh../Hhss../Hsszt./.RRs../.RRnnn', '....../hhhh../Hhsst./Hssz../.RRs.t/.RRnnn'],
+  idle: ['.ccw./gggg./Hhss./Hhsz./.RRr./sRRrs/.n.n.'],
+  walk: ['.ccw./gggg./Hhss./Hhsz./.RRr./.RRs./n..n.', '.ccw./gggg./Hhss./Hhsz./.RRr./.sRr./.nn..'],
+  cheer: ['.ccw../gggg.s/Hhss.s/shszs./.RRr../.RRr../.n.n..', '.ccw../gggg../Hhss../Hhsz../sRRrs./.RRr../n..n..'],
+  cry: ['.ccw../gggg../Hhss../Hsszt./.RRs../.RRnnn', '.ccw../gggg../Hhsst./Hssz../.RRs.t/.RRnnn'],
 };
 function child({ pose = 'idle', frame = 0, facing = 'se' } = {}) {
   const set = KIDS[pose] ?? KIDS.idle, s = finish(fromMap(set[frame % set.length], KID, 2));

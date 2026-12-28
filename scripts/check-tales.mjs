@@ -91,7 +91,7 @@ const PLAY = {
     home: (g, t) => put(g, t.cast.child, t.cast.mother.x + 1, t.cast.mother.y),
     catch: (g, t) => put(g, t.cast.child, t.cast.mother.x + 1.5, t.cast.mother.y, { x: -3, y: 0 }),
     nanny: (g, t, c) => (((p) => g.world.move(c.giant, p.x, p.y))(c.spot({ near: 14, far: 24, room: 2 })), g.systems.creature.debug.candidateFilter = (o) => o.key === 'idle:none', put(g, t.cast.child, c.giant.x + 1, c.giant.y)),
-    air: (g, t) => put(g, t.cast.child, t.cast.child.x, t.cast.child.y, { x: 6, y: 0 }),
+    air: (g, t) => put(g, t.cast.child, t.cast.child.x, t.cast.child.y, { x: 8, y: 0 }),
     swim: (g, t, c) => { const w = c.shore().water; put(g, t.cast.child, w.x, w.y); },
     scared: (g, t) => cast(g, 'lightning', t.cast.child),
   },
@@ -102,21 +102,21 @@ const PLAY = {
     gift: (g, t, c) => { const l = c.nearestLand(c.rival.x + 5, c.rival.y); put(g, t.cast.goose, l.x, l.y); },
   },
   stones: {
-    seven: (g, t) => { for (let i = 0; i < 40 && !t.ended; i++) { t.tries = 0; put(g, t.cast.ball, t.x, t.y, dir({ x: t.d.x + (i % 5 - 2) * 0.02, y: t.d.y }, 8 + (i % 4))); run(g, 9); } },
-    few: (g, t) => { for (let i = 0; i < 4; i++) { put(g, t.cast.ball, t.x, t.y, dir({ x: -t.d.x, y: -t.d.y }, 5)); run(g, 9); } },
+    many: (g, t) => { for (let i = 0; i < 40 && !t.ended; i++) { t.tries = 0; put(g, t.cast.ball, t.x, t.y, dir({ x: t.d.x + (i % 5 - 2) * 0.02, y: t.d.y }, 8 + (i % 4))); run(g, 9); } },
+    few: (g, t) => { for (let i = 0; i < 5; i++) { put(g, t.cast.ball, t.x, t.y, dir({ x: -t.d.x, y: -t.d.y }, 5)); run(g, 9); } },
     person: (g, t) => put(g, t.cast.keeper, t.x + t.d.x * 4, t.y + t.d.y * 4, dir(t.d, 6)),
   },
   wedding: {
     rain: (g, t) => cast(g, 'rain', t), dance: (g, t) => cast(g, 'heal', t), fast: (g, t) => cast(g, 'lightning', t),
     tree: (g, t) => put(g, g.world.query({ kind: 'tree' })[0], t.x + 1, t.y + 1),
-    swap: (g, t) => put(g, t.cast.groom, t.x, t.y, { x: 6, y: 0 }),
+    swap: (g, t) => put(g, t.cast.groom, t.x, t.y, { x: 8, y: 0 }),
   },
   hut: {
     moved: (g, t) => { const r = t.cast.rock; put(g, r, r.x + t.d.x, r.y + t.d.y); },
     view: (g, t, c) => { const s = c.spot({ near: 12, far: 25 }); put(g, t.cast.hut, s.x, s.y); },
     bump: (g, t) => run(g, 150, () => t.ended),
     flat: (g, t) => put(g, t.cast.rock, t.x, t.y),
-    dropped: (g, t) => put(g, t.cast.hut, t.x, t.y, { x: 5, y: 0 }),
+    dropped: (g, t) => put(g, t.cast.hut, t.x, t.y, { x: 8, y: 0 }),
     burnt: (g, t) => cast(g, 'fire', t.cast.hut),
   },
   friend: {
@@ -127,10 +127,9 @@ const PLAY = {
   boat: {
     saved: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y),
     town: (g, t, c) => put(g, t.cast.boat, home(c).x, home(c).y),
-    crash: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y, { x: (t.sand.x - t.x) * 1.2, y: (t.sand.y - t.y) * 1.2 }),
-    sunk: (g, t) => put(g, t.cast.boat, t.x, t.y, { x: (t.x - t.sand.x) * 0.6, y: (t.y - t.sand.y) * 0.6 }),
+    crash: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y, { x: (t.sand.x - t.x) * 1.8, y: (t.sand.y - t.y) * 1.8 }),
+    sunk: (g, t) => put(g, t.cast.boat, t.x, t.y, { x: (t.x - t.sand.x) * 1.8, y: (t.y - t.sand.y) * 1.8 }),
     burnt: (g, t) => cast(g, 'fire', t.cast.boat),
-    gone: (g, t) => run(g, 130, () => t.ended),
   },
 };
 for (const story of STORIES) {
@@ -163,6 +162,48 @@ for (const story of STORIES) {
     check(!T.live.some((o) => o.id === story.id) && !game.world.query({ kind: 'guest' }).some((e) => e.tale === story.id && !e.leaving && !e.held), `${story.id} ${name}: everyone has gone home`);
     check(game.seen['tale-done'].filter((d) => d.id === story.id).length === 1 && game.state.tales.done.some((d) => d.id === story.id), `${story.id} ${name}: it stays told`);
   }
+}
+
+// ---- near counts, late by a breath counts, and nothing is lost for good
+{
+  const go = (id, seed = 3) => { const g = newGame({ seed }), T = g.systems.tales, t = T.start(id); T.begin(id); run(g, 0.2); return { g, T, t, c: T.director.stage }; };
+  const ends = (o, name, what, secs = 12) => { run(o.g, secs, () => o.t.ended); check(o.t.ended === name, `${what}: "${name}" (got ${o.t.ended})`); };
+  let o = go('child');
+  const m = o.t.cast.mother, side = [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, -3]].find(([x, y]) => o.c.walkable(m.x + x, m.y + y));
+  const mx = m.x, my = m.y;
+  put(o.g, o.t.cast.child, m.x + side[0], m.y + side[1]);
+  ends(o, 'home', 'set down four tiles from his mother');
+  check(Math.hypot(m.x - mx, m.y - my) > 0.3, 'she runs to meet him');
+  o = go('child'); put(o.g, o.t.cast.child, o.t.cast.mother.x + 2.2, o.t.cast.mother.y, { x: 3.5, y: 0 });
+  ends(o, 'home', 'a hand that was not quite still is no cruelty');
+  o = go('sheep'); { const { t } = o, reach = t.far - 1 - 1.3, v = Math.sqrt((reach * 36) / 2); put(o.g, t.cast.sheep, t.x + t.d.x, t.y + t.d.y, dir(t.d, v * 0.86)); }
+  ends(o, 'win', 'a sheep that falls just short paddles over');
+  o = go('goose'); put(o.g, o.g.world.spawn('grain', { x: o.t.x + 9, y: o.t.y, amount: 40, grabbable: true, carriedBy: null }), o.t.x + 5.5, o.t.y);
+  ends(o, 'fed', 'grain five tiles from the picnic is near enough for the goose');
+  o = go('goose'); {
+    const { g, t } = o, bag = g.world.spawn('grain', { x: t.x + 6, y: t.y, amount: 40, grabbable: true, carriedBy: null });
+    g.systems.hand.launch(bag, -4, 0, 9, true);
+    const a = t.a; run(g, 0.3);
+    check(t.a === a, 'the goose stands still while grain is on its way');
+  }
+  o = go('friend'); for (let i = 0; i < 3; i++) { put(o.g, o.t.cast[`stone${i}`], o.t.x + 3, o.t.y, { x: -1, y: 0 }); run(o.g, 1); }
+  ends(o, 'friend', 'stones let go three tiles off roll into place');
+  o = go('boat'); put(o.g, o.t.cast.boat, o.t.sand.x + (o.t.x - o.t.sand.x) * 0.6, o.t.sand.y + (o.t.y - o.t.sand.y) * 0.6);
+  ends(o, 'saved', 'a boat set down in the shallows rows the last bit');
+  o = go('wedding'); cast(o.g, 'rain', { x: o.t.x + 4.8, y: o.t.y });
+  ends(o, 'rain', 'rain beside the wedding wets the wedding');
+  // the candle is out while the sheep is in the air
+  o = go('sheep'); o.t.left = 0.2; put(o.g, o.t.cast.sheep, o.t.x + o.t.d.x, o.t.y + o.t.d.y, dir(o.t.d, 12)); run(o.g, 0.5);
+  ends(o, 'win', 'late by a breath still counts');
+  // the candle is out while the child is in the hand: they wait for it, but not for ever
+  o = go('child'); o.t.left = 0.2; o.t.cast.child.held = true; o.g.systems.hand.state.held = [o.t.cast.child.id];
+  run(o.g, 6); check(!o.t.ended, 'nobody packs up while the child is in the hand');
+  run(o.g, 8); check(o.t.ended === 'missed', 'but not for ever');
+  o = go('wedding'); o.t.left = 0.1; run(o.g, 4);
+  check(o.t.ended === 'missed' && o.g.seen['tale-done'].length === 0, 'a wedding nobody helped is put off');
+  run(o.g, 1); const T = o.T.director; for (const t of T.live) { t.ended = 'missed'; t.after = 0; }
+  run(o.g, 1); check(T.start('wedding'), 'it comes round again'); T.begin(T.live.find((t) => t.id === 'wedding'));
+  check(T.speech.some((s) => s.line.startsWith('We waited')), 'with another word on the bride\'s lips');
 }
 
 // ---- things that go missing
@@ -206,7 +247,7 @@ for (const story of STORIES) {
 // ---- saved in the middle and put back
 {
   const a = newGame({ seed: 11 }), A = a.systems.tales;
-  for (const [id, act] of [['sheep', 'win'], ['stones', 'seven'], ['friend', 'friend']]) { const t = A.start(id); A.begin(id); PLAY[id][act](a, t, A.director.stage); run(a, 20); }
+  for (const [id, act] of [['sheep', 'win'], ['stones', 'many'], ['friend', 'friend']]) { const t = A.start(id); A.begin(id); PLAY[id][act](a, t, A.director.stage); run(a, 20); }
   const child = A.start('child'), hut = A.start('hut');
   A.begin('child');
   run(a, 12);

@@ -8,7 +8,7 @@ import { rgba } from '../render/buffer.js';
 import { createCircle, drawArc } from '../hand/aim.js';
 import { drawOutline } from '../hand/draw.js';
 import { HAND } from '../hand/tunables.js';
-import { freeView } from './frame.js';
+import { freeView, panels, under } from './frame.js';
 import { PAPER, INK, GOLD, CLAY, RED, LINE, rect, round, disc, px, text, textWidth, wrap, icon, iconSize, picture } from '../ui/theme.js';
 
 /** Where a bubble may move to uncover something: share of its width to a side, px up. */
@@ -78,6 +78,15 @@ export function createTaleDraw(game, director) {
       }
     }
   }
+  /** A round of soft light on the ground, in flat rings like the lamps' (src/render/light.js). */
+  function glow({ buf, w, h }, vx, vy, lamps) {
+    for (let j = -10; j <= 10; j++) for (let i = -20; i <= 20; i++) {
+      const n = Math.ceil((1 - Math.hypot(i / 20, j / 10)) * 4), x = vx + i, y = vy + j;
+      if (n <= 0 || x < 0 || y < 0 || x >= w || y >= h) continue;
+      const p = y * w + x, v = buf[p], a = n * lamps;
+      buf[p] = (0xff000000 | (Math.min(255, ((v >>> 16) & 255) + 7 * a) << 16) | (Math.min(255, ((v >>> 8) & 255) + 21 * a) << 8) | Math.min(255, (v & 255) + 30 * a)) >>> 0;
+    }
+  }
   // Bubbles are drawn into a small sheet first and put on the view in whole steps, so letters and
   // pictures keep their size on screen when the player zooms all the way out.
   let sheet = { buf: new Uint32Array(0), w: 0, h: 0 };
@@ -88,6 +97,9 @@ export function createTaleDraw(game, director) {
     paint(sheet);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = sheet.buf[y * w + x]; if (v) rect(ctx, x0 + x * k, y0 + y * k, k, k, v); }
   }
+  let cover = []; // the panels, this frame
+  /** Is the head of somebody drawn at view point q out of sight: past the view's edge or under a panel? */
+  const hidden = (e, q, k) => { const y = q.vy - (e.sprite?.ay ?? 10) / 2; return q.vx < 2 || q.vx > k.w - 2 || y < 2 || y > k.h - 2 || under({ x0: q.vx - 2, x1: q.vx + 2, y0: y - 2, y1: y + 2 }, cover); };
   let free = { x0: 2, y0: 2, x1: 0, y1: 0 }; // the part of the view no panel covers, this frame
   const zoom = () => (display.scale <= 2 ? 2 : 1);
   const WICK = 14, OVER = 12, TAIL = 6; // room for the candle: beside and above the paper; and for the tail
@@ -98,13 +110,19 @@ export function createTaleDraw(game, director) {
     const place = (dx, up) => {
       const tail = Math.max(7, Math.min(w - 8, Math.round(w / 2 - dx)));
       const x = Math.max(free.x0, Math.min(free.x1 - W * k, vx - tail * k)), y = Math.max(free.y0 - OVER * k, Math.min(free.y1 - H * k, vy - H * k - up));
+      // no room over the head: the bubble stands beside it instead, on a short line
+      if (vy - (y + H * k) < -8) {
+        const right = vx + 16 * k + W * k < free.x1;
+        return { x: right ? vx + 16 * k : Math.max(2, vx - 16 * k - W * k), y, tail: 0, up: 0, side: right ? 1 : -1 };
+      }
       return { x, y, tail: Math.max(5, Math.min(w - 6, Math.round((vx - x) / k))), up: vy - H * k - y };
     };
     let best = null, bad = Infinity;
-    for (const [dx, up] of avoid.length ? ASIDE : [[0, 0]]) {
+    for (const [dx, up] of avoid.length || cover.length ? ASIDE : [[0, 0]]) {
       const p = place(dx * w, up * k);
       let cost = up * 2 + Math.abs(dx) * 20;
       for (const r of avoid) cost += Math.max(0, Math.min(p.x + W * k, r.x1) - Math.max(p.x, r.x0)) * Math.max(0, Math.min(p.y + (OVER + h) * k, r.y1) - Math.max(p.y + OVER * k, r.y0));
+      for (const r of cover) cost += 2 * Math.max(0, Math.min(p.x + W * k, r.x1) - Math.max(p.x, r.x0)) * Math.max(0, Math.min(p.y + H * k, r.y1) - Math.max(p.y + OVER * k, r.y0));
       if (cost < bad) { bad = cost; best = p; }
     }
     const { x, y, tail } = best;
@@ -115,10 +133,11 @@ export function createTaleDraw(game, director) {
       round(c, 0, y0, w, h, 4, INK[1]);
       round(c, 1, y0 + 1, w - 2, h - 2, 3, PAPER[7]);
       rect(c, 3, y0 + h - 2, w - 6, 1, PAPER[5]);
-      for (let i = 0; i < 5; i++) { const q = 4 - i; rect(c, tail - q, y0 + h - 1 + i, q * 2 + 1, 1, INK[1]); if (q > 0) rect(c, tail - q + 1, y0 + h - 1 + i, q * 2 - 1, 1, PAPER[7]); }
+      if (tail) for (let i = 0; i < 5; i++) { const q = 4 - i; rect(c, tail - q, y0 + h - 1 + i, q * 2 + 1, 1, INK[1]); if (q > 0) rect(c, tail - q + 1, y0 + h - 1 + i, q * 2 - 1, 1, PAPER[7]); }
       paint(c, 0, y0);
       if (share !== null) candle(c, w + 3, y0 + h - 2, share, T);
     }, x, y);
+    if (best.side) for (let q = 5 * k; q < 16 * k; q += 4) rect(ctx, vx + q * best.side, vy + 4, 2, k, INK[1]);
     if (best.up > 0) for (let q = 0; q < best.up; q += 4) rect(ctx, vx, vy - q - 2, k, 2, INK[1]); // a lifted bubble hangs on a dotted line
   }
   function pictures(ctx, vx, vy, list, o) {
@@ -171,6 +190,12 @@ export function createTaleDraw(game, director) {
       if (e.flat) e.sortDepth = e.x + e.y - 1.2;
     }
     if (game.state.screen !== 'play') return;
+    // after dark each of them stands in a little light of their own
+    const lamps = game.renderer.light?.now?.lamps ?? 0;
+    if (lamps > 0.05) for (const e of c.folk) if (e.kind === 'guest' && c.live(e) && !e.held && !e.airborne) {
+      const p = at(e);
+      ctx.list.push({ x: p.x, y: p.y, z: world.heightAt(p.x, p.y), id: -4, sortDepth: p.x + p.y - 0.9, draw: (k, vx, vy) => glow(k, vx, vy, lamps) });
+    }
     const shows = [];
     let ring = 0;
     for (const t of director.live) {
@@ -188,7 +213,7 @@ export function createTaleDraw(game, director) {
       if (v.ring && ring < circles.length) circles[ring++].push(ctx.list, world, v.ring.x, v.ring.y, v.ring.r + Math.sin(T * 4) * 0.12, v.want === 'rain' ? 'water' : 'hand-glow', T * 0.6);
     }
     ctx.overlay((k) => {
-      if (director.live.length || director.speech.length) free = freeView(game);
+      if (director.live.length || director.speech.length) { free = freeView(game); cover = panels(game); }
       for (const t of director.live) if (t.scroll?.sprite) { // it keeps its own light, at night too
         const p = at(t.scroll), q = k.toView(p.x, p.y, p.z);
         k.blit(t.scroll.sprite, q.vx, q.vy, false, game.renderer.lut);
@@ -218,7 +243,7 @@ export function createTaleDraw(game, director) {
         for (const [e, list, over] of v.bubbles ?? []) {
           if (!c.live(e) || said(e)) continue;
           const p = at(e), q = k.toView(p.x, p.y, p.z);
-          if (q.vx < -20 || q.vx > k.w + 20 || q.vy < 0 || q.vy > k.h + 40) continue;
+          if (hidden(e, q, k)) continue; // a bubble without its person points at nobody
           const tip = q.vy - top(e) + 1, roof = over ? Math.min(tip, k.toView(over.x, over.y, world.heightAt(over.x, over.y)).vy - 4) : tip;
           for (let y = roof; y < tip - 2; y += 4) rect(k, q.vx, y, zoom(), 2, INK[1]);
           pictures(k, q.vx, roof, list, { share: lit ? null : share, T, avoid: e.kind === 'guest' && !e.running ? scene(k, t, e) : [] });
@@ -226,12 +251,12 @@ export function createTaleDraw(game, director) {
         }
         if (!lit && who) {
           const p = at(who), q = k.toView(p.x, p.y, p.z);
-          if (q.vx > 0 && q.vx < k.w && q.vy > 0 && q.vy < k.h) onSheet(k, 12, 28, zoom(), (o) => candle(o, 1, 25, share, T), q.vx + 9, q.vy - 26 * zoom());
+          if (!hidden(who, q, k)) onSheet(k, 12, 28, zoom(), (o) => candle(o, 1, 25, share, T), q.vx + 9, q.vy - 26 * zoom());
         }
       }
       for (const s of director.speech) {
         const p = at(s.e), q = k.toView(p.x, p.y, p.z), t = director.live.find((o) => o.id === s.e.tale);
-        if (q.vx > -10 && q.vx < k.w + 10 && q.vy > 0 && q.vy < k.h + 40) words(k, q.vx, q.vy - top(s.e) + 1, s.line, { avoid: t ? scene(k, t, s.e) : [] });
+        if (!hidden(s.e, q, k)) words(k, q.vx, q.vy - top(s.e) + 1, s.line, { avoid: t ? scene(k, t, s.e) : [] });
       }
       for (const f of director.floats) {
         if (f.lag > 0) continue;

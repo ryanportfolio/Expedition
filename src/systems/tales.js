@@ -26,7 +26,7 @@ export function create(game) {
       if (r) game.camera.glideTo(r.x, r.y, r.z);
       const t = director.live.find((o) => o.id === id);
       if (!t) return;
-      if (t.id !== 'child' || !t.on) { director.show(t); return; }
+      if (!t.on || t.id !== 'child') { director.show(t); return; }
       const f = director.focus(t); // the child is what the marker shows
       game.camera.glideTo(f.x, f.y, game.world.heightAt(f.x, f.y));
     },
