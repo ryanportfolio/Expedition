@@ -20,12 +20,13 @@ import * as creature from './systems/creature.js';
 import * as hand from './systems/hand.js';
 import * as miracles from './systems/miracles.js';
 import * as alignment from './systems/alignment.js';
+import * as tales from './systems/tales.js';
 import * as ui from './systems/ui.js';
 import * as audio from './systems/audio.js';
 
 /** Fixed system update and draw order (spec). */
-export const SYSTEM_ORDER = ['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'ui', 'audio'];
-const MODULES = { terrain, village, creature, hand, miracles, alignment, ui, audio };
+export const SYSTEM_ORDER = ['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'tales', 'ui', 'audio'];
+const MODULES = { terrain, village, creature, hand, miracles, alignment, tales, ui, audio };
 
 /** The browser's localStorage, or null: reading it throws where the page may not store anything. */
 function browserStore() {

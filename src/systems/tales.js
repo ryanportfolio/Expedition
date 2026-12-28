@@ -1,0 +1,28 @@
+// Tales: small stories that happen on the island and can be played kindly, cruelly or otherwise, with the
+// hand, the miracles and the giant. src/tales/director.js runs them, stories.js holds them, draw.js draws
+// them. Inert until play has begun (game.state.screen 'play') with the village set up.
+//
+// API: start(id) hangs that tale's scroll now, live (the tales on stage), badges(L, layer) and
+// paintBadge(c, badge, hot) for the interface's round markers, visit(id) glides the view to a tale.
+import { createDirector } from '../tales/director.js';
+import { createTaleDraw } from '../tales/draw.js';
+
+export function create(game) {
+  const director = createDirector(game), view = createTaleDraw(game, director);
+  return {
+    update: director.update,
+    draw: view.draw,
+    director,
+    start: director.start,
+    begin(id) { const t = director.live.find((o) => o.id === id); if (t) director.begin(t); },
+    get live() { return director.live; },
+    badges: view.badges,
+    paintBadge: view.paintBadge,
+    visit(id) {
+      const t = director.live.find((o) => o.id === id);
+      if (!t) return;
+      const f = director.focus(t);
+      game.camera.glideTo(f.x, f.y, game.world.heightAt(f.x, f.y));
+    },
+  };
+}

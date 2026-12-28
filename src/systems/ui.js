@@ -198,6 +198,7 @@ export function create(game) {
         if (side) L.edges.push({ who, side, rect: P.edgeRect(L, side, who, rows[side]++) });
       }
     }
+    L.tales = [];
     // the advisors, one under the other; one with no room above the giant's card waits
     L.advice = { ...L.advice, lamb: null, crow: null };
     if (playing()) {
@@ -224,6 +225,7 @@ export function create(game) {
         while (taken.some((r) => overlaps(e.rect, r))) e.rect.y += 1;
         taken.push({ ...e.rect, h: e.rect.h + 4 });
       }
+      L.tales = game.systems.tales?.badges?.(L, layer) ?? [];
     }
     return L;
   }
@@ -238,6 +240,7 @@ export function create(game) {
     const out = [{ id: 'pause', rect: L.pause }, { id: 'sound', rect: L.sound }];
     for (const w of ['lamb', 'crow']) if (L.advice[w]?.box) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
+    for (const b of L.tales) out.push({ id: `tale:${b.id}`, rect: b.rect });
     miracles().forEach((m, i) => out.push({ id: `miracle:${m}`, rect: L.miracleSlots[i] }));
     if (L.tray) BUILD_KINDS.forEach((k, i) => out.push({ id: `build:${k}`, rect: L.buildSlots[i] }));
     if (village()) out.push({ id: 'tray', rect: withRibbon(L.build) });
@@ -249,7 +252,7 @@ export function create(game) {
   const hitAt = (L, p) => (p ? hits(L).find((h) => contains(h.rect, p.x, p.y))?.id ?? null : null);
   function onPanel(L, p) {
     if (!p) return false;
-    return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y))
+    return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y)) || L.tales.some((b) => contains(b.rect, p.x, p.y))
       || ['lamb', 'crow'].some((w) => L.advice[w] && ((L.advice[w].box && contains(L.advice[w].box, p.x, p.y)) || contains(L.advice[w].face, p.x, p.y)));
   }
   const overPanel = () => playing() && onPanel(currentLayout(), pointer());
@@ -428,6 +431,7 @@ export function create(game) {
     else if (what === 'sound') game.systems.audio?.toggleMute?.();
     else if (what === 'hide') guide.dismiss(arg);
     else if (what === 'go') travel(arg);
+    else if (what === 'tale') game.systems.tales.visit(arg);
     else if (what === 'goal') travel('rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);
@@ -546,6 +550,7 @@ export function create(game) {
     const it = e ?? b, key = it ? `${it.kind}${it.id}` : '';
     if (key !== look.key) look = { key, since: time };
     if (!it || time - look.since < LOOK_DELAY) return null;
+    if (it.tip) return { title: it.tip[0], text: it.tip[1] }; // a keepsake of a tale
     if (it.kind === 'creature') return giantTip();
     if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: `${words} Drag it where you want it.` } : null; }
     if (it.kind === 'villager') return it.owner === 'player' ? { title: JOB[it.job] ?? 'Villager', text: it.byHand ? 'You gave them this job. Shake them to take it back.' : 'Drag to lift. Set them down at a workplace to give them its job.' } : { title: 'One of theirs', text: 'Whatever you do to them, their village will hear of it.' };
@@ -584,6 +589,7 @@ export function create(game) {
     P.drawButton(c, L.pause, 'pause', hot === 'pause');
     P.drawButton(c, L.sound, v.muted ? 'mute' : 'sound', hot === 'sound');
     for (const e of L.edges) P.drawEdge(c, e.rect, e.side, e.who, hot === `go:${e.who}`);
+    for (const b of L.tales) game.systems.tales.paintBadge(c, b, hot === `tale:${b.id}`);
     for (const w of ['lamb', 'crow']) if (L.advice[w]) P.drawAdvice(c, w, L.advice[w], hot === `hide:${w}`);
     if (L.want && v.want) P.drawWant(c, L.want, v.want, hot === 'want');
     if (L.giant && v.giant) P.drawGiant(c, L, v.giant, hot === 'giant');
@@ -627,7 +633,7 @@ export function create(game) {
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, L.tales, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb]);
       paint = (c) => {
         base.play = paintPlay(c, L, v, hot, tip);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }

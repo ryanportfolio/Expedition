@@ -1,0 +1,116 @@
+// Tales scenario: the little stories (src/tales/) as a player meets them. Boots like play, waits for the
+// first scroll, opens it with the hand, throws the sheep past the flag with real pointer input, carries the
+// lost child home, follows a round marker to a tale out of sight, brings rain to the wedding with an orb from
+// its card, and takes a picture of every scene while it shows what it wants. Every ending of every tale is
+// checked in scripts/check-tales.mjs.
+export default async function tales(t, game) {
+  const { world, events, camera, input } = game;
+  const s = input.synth, p = input.pointer, T = game.systems.tales, ui = game.systems.ui, hand = game.systems.hand.state;
+  const tick = () => t.step(game.clock.step);
+  const done = [];
+  events.on('tale-done', (e) => done.push(e));
+  game.debug.installPlayBootstrap();
+  game.state.screen = 'title';
+  ui.start();
+  t.step(1);
+  t.assert(game.state.tales.open.length === 0, 'no tale hangs over the first minute');
+  t.step(90);
+  const first = T.live[0];
+  t.assert(first?.id === 'sheep' && first.scroll, `the first scroll is the sheep's (${first?.id})`);
+  if (!first) return;
+
+  const middle = (e) => { const v = camera.worldToView(e.x, e.y, e.z); return { sx: v.sx, sy: v.sy - Math.floor((e.sprite?.ay ?? 8) / 2) }; };
+  const look = (x, y) => { camera.centerOn(x, y, world.heightAt(x, y)); tick(); };
+  /** Presses on e; true when the hand then holds it. */
+  const take = (e) => {
+    for (let i = 0; i < 4; i++) {
+      const q = middle(e);
+      s.move(q.sx, q.sy); tick();
+      const r = middle(e);
+      s.move(r.sx, r.sy); s.down(0); tick();
+      if (hand.heldId === e.id || !world.get(e.id)) return true;
+      s.up(0); t.step(0.4);
+    }
+    return false;
+  };
+  const glide = (x, y, n = 15) => { const a = { x: p.sx, y: p.sy }, b = camera.worldToView(x, y, world.heightAt(x, y)); for (let i = 1; i <= n; i++) { s.move(Math.round(a.x + ((b.sx - a.x) * i) / n), Math.round(a.y + ((b.sy - a.y) * i) / n)); tick(); } };
+
+  // ---- the scroll, then the throw
+  look(first.x + first.d.x * 3.5, first.y + first.d.y * 3.5);
+  await t.shot('scroll');
+  t.assert(take(first.scroll), 'the hand reaches the scroll');
+  s.up(0); tick();
+  t.assert(first.on && !first.scroll && T.director.speech.length === 1, 'the scroll opens and the farmer speaks');
+  t.assert(hand.held.length === 0, 'nothing stays in the hand');
+  await t.shot('hello');
+  t.step(6);
+  await t.shot('sheep');
+  t.assert(take(first.cast.sheep) && hand.heldId === first.cast.sheep.id, 'the hand holds the sheep');
+  t.step(0.3);
+  const side = Math.sign(first.d.x - first.d.y);
+  for (let i = 0; i < 4; i++) { s.move(p.sx + side * 24, p.sy); tick(); }
+  s.up(0);
+  t.step(1.3);
+  t.assert(done.at(-1)?.id === 'sheep' && done.at(-1).kind === 'kind', `thrown past the flag (${JSON.stringify(done.at(-1))})`);
+  await t.shot('sheep-end');
+
+  // ---- the child, home
+  const child = T.start('child');
+  t.assert(child, 'there is room for the lost child');
+  T.begin('child');
+  look(child.cast.mother.x, child.cast.mother.y);
+  t.step(6);
+  await t.shot('child-mother');
+  look(child.cast.child.x, child.cast.child.y);
+  await t.shot('child');
+  t.assert(take(child.cast.child) && hand.heldId === child.cast.child.id, 'the hand holds the child');
+  look(child.cast.mother.x, child.cast.mother.y);
+  glide(child.cast.mother.x + 0.8, child.cast.mother.y + 0.8);
+  t.step(0.5);
+  await t.shot('child-carried');
+  s.up(0);
+  t.step(1);
+  t.assert(done.at(-1)?.id === 'child' && done.at(-1).kind === 'kind', `carried home (${JSON.stringify(done.at(-1))})`);
+  t.step(12);
+
+  // ---- a tale out of sight has a marker that travels to it
+  const wed = T.start('wedding');
+  t.assert(wed, 'there is room for a wedding');
+  T.begin('wedding');
+  look(wed.x + 40, wed.y - 10);
+  const badge = ui.layout().tales.find((b) => b.id === 'wedding');
+  t.assert(badge, 'a marker points to the wedding');
+  await t.shot('marker');
+  if (badge) {
+    const q = ui.toView(badge.rect.x + 12, badge.rect.y + 12);
+    s.move(q.sx, q.sy); s.down(0); s.up(0);
+    t.step(2);
+    const v = camera.worldToView(wed.x, wed.y, world.heightAt(wed.x, wed.y));
+    t.assert(v.sx > 0 && v.sx < game.display.w && v.sy > 0 && v.sy < game.display.h, 'pressing it brings the wedding into view');
+  }
+  look(wed.x, wed.y);
+  t.step(6);
+  await t.shot('wedding');
+  game.state.power = 60;
+  const slot = ui.hits().find((h) => h.id === 'miracle:rain').rect, c = ui.toView(slot.x + 10, slot.y + 8);
+  s.move(c.sx, c.sy); s.down(0); tick();
+  glide(wed.x + 0.5, wed.y + 0.5);
+  t.step(0.5);
+  s.up(0);
+  t.step(2.5);
+  t.assert(done.at(-1)?.id === 'wedding' && done.at(-1).kind === 'kind', `rain for luck (${JSON.stringify(done.at(-1))})`);
+  await t.shot('wedding-end');
+
+  // ---- the rest, as they show what they want
+  for (const id of ['goose', 'stones', 'hut', 'friend', 'boat']) {
+    const run = T.live.find((o) => o.id === id) ?? T.start(id);
+    if (!t.assert(run, `there is room for ${id}`)) continue;
+    T.begin(id);
+    const k = run.d ? 4 : 0;
+    look(run.x + (run.d?.x ?? 0) * k, run.y + (run.d?.y ?? 0) * k);
+    t.step(6);
+    const shown = run.def.show(T.director.stage, run);
+    t.assert(!run.ended && shown.bubbles?.length > 0, `${id} shows what it wants`);
+    await t.shot(id);
+  }
+}

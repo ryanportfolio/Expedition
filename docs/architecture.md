@@ -71,7 +71,7 @@ The mouse wheel steps the scale through 2, 3, 4 and 6 device pixels per game pix
 
 ## Systems
 
-Each `src/systems/<name>.js` exports `create(game)` and returns `{ update(dt), draw(ctx) }`. Systems run in this fixed order for both update and draw: terrain, village, creature, hand, miracles, alignment, ui, audio.
+Each `src/systems/<name>.js` exports `create(game)` and returns `{ update(dt), draw(ctx) }`. Systems run in this fixed order for both update and draw: terrain, village, creature, hand, miracles, alignment, tales, ui, audio.
 
 `update` runs on sim ticks and must not touch the DOM, the canvas or `window`, because node checks import and run it. `draw(ctx)` runs once per rendered frame with the draw context below.
 
@@ -87,6 +87,7 @@ Each system keeps its internals in a folder of the same name under `src/` (`src/
 | `hand.js` | The player's hand: outlines what a press would take (`target`), grab, carry, drop and throw with arcs and shadows, shows the job or store a drop leads to, takes a miracle orb straight from its card (`takeOrb(miracle, pointer)`), stroke, slap and tether the creature. |
 | `miracles.js` | Orbs on the temple pedestals; rain, fire, heal and lightning cast when an orb is dropped or thrown, paid from worship power. |
 | `alignment.js` | Good or evil alignment from the player's acts, the palette LUT that follows it, and the rival village's belief meter that converts it and wins the game. |
+| `tales.js` | Small stories on the island (`src/tales/`): somebody with a glowing scroll shows in pictures what is wrong, and the hand, the miracles or the giant can settle it kindly, cruelly or oddly. `stories.js` holds the eight tales and every ending, `director.js` decides when one comes and pays out, `stage.js` finds open ground and moves the cast, `draw.js` draws. State in `game.state.tales` (`open`, `done`, `total`, `best`); events `tale-open`, `tale-begin`, `tale-done { id, kind, line }`. The first comes about 90 s into play, at most two are open at once, and an ignored one packs up by itself. |
 | `ui.js` | Title, panels, advisors, tips, pause menu and win card on the interface layer (`src/ui/layer.js`), a second canvas that keeps its size at every zoom and redraws only on change. The thought bubble, building ghost and advisors' arrows are drawn into the game view. |
 | `audio.js` | Synthesized WebAudio sound effects for game events; volume from `game.settings.volume`, M mutes. |
 

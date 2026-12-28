@@ -216,6 +216,51 @@ export const SOUNDS = {
       osc(ctx, swell(ctx, dest, t + 0.3, { rise: 0.9, peak: 0.08, end: 2.2 }), t, 2.6, 'sine', 784);
     },
   },
+
+  /** A scroll appears: two soft bells, the second higher. */
+  'tale-open': {
+    duration: () => 1.4,
+    play(ctx, dest) {
+      const t = ctx.currentTime;
+      for (const [f, at, peak] of [[587.3, 0, 0.2], [880, 0.16, 0.22], [1760, 0.16, 0.04]]) osc(ctx, env(ctx, dest, t + at, { attack: 0.008, peak, end: 1.1 }), t + at, 1.1, 'sine', f);
+    },
+  },
+
+  /** A tale ends: a skipping rise to a held chord, or (intensity 0) three plucks that fall over. */
+  'tale-done': {
+    duration: () => 1.8,
+    play(ctx, dest, { intensity = 1 } = {}) {
+      const t = ctx.currentTime, up = intensity >= 0.5;
+      const notes = up ? [[392, 0, 0.3], [494, 0.11, 0.3], [587.3, 0.22, 0.3], [784, 0.36, 1.3], [494, 0.36, 1.2]] : [[311, 0, 0.35], [261.6, 0.2, 0.4], [185, 0.42, 1.1]];
+      for (const [f, at, end] of notes) {
+        const e = filter(ctx, env(ctx, dest, t + at, { attack: 0.008, peak: 0.24, end }), t + at, 'lowpass', up ? 2600 : 1100, 0.7);
+        osc(ctx, e, t + at, end, 'triangle', f, up ? undefined : [[f * 0.94, end]]);
+      }
+    },
+  },
+
+  /** A goose says what it thinks: a nasal honk that cracks upward. */
+  'tale-honk': {
+    duration: () => 0.45,
+    play(ctx, dest) {
+      const t = ctx.currentTime;
+      for (const [at, f, end] of [[0, 330, 0.16], [0.17, 390, 0.24]]) {
+        const nose = filter(ctx, env(ctx, dest, t + at, { attack: 0.012, peak: 0.5, end }), t + at, 'bandpass', 1050, 3.5);
+        osc(ctx, nose, t + at, end, 'sawtooth', f, [[f * 1.25, 0.05], [f * 0.9, end]]);
+      }
+    },
+  },
+
+  /** Stone on stone: a short hard clack with a dull foot. */
+  'tale-pin': {
+    duration: () => 0.22,
+    play(ctx, dest) {
+      const t = ctx.currentTime;
+      osc(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.35, end: 0.09 }), t, 0.1, 'triangle', 620, [[430, 0.06]]);
+      osc(ctx, env(ctx, dest, t, { attack: 0.002, peak: 0.3, end: 0.2 }), t, 0.2, 'sine', 150, [[95, 0.15]]);
+      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.35, end: 0.04 }), t, 'bandpass', 2300, 2), t, 0.05, 'white', 0.6);
+    },
+  },
 };
 
 export const SOUND_IDS = Object.keys(SOUNDS);

@@ -23,3 +23,11 @@ Any change to the start layout (`START_LAYOUT`), building kinds or what draws fr
 ## A hand-emitted `release` without `thrown` is a slow drop: permanent job (2026-11-03)
 
 Since step 4 a villager `release` sets its job for good unless the payload says `thrown: true` or `shaken: true` (or `by: 'creature'`); landing re-runs `dropAssign` the same way. A check or scenario that emits `release` itself and moves the villager far (the check-village chaos flights, 7 tiles in 0.3-2 s) must pass `thrown`, else every flight locks a job where it lands (forester by any tree, farmer by a field) and the economy weakens: on the first version of step 4 the recovery sweep failed on seed 1008 (1 re-placed building standing, `origin/main`: 8); on the merged version it passes but chaos ends with fewer villagers (pop 20 against 34). Chaos now sets `thrown` from flight speed against `HAND.throwMin`, as the hand does. Cost one full check-village rerun and a baseline run on `origin/main`.
+
+## A gentle drop lands at speed ~10: test `thrown`, not `speed` (2026-12-28)
+
+`landed.speed` of a slow drop from the hand is about 10.4 (`sqrt(2 * HAND.gravity * HAND.carryZ)`), above any threshold that sounds "hard" (9). A listener that tells a throw from a drop by landing speed takes every gentle drop for a crash. `landed` has no `thrown`: keep it from the `release` event of the same entity (`flung` in `src/tales/director.js`). Cost: one wrong tale ending and a rerun.
+
+## Parallel play sessions: one browser context per page (2026-12-28)
+
+Several pages in one Playwright context are tabs of one window: only the front tab gets rAF, the others stand still and pointer checks fail at random. `browser.newContext()` per page gives each its own window, and they run side by side.
