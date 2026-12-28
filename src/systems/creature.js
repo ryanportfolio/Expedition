@@ -88,6 +88,7 @@ export function create(game) {
       wanted = false;
       entity = null; act = null; tether = null; wait = 0; lastHarm = {};
       dung.clear(); flights.clear();
+      look.reset();
     }
     if (!entity && wanted && world.sites?.creatureStart) spawn();
     return !!entity;

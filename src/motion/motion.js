@@ -54,9 +54,10 @@ export function createMotion(game) {
   const moved = new Map(); // entity -> [x, y, z] before this tick's first move
   const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   let mapRef = null, alpha = 1, realDt = 0;
-  let cam0 = { x: 0, y: 0, scale: 0 }, cam = { x: 0, y: 0 };
+  let cam = { x: 0, y: 0 };
   let shakeAmp = 0, lift = null, drawnHand = null;
   let grip = new Map(); // held or just released entity -> [dx, dy, dz, ease]: drawn this far off its sim position
+  let fist = new WeakMap(); // thing in the giant's fist -> the same, as last drawn
   const swing = { a: 0, a0: 0, v: 0 };
 
   const motion = {
@@ -69,14 +70,13 @@ export function createMotion(game) {
     enable(on = true) {
       motion.enabled = on;
       world.moved = on ? moved : null;
-      world.drawnAt = on ? motion.at : null;
+      world.drawnAt = on ? pickAt : null;
       reset();
     },
 
     beginTick() {
       if (!motion.enabled) return;
       moved.clear();
-      cam0 = { x: camera.x, y: camera.y, scale: display.scale };
     },
 
     endTick(dt) {
@@ -99,12 +99,11 @@ export function createMotion(game) {
     frame(a, dt) {
       alpha = Math.min(1, Math.max(0, a));
       realDt = dt;
-      const jump = cam0.scale !== display.scale || Math.hypot(camera.x - cam0.x, camera.y - cam0.y) > 64;
-      const k = jump ? 1 : alpha, t = motion.time + alpha / 30;
+      const t = motion.time + alpha / 30;
       const amp = Math.min(3, shakeAmp);
       cam = {
-        x: Math.round(mix(cam0.x, camera.x, k)) + Math.round(amp * 0.6 * Math.sin(t * 71)),
-        y: Math.round(mix(cam0.y, camera.y, k)) + Math.round(amp * Math.sin(t * 53)),
+        x: Math.round(camera.x) + Math.round(amp * 0.6 * Math.sin(t * 71)),
+        y: Math.round(camera.y) + Math.round(amp * Math.sin(t * 53)),
       };
       placeHand();
     },
@@ -130,7 +129,7 @@ export function createMotion(game) {
       if (p === e && !sq && !walker && !inHand) return e;
       const it = slot(e);
       it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-      it.sprite = sq ? squashSprite(e.sprite, sq.t > SQUASH_TIME / 2 ? sq.level : 1) : inHand ? motion.heldSprite(e) : e.sprite;
+      it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, sq.t > SQUASH_TIME / 2 ? sq.level : 1) : e.sprite;
       it.draw = walker && !e.held && !e.airborne && !e.sinking && !(e.dying > 0) ? (e.kind === 'creature' ? drawGiant : drawWalker) : null;
       return it;
     },
@@ -148,8 +147,9 @@ export function createMotion(game) {
     },
 
     dust(x, y, z, o) { if (seen(x, y, z)) particles.dust(x, y, z, o); },
-    shake(power, x, y) {
-      if (reduced?.matches || (x !== undefined && !seen(x, y, 0))) return;
+    /** Shakes the view for something that happens at world point (x, y, z), when that is in view. */
+    shake(power, x, y, z) {
+      if (reduced?.matches || !seen(x, y, z)) return;
       shakeAmp = Math.min(3, Math.max(shakeAmp, power * 0.8));
     },
     draw(ctx) {
@@ -158,16 +158,26 @@ export function createMotion(game) {
     },
   };
 
+  /** Where a click finds e: its drawn path as of the last tick, whatever share of the next one has
+   * been shown since, so when a frame happened to be drawn never decides what is picked up. */
+  function pickAt(e) {
+    return tracks.get(e) ?? e;
+  }
+
   /** Where e is between its last two ticks, before the hand's grip. */
   function between(e) {
-    const t = tracks.get(e);
-    if (t) return { x: mix(t.px, t.x, alpha), y: mix(t.py, t.y, alpha), z: mix(t.pz, t.z, alpha) };
     const by = e.carriedBy != null ? world.get(e.carriedBy) : null;
     if (by && tracks.has(by)) {
       const p = motion.at(by), o = by.kind === 'creature' ? game.systems.creature.handOffset?.() : null;
-      if (o) return { x: p.x + o[0] / 32, y: p.y - o[0] / 32, z: p.z - o[1] / 8 }; // in the giant's fist
+      if (o) { // in the giant's fist; the offset is kept for the moment he lets go
+        const q = { x: p.x + o[0] / 32, y: p.y - o[0] / 32, z: p.z - o[1] / 8 };
+        fist.set(e, [q.x - e.x, q.y - e.y, q.z - e.z, 1]);
+        return q;
+      }
       return { x: p.x + e.x - by.x, y: p.y + e.y - by.y, z: p.z + (e.z ?? 0) - (by.z ?? 0) };
     }
+    const t = tracks.get(e);
+    if (t) return { x: mix(t.px, t.x, alpha), y: mix(t.py, t.y, alpha), z: mix(t.pz, t.z, alpha) };
     const m = moved.get(e);
     if (!m || Math.hypot(e.x - m[0], e.y - m[1]) > JUMP) return e;
     return { x: mix(m[0], e.x, alpha), y: mix(m[1], e.y, alpha), z: mix(m[2], e.z, alpha) };
@@ -184,9 +194,10 @@ export function createMotion(game) {
     drawnHand = { pose: hand.pose, x, y, z: ground + lift };
     const close = Math.exp(-realDt / LET_GO);
     for (const [e, g] of grip) {
+      if (world.get(e.id) !== e) { grip.delete(e); continue; } // removed while held: a cancelled orb, a poured-out pile
       if (e.held) continue;
       for (let i = 0; i < 3; i++) g[i] *= close;
-      if (Math.abs(g[0]) + Math.abs(g[1]) + Math.abs(g[2]) < 0.02 || world.get(e.id) !== e) grip.delete(e);
+      if (Math.abs(g[0]) + Math.abs(g[1]) + Math.abs(g[2]) < 0.02) grip.delete(e);
     }
     const first = hand.held.length ? world.get(hand.held[0]) : null;
     if (!first) return;
@@ -202,11 +213,10 @@ export function createMotion(game) {
   }
 
   function reset() {
-    grip = new Map(); drawnHand = null;
+    grip = new Map(); fist = new WeakMap(); drawnHand = null;
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
     moved.clear(); particles.clear(); felled.clear();
-    cam0 = { x: camera.x, y: camera.y, scale: display.scale };
     cam = { x: Math.round(camera.x), y: Math.round(camera.y) };
     shakeAmp = 0; lift = null; swing.a = swing.a0 = swing.v = 0;
   }
@@ -336,14 +346,14 @@ export function createMotion(game) {
     if (p === e && !k && !sq && !inHand) return e;
     const it = slot(e);
     it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-    it.sprite = sq ? squashSprite(e.sprite, 1) : inHand ? motion.heldSprite(e) : k ? swaySprite(e.sprite, k) : e.sprite;
+    it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, 1) : k ? swaySprite(e.sprite, k) : e.sprite;
     return it;
   }
 
   /** Smoke from the chimney of every finished house in view, each on its own beat. */
   function chimneys(dt) {
     for (const b of world.query({ kind: 'building' })) {
-      if (b.type !== 'house' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
+      if (b.type !== 'house' || b.owner !== 'player' || b.stage !== 'done' || b.burning > 0 || !b.sprite) continue;
       const beat = motion.time / SMOKE_EVERY + unit(b.id);
       if (Math.floor(beat) === Math.floor(beat - dt / SMOKE_EVERY) || !seen(b.x, b.y, b.z)) continue;
       const c = chimneyTop(b.sprite);
@@ -379,12 +389,16 @@ export function createMotion(game) {
   }
 
   // ---- things that happen
+  events.on('release', ({ entityId, by }) => {
+    const e = by === 'creature' && motion.enabled ? world.get(entityId) : null, f = e && fist.get(e);
+    if (f) { grip.set(e, f); fist.delete(e); } // it flies from the fist and closes on its real path
+  });
   events.on('landed', ({ entityId, speed = 0, kind, x, y, z, water }) => {
     if (!motion.enabled || water || kind === 'orb') return;
     const e = world.get(entityId);
     if (e && speed > 4) squashed.set(e, { t: SQUASH_TIME, level: speed > 11 ? 2 : 1 });
     if (speed > 3) motion.dust(x, y, z, { n: Math.min(14, 2 + Math.round(speed / 1.6)), power: Math.min(2, speed / 10) });
-    if ((kind === 'rock' || kind === 'tree') && speed > 13) motion.shake(2, x, y);
+    if ((kind === 'rock' || kind === 'tree') && speed > 13) motion.shake(2, x, y, z);
   });
   events.on('tree-felled', ({ tree: o, by }) => {
     if (!motion.enabled || !o.sprite || !seen(o.x, o.y, o.z ?? 0)) return;

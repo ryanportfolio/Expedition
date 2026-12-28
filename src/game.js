@@ -47,7 +47,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     /** One fixed sim step. */
     tick(dt) {
       game.motion.beginTick();
-      camera.update(dt);
+      if (!game.motion.enabled) camera.update(dt); // else once per frame, in frame()
       input.refresh();
       for (const name of SYSTEM_ORDER) game.systems[name].update(dt);
       game.fx.update(dt);
@@ -56,7 +56,10 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64 } = {}) {
     /** Real-time frame: run due sim steps, then render. */
     frame(realDt) {
       game.clock.advance(realDt, game.tick);
-      if (game.motion.enabled) game.motion.frame(game.clock.alpha, realDt);
+      if (game.motion.enabled) {
+        camera.update(realDt);
+        game.motion.frame(game.clock.alpha, realDt);
+      }
       game.renderer.render();
     },
     /** Start the rAF loop (browser). */
