@@ -110,7 +110,7 @@ export default async function hand(t, game) {
   n = log.length;
   const r1 = rocks[1];
   grab(r1);
-  flick(0.3, -1, 12);
+  flick(-1, 0.12, 12); // west, away from the river and the sea
   const rel1 = since(n).find((e) => e.type === 'release');
   t.step(0.25);
   const midAir = r1.z - world.heightAt(r1.x, r1.y);

@@ -74,12 +74,12 @@ const near = (v, dx, dy, rest) => ({ x: v.x + dx, y: v.y + dy, ...rest });
 
 // The shore, clockwise from the west tip.
 const OUTLINE = path([
-  [-152, 196], [-142, 176], [-122, 160], [-116, 146], [-98, 130], [-82, 112], [-72, 90], // west shore, Wester Bight
+  [-164, 198], [-148, 178], [-122, 160], [-116, 146], [-98, 130], [-82, 112], [-72, 90], // west shore, Wester Bight
   [-46, 74], [-22, 60], [4, 64], [24, 52], [46, 60], [64, 82], [84, 100], [106, 120], [128, 142], // north shore
   [138, 166], [128, 182], [136, 202], [124, 224], [104, 242], [82, 240], [66, 226], // Eastern Sound, east cape
   [57, 211], [48, 197], [38, 187], [24, 182], [8, 185], [-4, 190], [-14, 193], [-20, 187], [-30, 180], // the bay's head
-  [-40, 177], [-47, 183], [-48, 198], [-55, 210], [-53, 226], [-62, 244], [-80, 258], [-100, 254], // the bay's west shore
-  [-116, 238], [-132, 226], [-146, 212],
+  [-40, 177], [-47, 183], [-48, 198], [-55, 210], [-51, 226], [-54, 246], [-66, 266], [-84, 278], [-102, 270], // the bay's west shore
+  [-120, 254], [-138, 236], [-156, 214],
 ]);
 
 // Terraces standing HIGH above the lowland. Their fronts are the island's cliffs.
@@ -101,7 +101,7 @@ const RAMPS = [
 const HILLS = [
   spot(3, 153, { name: 'Oldtree Hill', r: 9, amp: 2.6 }),
   spot(-112, 194, { name: 'West Down', r: 17, amp: 2.6 }),
-  spot(-82, 238, { name: 'Southrise', r: 11, amp: 1.9 }),
+  spot(-80, 254, { name: 'Southrise', r: 11, amp: 1.9 }),
   spot(114, 186, { name: 'Cape Hill', r: 12, amp: 2.6 }),
   spot(100, 226, { name: 'Lantern Rise', r: 9, amp: 1.8 }),
   spot(6, 108, { name: 'Greyspine Foot', r: 24, amp: 2.6 }),
@@ -148,10 +148,10 @@ const FORESTS = [
   spot(66, 112, { name: 'Ridge End', r: 8, density: 0.75, mix: { pine: 4, gold: 1 } }),
   spot(-88, 132, { name: 'Overwood', r: 8, density: 0.8, mix: { pine: 3, broad: 3, birch: 1 } }),
   spot(108, 142, { name: 'Bracken Edge', r: 6, density: 0.75, mix: { pine: 3, broad: 1 } }),
-  spot(-104, 170, { name: 'Bightwood', r: 9, density: 0.8, mix: { broad: 4, pine: 2 } }),
-  spot(-124, 206, { name: 'Westwood', r: 8, density: 0.8, mix: { broad: 4, birch: 1 } }),
-  spot(-92, 222, { name: 'Covewood', r: 8, density: 0.75, mix: { broad: 3, gold: 1, birch: 1 } }),
-  spot(-68, 236, { name: 'Point Blossoms', r: 4, density: 0.7, mix: { blossom: 2, broad: 1 } }),
+  spot(-112, 164, { name: 'Bightwood', r: 8, density: 0.8, mix: { broad: 4, pine: 2 } }),
+  spot(-138, 204, { name: 'Westwood', r: 7, density: 0.8, mix: { broad: 4, birch: 1 } }),
+  spot(-108, 238, { name: 'Covewood', r: 7, density: 0.75, mix: { broad: 3, gold: 1, birch: 1 } }),
+  spot(-62, 246, { name: 'Point Blossoms', r: 4, density: 0.7, mix: { blossom: 2, broad: 1 } }),
   spot(112, 166, { name: 'Sound Pines', r: 7, density: 0.8, mix: { pine: 3, olive: 1 } }),
   spot(88, 138, { name: 'Northwood', r: 9, density: 0.75, mix: { pine: 4, broad: 1 } }),
   spot(98, 224, { name: 'Lantern Grove', r: 6, density: 0.75, mix: { olive: 3, cypress: 2 } }),
@@ -172,7 +172,7 @@ const PATCHES = [
   spot(8, 172, { name: 'Barley Flat', r: 7, cover: COVER.GOLD }),
   spot(-98, 202, { name: 'Westfield', r: 8, cover: COVER.GOLD }),
   spot(44, 168, { name: 'Roadside', r: 6, cover: COVER.GOLD }),
-  spot(-86, 244, { name: 'Southrise', r: 9, cover: COVER.GOLD }),
+  spot(-84, 256, { name: 'Southrise', r: 9, cover: COVER.GOLD }),
   spot(79, 187, { name: 'Copper Mesa', r: 23, cover: COVER.DRY }),
   spot(108, 200, { name: 'East Cape', r: 24, cover: COVER.DRY }),
 ];
@@ -181,8 +181,8 @@ const PATCHES = [
 const WIDE_BEACHES = [
   spot(8, 182, { name: 'Wreck Strand', r: 10 }),
   spot(-46, 190, { name: 'Village Strand', r: 7 }),
-  spot(-90, 254, { name: 'Southrise Strand', r: 11 }),
-  spot(-146, 204, { name: 'West Tip', r: 9 }),
+  spot(-88, 274, { name: 'Southrise Strand', r: 11 }),
+  spot(-158, 206, { name: 'West Tip', r: 9 }),
   spot(92, 238, { name: 'Lantern Strand', r: 10 }),
   spot(50, 202, { name: 'Mesa Strand', r: 6 }),
 ];

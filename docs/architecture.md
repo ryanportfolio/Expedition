@@ -17,8 +17,9 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/engine/input.js` | Pointer, buttons, drag, velocity, wheel and keys, fed by DOM listeners or by the synthetic API. |
 | `src/engine/display.js` | Pixel scale and view size math, and presenting the view buffer on the canvas. |
 | `src/engine/camera.js` | Pan (keys, edge, middle drag), an eased move to a point (`glideTo`), wheel zoom about the pointer, clamping to the map. |
-| `src/render/light.js`, `src/render/daylight.js` | Shadows on the ground, the colour of the hour, lamplight after dark, darker view edges. The hours pass only in the real-time loop. |
-| `src/scenery/` | Props round the houses (flowers, fences, lamps, a stall), placed from the buildings that stand. Drawn only; nothing in the sim knows them. |
+| `src/render/light.js`, `src/render/daylight.js` | Shadows on the ground, drifting cloud shadows, the colour of the hour, lamplight after dark, darker view edges. The hours pass only in the real-time loop. |
+| `src/scenery/` | `scenery.js`: props round the houses (flowers, fences, lamps, a stall), placed from the buildings that stand. `wild.js`: small plants by ground cover, and the landmarks with their answers to the hand. `life.js`: grazing animals, birds, fish, butterflies, fireflies. `motes.js`: the tiny drifting things. Drawn only; nothing in the sim knows them, and they run only in the real-time loop. |
+| `src/world/island.js` | The island, authored as data in screen terms: outline, terraces and their ramps, lake, river and bridge, woods by species, ground cover, landmarks. Also returns `cover` (what grows on each tile) and `landmarks`, which only the drawing code reads. Ground codes: 0 deep, 1 shallow, 2 sand, 3 grass, 4 dirt, 5 rock, 6 bridge, 7 ground under a landmark; 6 and 7 are walkable and never built on. |
 | `src/motion/` | How things move on screen in the real-time loop: positions between ticks, eased walking, falling trees, dust, smoke, the swinging load in the hand. Reads the sim and never changes it. |
 | `src/world/iso.js` | Projection, inverse, depth order and height-aware picking. |
 | `src/world/world.js` | Tile grid, bilinear `heightAt`, entity store with a spatial grid, `loadMap`. |

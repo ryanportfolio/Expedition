@@ -18,8 +18,8 @@ const STOCK = { wood: 15000, grain: 10000, ore: 2000 };
 /** House blueprints kept open in the player town, per villager. */
 export const OPEN_PER = 15;
 /** Town reach in tiles from the village centre: room for the town and its open sites, growing with
- * the square root of its population (600 villagers fill about 30 tiles round the centre). */
-const townReach = (pop) => Math.max(40, Math.ceil(2 * Math.sqrt(pop)));
+ * the square root of its population (600 villagers fill about 30 tiles of open land; the bay takes one side). */
+const townReach = (pop) => Math.max(40, Math.ceil(2.5 * Math.sqrt(pop)));
 /** Candidate centre tiles within R of a village's centre, nearest first (ties: row, column). */
 export function townSpots(vill, R) {
   const cx = Math.floor(vill.cx), cy = Math.floor(vill.cy), out = [];
@@ -84,8 +84,9 @@ export function keepSites(game, town, open) {
   const { world } = game, vs = game.systems.village;
   const isOpen = (b) => b.owner === town.owner && (b.stage === 'blueprint' || b.stage === 'building') && b.hp > 0;
   let n = world.query({ kind: 'building' }).filter(isOpen).length;
-  for (; n < open && town.next < town.spots.length; town.next++) {
-    const { tx, ty } = town.spots[town.next];
+  // Once round the list: a spot passed over as out of range may be in range now that the town has grown.
+  for (let left = town.spots.length; n < open && left > 0; left--, town.next = (town.next + 1) % town.spots.length) {
+    const { tx, ty } = town.spots[town.next % town.spots.length];
     if (town.keepOut(tx + 0.5, ty + 0.5) || !vs.sim.validate('house', tx, ty, town.owner, { margin: 1 }).ok) continue;
     if (vs.placeBlueprint('house', tx, ty, town.owner) !== null) n++;
   }
