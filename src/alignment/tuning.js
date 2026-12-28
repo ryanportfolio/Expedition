@@ -31,8 +31,9 @@ export const TUNING = {
   beliefGain: 0.044,
   /** The same deed again soon counts for less, and the others of its kind a little less too: each deed adds 1
    * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
-   * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds. */
-  tired: 0.4, tiredSide: 0.35, tiredHalf: 80,
+   * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds,
+   * and never for less than `tiredLeast`. */
+  tired: 0.4, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.2,
   /** Tiredness from which their people shake their fists at a scare, and wave at a gift instead of kneeling. */
   hardened: 1.2,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */

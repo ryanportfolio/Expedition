@@ -4,6 +4,7 @@
 import { jettyTile } from '../scenery/wild.js';
 import { isDark } from '../village/day.js';
 import { RIVAL as R } from './tuning.js';
+import { WATER } from './colors.js';
 
 const BOW = 10.5; // s on its knees: their village turns to the player's colours meanwhile
 
@@ -45,14 +46,25 @@ export function createAfter(c) {
     const h = game.systems.hand.state;
     if (c.handNear(s.x, s.y, 6)) c.look(h.x, h.y);
   }
-  function sail() { const s = c.s; s.route = null; s.off = 0; c.go('sail'); }
+  const WAKE = 4.5; // tiles beside the ship, on the open side
+  const wet = (x, y) => (world.tile(Math.floor(x), Math.floor(y))?.ground ?? 0) <= 1;
+  /** How far out along the ship there is water to float a tub in. */
+  function afloat(p) { for (let ox = -2; ox < 16; ox++) if (wet(p.x + ox, p.y + WAKE) && wet(p.x + ox - 1, p.y + WAKE) && wet(p.x + ox, p.y + WAKE + 1)) return ox; return 0; }
+  function sail() {
+    const s = c.s, p = game.systems.voyage?.ship.spot();
+    s.route = null; s.job = null;
+    if (p) { s.off = afloat(p); s.x = s.px = p.x + s.off; s.y = s.py = p.y + WAKE; s.vx = s.vy = 0; s.h = 0.4; s.z = s.pz = world.seaLevel + 0.4; }
+    c.go('sail');
+    c.say('splash');
+  }
   /** Behind the ship, paddling like mad. */
   function sailing(dt) {
     const s = c.s, p = game.systems.voyage?.ship.spot();
     s.t += dt;
     s.hold = 'tub'; s.pose = 'wave'; s.th = 0.35 + Math.sin(s.t * 5) * 0.15; s.face = 1;
     if (!p) { c.go('gone'); return; }
-    c.to(p.x - 4.5, p.y + 3, 3.4, dt); s.face = 1;
+    c.to(p.x + (s.off ?? 0), p.y + WAKE, 3.4, dt); s.face = 1;
+    if (Math.floor(s.t * 5) !== Math.floor((s.t - dt) * 5)) c.puff(3, WATER, { z: world.seaLevel, speed: 14 });
   }
   return { begin, bow, stay, guest, sail, sailing };
 }

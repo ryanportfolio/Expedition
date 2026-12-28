@@ -200,7 +200,19 @@ const loot = ({ what = 'tile' } = {}) => map(LOOT[what]?.[0] ?? LOOT.tile[0], K,
 /** A travelling bag, packed in a hurry: some lace hangs out. */
 const bag = () => map(['....yyy....', '...y...y...', '.uvvvvvvvu.', 'uvVVVvvvvvu', 'yyyyyoyyyyy', 'uvvvvYvvvvu', 'uvvvvvvvvuu', '.uuuuuuuuw.', '........wWw'], K, 5);
 /** A washtub, afloat. */
-const tub = () => map(['..........................', 'lllllllllllllllllllllllll.', '.blbbblbbblbbblbbblbbblb..', '.yyyyyyyyyyyyyyyyyyyyyyo..', '..bbbBbbbBbbbBbbbBbbbB....', '..bbbBbbbBbbbBbbbBbbbB....', '...oooooooooooooooooo.....'], K, 12, 4);
+function tub() {
+  const s = createSprite(42, 17, 20, 6);
+  ellipse(s, 20, 5, 19, 4, idx('bark', 1), idx('bark', 6));
+  for (let y = 5; y < 16; y++) {
+    const half = 19 - Math.max(0, y - 7) * 0.7;
+    for (let x = Math.ceil(20 - half); x <= 20 + half; x++) {
+      const k = (x - 20) / half, foot = 5 + Math.sqrt(Math.max(0, 1 - k * k)) * 4;
+      if (y < foot || y > foot + 6) continue;
+      px(s, x, y, Math.abs(y - foot - 3) < 1 ? GOLD(k < 0 ? 4 : 3) : idx('bark', x % 5 === 0 ? 2 : k < -0.3 ? 6 : k < 0.4 ? 5 : 3));
+    }
+  }
+  return outline(s, INK);
+}
 /** Its face for the round marker at the view's edge: a small raised glove. */
 const mark = () => { const s = marked(); for (let i = 0; i < s.data.length; i++) { const v = s.data[i] - V(0); if (v >= 0 && v < 8) s.data[i] = idx('rose', v); } return s; };
 const marked = () => map(['..v.v.v...', '.vVvVvV.v.', '.vVvVvVvV.', '.vVvVvVvV.', 'v.vVvvvvV.', 'vVvvvvvvu.', '.vvvyvvvu.', '..vvvvvu..', '..yyyyyy..', '.wWwWwWw..'], K, 4, 9);

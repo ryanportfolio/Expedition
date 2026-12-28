@@ -186,7 +186,7 @@ export function create(game) {
     if (p.owner !== 'rival' && !inside && p.verb !== 'cast') return;
     // p.awe: how much of a show it was (src/miracles/effects.js): a temple brought down says more than a bang
     const key = p.verb === 'cast' || p.verb === 'gift' ? p.target : `${p.verb}:${p.target}`;
-    const add = Math.abs(weight) * tuning.beliefGain * patience() * freshness(tiredOf(key), tuning.tired) * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
+    const add = Math.abs(weight) * tuning.beliefGain * patience() * freshness(tiredOf(key), tuning.tired, tuning.tiredLeast) * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
     const how = weight > 0 ? 'impress' : 'scare', before = known;
     tire(key, how);

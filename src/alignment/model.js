@@ -50,8 +50,8 @@ export function insideRing(ring, x, y) {
   return dx * dx + dy * dy <= ring.r * ring.r;
 }
 
-/** What a deed is worth when people have had `tiredness` of it. */
-export const freshness = (tiredness, k) => 1 / (1 + Math.max(0, tiredness) * k);
+/** What a deed is worth when people have had `tiredness` of it: never under `least`. */
+export const freshness = (tiredness, k, least = 0) => Math.max(least, 1 / (1 + Math.max(0, tiredness) * k));
 
 /** The step of belief reached: the last of `steps` equal parts that `belief` has filled, 0 to steps - 1.
  * The small allowance is for sums of acts that land a rounding error under a step. */

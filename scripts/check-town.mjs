@@ -107,6 +107,7 @@ for (const [need, o, build] of [
 {
   const game = newGame(1), log = listen(game, 'migrants-leave', 'migrants-arrive'), step = 1 / game.systems.alignment.tuning.steps;
   const { world } = game, r0 = game.systems.village.stats().rival.population, p0 = game.systems.village.stats().player.population;
+  game.systems.alignment.tuning.tired = 0; // each deed in full: how they tire of one is in check-rival.mjs
   const n = Math.ceil(step / game.systems.alignment.tuning.beliefGain);
   act(game, 0.99, n - 1); act(game, 1, 2);
   const go = log[0];

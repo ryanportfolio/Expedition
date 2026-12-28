@@ -346,7 +346,7 @@ const D = {
     const nose = filter(s.ctx, env(s.ctx, s.dest, s.t, { attack: 0.03, peak: 0.42, end: 0.65 }), s.t, 'bandpass', 1150, 2);
     osc(s.ctx, nose, s.t, 0.65, 'sawtooth', 420 * s.v, Array.from({ length: 12 }, (_, i) => [(i % 2 ? 380 : 440) * s.v * (1 - i * 0.008), 0.04 + i * 0.05]));
   }, 0.15],
-  'rival-squeeze': [0.4, (s) => { s.take('water', 0.3, 0, 1.3); s.hiss(['bandpass', 700, 1.6, [[1500, 0.25]]], { a: 0.05, peak: 0.4, end: 0.3 }); }, 0.08],
+  'rival-squeeze': [1.1, (s) => { s.take('water', 0.3, 0, 1.3); s.hiss(['bandpass', 700, 1.6, [[1500, 0.25]]], { a: 0.05, peak: 0.4, end: 0.3 }); }, 0.08],
   /** It bows: a long way down, and one small note of peace. */
   'rival-bow': [1.6, (s) => { s.tone('triangle', 330, { a: 0.03, peak: 0.24, end: 0.8, glide: [[196, 0.7]] }); s.ting(392, 0.16, 0.9, 0.62); s.ting(494, 0.12, 0.8, 0.72); }, 0.35],
 
