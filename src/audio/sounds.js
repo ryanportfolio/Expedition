@@ -1,266 +1,343 @@
 // Sound effects, synthesized from oscillators, seeded noise, filters and envelopes. No audio files.
-// Mood (art direction v2): grounded and weighty. Wood knocks, stone thuds, low rumbles, airy
-// whooshes; saturation (bright tones) only for magic.
+// Mood: small wooden toys, earth and warm air. Wood knocks, stone thuds, low rumbles, soft whooshes;
+// bright tones only for magic. Voices and blows come ready-made from the bank (src/audio/bank.js).
 //
-// SOUNDS[id] = { duration(intensity) -> s, play(ctx, dest, { intensity }) }. `play` builds nodes
-// starting at ctx.currentTime, connects them into `dest` and stops every source by
-// currentTime + duration(intensity). intensity is in [0, 1] (throw speed, stroke strength).
-// Loudness comes from the caller's voice gain; at gain 1 every sound peaks under 1.0.
+// SOUNDS[id] = { duration(intensity) -> s, play(ctx, dest, { intensity, seed, at }), wet }. `play`
+// builds nodes starting at `at` (ctx.currentTime when left out), connects them into `dest` and stops
+// every source by at + duration(intensity). intensity is in [0, 1] (throw speed, stroke strength,
+// how much is in the hand). `seed` varies pitch, timing and colour a little, so no two hammer blows
+// are the same. wet = the share sent to the room. At gain 1 every sound peaks under 1.0.
 import { env, swell, osc, noise, filter, gain } from './synth.js';
+import { createRng } from '../engine/rng.js';
+import { bankOf } from './bank.js';
+import { SPEAKERS } from './throats.js';
+import { TAKES } from './matter.js';
 
 const clamp01 = (v) => Math.min(Math.max(v, 0), 1);
 
-/** One wood knock at t: low pitched body, short filtered noise tick, a hollow overtone. */
-function knock(ctx, dest, t, f, level) {
-  osc(ctx, env(ctx, dest, t, { attack: 0.002, peak: 0.42 * level, end: 0.14 }), t, 0.14, 'sine', f, [[f * 0.82, 0.1]]);
-  noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.5 * level, end: 0.05 }), t, 'bandpass', 950, 4), t, 0.05, 'white', f / 100);
-  osc(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.08 * level, end: 0.06 }), t, 0.06, 'triangle', f * 2.7);
+const lists = {};
+/** Every take of `name` in the bank. */
+function takesOf(name) {
+  return (lists[name] ??= Array.from({ length: TAKES[name] ?? (name.startsWith('giant') ? 2 : SPEAKERS) }, (_, i) => (TAKES[name] ? `${name}:${i}` : `${name}/${i}`)));
 }
 
-export const SOUNDS = {
-  /** Soft airy lift: band-passed breath rising, faint low swell under it. */
-  grab: {
-    duration: () => 0.5,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const air = filter(ctx, env(ctx, dest, t, { attack: 0.1, peak: 0.8, end: 0.48 }), t, 'bandpass', 450, 1.4, [[1400, 0.4]]);
-      noise(ctx, air, t, 0.5, 'white', 0.3);
-      osc(ctx, env(ctx, dest, t, { attack: 0.12, peak: 0.1, end: 0.45 }), t, 0.5, 'sine', 170, [[240, 0.4]]);
+/** What every sound is made with. t = its start, v = its own slight pitch (about +-4%). */
+export function kit(ctx, dest, t, seed) {
+  const r = createRng(seed * 7919 + 13);
+  const s = {
+    ctx, dest, t, r,
+    v: 1 + (r.next() - 0.5) * 0.08,
+    /** A tone from f, gliding through `glide` = [[freq, at], ...]. */
+    tone(type, f, { at = 0, a = 0.003, peak, end, hold = 0, glide = [], to = dest }) {
+      return osc(ctx, env(ctx, to, t + at, { attack: a, peak, end, hold }), t + at, end, type, f, glide);
     },
-  },
-
-  /** Whoosh: band-passed noise sweeping down; faster throws are longer, brighter and louder. */
-  release: {
-    duration: (k) => 0.25 + 0.45 * clamp01(k),
-    play(ctx, dest, { intensity = 0.5 } = {}) {
-      const k = clamp01(intensity), t = ctx.currentTime, d = 0.25 + 0.45 * k;
-      const top = 1400 + 1600 * k;
-      const e = env(ctx, dest, t, { attack: d * 0.35, peak: 0.45 + 0.35 * k, end: d });
-      noise(ctx, filter(ctx, e, t, 'bandpass', top, 0.9, [[320, d]]), t, d, 'white', 0.7);
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: d * 0.4, peak: 0.25 * k, end: d }), t, 'lowpass', 400), t, d, 'brown', 0.2);
+    /** Noise through one filter: band = [type, freq, Q, sweep]. */
+    hiss(band, { at = 0, a = 0.002, peak, end, hold = 0, kind = 'white', to = dest }) {
+      const e = env(ctx, to, t + at, { attack: a, peak, end, hold });
+      noise(ctx, filter(ctx, e, t + at, ...band), t + at, end, kind, r.next() * 1.9);
     },
-  },
-
-  /** Ground thud: falling sine body plus a dull earthy impact; harder landings drop deeper. */
-  landed: {
-    duration: () => 0.6,
-    play(ctx, dest, { intensity = 0.5 } = {}) {
-      const k = clamp01(intensity), t = ctx.currentTime;
-      const f = 70 + 50 * k;
-      osc(ctx, env(ctx, dest, t, { attack: 0.004, peak: 0.6, end: 0.42 + 0.15 * k }), t, 0.6, 'sine', f, [[38, 0.25]]);
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.002, peak: 0.45, end: 0.12 + 0.06 * k }), t, 'lowpass', 280 + 520 * k, 1), t, 0.2, 'brown', 0.9);
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.12 * k, end: 0.05 }), t, 'bandpass', 1800, 1.5), t, 0.05, 'white', 1.1);
+    /** Noise that swells to its loudest at `rise`. */
+    breath(band, { at = 0, rise, peak, end, kind = 'white' }) {
+      const e = swell(ctx, dest, t + at, { rise, peak, end });
+      noise(ctx, filter(ctx, e, t + at, ...band), t + at, end, kind, r.next() * 1.9);
     },
-  },
-
-  /** Water landing: plop, broad wash of spray, a few bubble chirps. */
-  splash: {
-    duration: () => 0.9,
-    play(ctx, dest, { intensity = 0.5 } = {}) {
-      const k = clamp01(intensity), t = ctx.currentTime;
-      osc(ctx, env(ctx, dest, t, { attack: 0.003, peak: 0.3, end: 0.16 }), t, 0.16, 'sine', 170, [[60, 0.14]]);
-      const spray = env(ctx, dest, t, { attack: 0.012, peak: 0.35 + 0.15 * k, end: 0.55 + 0.3 * k });
-      noise(ctx, filter(ctx, spray, t, 'bandpass', 2400, 0.7, [[1300, 0.6]]), t, 0.9, 'white', 1.5);
-      for (const [at, f] of [[0.09, 520], [0.18, 700], [0.3, 460]]) {
-        osc(ctx, env(ctx, dest, t + at, { attack: 0.004, peak: 0.08, end: 0.06 }), t + at, 0.06, 'sine', f, [[f * 2.1, 0.05]]);
-      }
+    /** One take of something from the bank: a material (`wood`, `leaves`) or `say:word`. */
+    take(name, level = 1, at = 0, rate = 1) {
+      const src = ctx.createBufferSource(), n = TAKES[name], i = r.int(n ?? (name.startsWith('giant') ? 2 : SPEAKERS));
+      src.buffer = bankOf(ctx).oneOf(takesOf(name), n ? `${name}:${i}` : `${name}/${i}`);
+      src.playbackRate.value = rate * s.v;
+      src.connect(gain(ctx, dest, level));
+      src.start(t + at);
     },
-  },
-
-  /** Warm low hum: a root and fifth with slow vibrato under a low-pass, soft in and out. */
-  stroke: {
-    duration: () => 1.0,
-    play(ctx, dest, { intensity = 0.5 } = {}) {
-      const k = clamp01(intensity), t = ctx.currentTime;
-      const body = filter(ctx, env(ctx, dest, t, { attack: 0.25, peak: 0.22 + 0.1 * k, hold: 0.25, end: 1.0 }), t, 'lowpass', 600 + 300 * k, 0.8);
-      const lfo = osc(ctx, null, t, 1.0, 'sine', 4.5);
-      for (const [f, level] of [[98, 1], [147, 0.6], [196.6, 0.25]]) {
-        const o = osc(ctx, gain(ctx, body, level), t, 1.0, 'triangle', f);
-        lfo.connect(gain(ctx, o.frequency, f * 0.015));
-      }
+    /** A stretch of one of the island's own loops, swelling in and dying away; plain noise until it is built. */
+    bed(id, level, rise, end, at = 0) {
+      const bank = bankOf(ctx);
+      if (!bank.has(id)) { s.breath(['bandpass', id === 'rain' ? 1900 : 420, 0.4], { at, rise, peak: level * 0.7, end }); return; }
+      const src = ctx.createBufferSource();
+      src.buffer = bank.get(id);
+      src.connect(swell(ctx, dest, t + at, { rise, peak: level, end }));
+      src.start(t + at, r.next() * (src.buffer.duration - end - 0.1));
+      src.stop(t + at + end);
     },
-  },
-
-  /** Sharp crack: very short high noise snap over a quick low body hit. */
-  slap: {
-    duration: () => 0.35,
-    play(ctx, dest, { intensity = 0.5 } = {}) {
-      const k = clamp01(intensity), t = ctx.currentTime;
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.4 + 0.2 * k, end: 0.08 }), t, 'highpass', 1800, 0.9), t, 0.08, 'white', 0.05);
-      noise(ctx, filter(ctx, env(ctx, dest, t + 0.004, { attack: 0.001, peak: 0.2, end: 0.05 }), t, 'bandpass', 3600, 2), t, 0.06, 'white', 0.4);
-      osc(ctx, env(ctx, dest, t, { attack: 0.002, peak: 0.35, end: 0.3 }), t, 0.35, 'sine', 180, [[85, 0.2]]);
+    /** A wood knock round f Hz. */
+    knock(f, level = 1, at = 0) { s.take('wood', 0.75 * level, at, 0.55 + f / 460); },
+    /** A clear struck tone, like a small glass or metal bar. */
+    ting(f, level, end, at = 0, a = 0.004) {
+      s.tone('sine', f, { at, a, peak: level, end });
+      s.tone('sine', f * 2.01, { at, a, peak: level * 0.2, end: end * 0.6 });
     },
-  },
+  };
+  return s;
+}
 
-  /** Rain miracle: high hiss swelling up with a soft wet body, then easing away. */
-  'miracle-rain': {
-    duration: () => 2.4,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const hiss = swell(ctx, dest, t, { rise: 1.3, peak: 0.42, end: 2.4 });
-      noise(ctx, filter(ctx, filter(ctx, hiss, t, 'lowpass', 9000), t, 'highpass', 2600, 0.6), t, 2.4, 'white', 0.6);
-      const body = swell(ctx, dest, t, { rise: 1.1, peak: 0.25, end: 2.3 });
-      noise(ctx, filter(ctx, body, t, 'bandpass', 900, 0.5), t, 2.3, 'brown', 1.3);
-    },
-  },
+/** Several small people say `word`, a moment apart, each a little higher or lower. */
+function crowd(s, word, n, spread, level) {
+  for (let i = 0; i < n; i++) s.take(`say:${word}`, level * (0.55 + 0.6 * s.r.next()), i ? spread * ((i - 0.8 * s.r.next()) / n) : 0, 0.86 + 0.32 * s.r.next());
+}
+/** The colour of each miracle's orb: notes, and what it is made of. */
+const ORB = {
+  rain: [[523, 698], (s) => { for (let i = 0; i < 5; i++) s.take('drop', 0.36 - i * 0.05, 0.08 + i * 0.12 + 0.08 * s.r.next(), 0.6 + 0.6 * s.r.next()); }],
+  fire: [[277, 330], (s) => { s.breath(['lowpass', 750, 0.6, [[350, 1.1]]], { rise: 0.18, peak: 0.9, end: 1.1, kind: 'brown' }); s.take('spit', 0.3, 0.1); }],
+  heal: [[392, 494, 587, 880], (s) => s.tone('triangle', 196, { a: 0.3, peak: 0.14, end: 1.2 })],
+  lightning: [[415, 622], (s) => { for (let i = 0; i < 6; i++) s.hiss(['highpass', 1800, 0.7], { at: 0.02 + i * 0.045 + 0.03 * s.r.next(), a: 0.001, peak: 0.34 - i * 0.045, end: 0.018 }); }],
+  bounty: [[349, 440, 523], (s) => s.take('leaves', 0.28, 0, 0.9)],
+  meteor: [[147, 175], (s) => { s.tone('sine', 58, { a: 0.15, peak: 0.45, end: 1.2 }); s.breath(['lowpass', 320, 0.6], { rise: 0.4, peak: 0.8, end: 1.2, kind: 'brown' }); }],
+};
+const heap = (o) => (o.kind === 'grain' || o.kind === 'ore' ? o.kind : 'wood');
 
-  /** Fire miracle: low whoomp, then a churning low roar with a crackle on top. */
-  'miracle-fire': {
-    duration: () => 1.8,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      osc(ctx, env(ctx, dest, t, { attack: 0.05, peak: 0.3, end: 0.8 }), t, 0.8, 'sine', 62, [[44, 0.7]]);
-      const roarEnv = env(ctx, dest, t, { attack: 0.25, peak: 0.5, hold: 0.3, end: 1.8 });
-      const churn = gain(ctx, roarEnv, 0.7);
-      osc(ctx, gain(ctx, churn.gain, 0.3), t, 1.8, 'sine', 6.5);
-      noise(ctx, filter(ctx, churn, t, 'lowpass', 520, 0.9, [[380, 1.7]]), t, 1.8, 'brown', 0.35);
-      const crackleEnv = env(ctx, dest, t + 0.1, { attack: 0.2, peak: 0.16, end: 1.6 });
-      const gate = gain(ctx, crackleEnv, 0.5);
-      osc(ctx, gain(ctx, gate.gain, 0.5), t, 1.8, 'square', 13);
-      noise(ctx, filter(ctx, gate, t, 'bandpass', 2600, 3), t, 1.8, 'white', 0.9);
-    },
-  },
+const D = {
+  // ---------------------------------------------------------------- the hand
+  /** The hand passes over something it could take: a fingertip on wood. */
+  hover: [0.08, (s) => { s.tone('sine', 620 * s.v, { a: 0.004, peak: 0.26, end: 0.07 }); s.hiss(['bandpass', 1800, 1.5], { a: 0.003, peak: 0.16, end: 0.03 }); }],
+  /** Soft airy lift, with a small pop as the fingers close. */
+  grab: [0.42, (s) => {
+    s.hiss(['bandpass', 420, 1.3, [[1250 * s.v, 0.3]]], { a: 0.07, peak: 0.6, end: 0.38 });
+    s.tone('sine', 190 * s.v, { a: 0.01, peak: 0.32, end: 0.2, glide: [[330 * s.v, 0.16]] });
+  }],
+  'grab-rock': [0.6, (s) => {
+    s.take('ore', 0.3, 0, 0.5);
+    s.tone('sine', 82 * s.v, { a: 0.03, peak: 0.45, end: 0.36, glide: [[104, 0.3]] });
+    s.hiss(['lowpass', 520, 0.6], { a: 0.05, peak: 0.6, end: 0.4, kind: 'brown' });
+  }],
+  'grab-person': [0.5, (s) => { s.hiss(['bandpass', 500, 1.2, [[1200, 0.25]]], { a: 0.06, peak: 0.34, end: 0.34 }); s.take('say:oh', 0.62, 0.03, 1.05); }],
+  /** A tree comes out: roots tear one after the other, earth falls, leaves shake. */
+  uproot: [1.4, (s) => {
+    s.take('tear', 0.9, 0, 0.9);
+    s.tone('sine', 66 * s.v, { at: 0.2, a: 0.03, peak: 0.6, end: 0.35, glide: [[88, 0.25]] });
+    s.hiss(['lowpass', 420, 0.6], { at: 0.22, a: 0.02, peak: 0.6, end: 0.4, kind: 'brown' });
+    s.take('leaves', 0.21, 0.24, 1);
+  }],
+  /** An orb in the fingers: a warm chord that opens. */
+  'orb-pick': [1.5, (s, k, o) => {
+    const [notes, stuff] = ORB[o.kind] ?? ORB.heal;
+    notes.forEach((f, i) => s.ting(f, 0.17 - i * 0.025, 1.2 - i * 0.1, i * 0.055, 0.02));
+    stuff(s);
+  }, 0.4],
+  gather: [0.45, (s, k, o) => { const g = heap(o); s.take(g, g === 'wood' ? 0.75 : 0.7, 0, 0.95 + 0.4 * k); }, 0.06],
+  pour: [0.7, (s, k, o) => { const g = heap(o); if (g === 'grain') s.take(g, 0.75, 0, 0.62); else for (let i = 0; i < 3; i++) s.take(g, 0.6 - i * 0.12, i * 0.07 + 0.03 * s.r.next(), 0.72 + 0.35 * s.r.next()); }, 0.08],
+  /** A load swung through the air. */
+  swing: [0.45, (s, k) => s.breath(['bandpass', 380 + 260 * k, 1, [[820 + 300 * k, 0.17], [340, 0.42]]], { rise: 0.18, peak: 0.55 + 0.25 * k, end: 0.44 })],
+  /** Let go at speed: longer, brighter and louder the faster. */
+  release: [(k) => 0.3 + 0.45 * k, (s, k) => {
+    const d = 0.3 + 0.45 * k;
+    s.hiss(['bandpass', (1000 + 1100 * k) * s.v, 1, [[300, d]]], { a: d * 0.3, peak: 0.45 + 0.4 * k, end: d });
+    s.hiss(['lowpass', 380, 0.7], { a: d * 0.35, peak: 0.35 * k, end: d, kind: 'brown' });
+  }],
+  /** Put down with care. */
+  'set-down': [0.3, (s) => { s.hiss(['lowpass', 360, 0.5], { a: 0.02, peak: 0.95, end: 0.2, kind: 'brown' }); s.tone('sine', 104 * s.v, { a: 0.018, peak: 0.24, end: 0.15 }); }],
+  shake: [0.6, (s) => { for (let i = 0; i < 4; i++) s.hiss(['bandpass', i % 2 ? 1100 : 760, 1.1], { at: i * 0.12, a: 0.03, peak: 0.5 - i * 0.08, end: 0.13 }); }],
+  /** Go there: two soft whistled notes. */
+  tether: [0.6, (s) => { for (const [at, f] of [[0, 587], [0.17, 784]]) { s.tone('sine', f * 0.97, { at, a: 0.025, peak: 0.24, end: 0.32, glide: [[f, 0.05]] }); s.hiss(['bandpass', f * 2, 2], { at, a: 0.02, peak: 0.14, end: 0.22 }); } }, 0.3],
 
-  /** Heal miracle: a soft chime, three bell-like partials struck a moment apart. */
-  'miracle-heal': {
-    duration: () => 1.8,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const partials = [[523.25, 0, 0.2, 1.7], [785.1, 0.07, 0.14, 1.6], [1049.6, 0.14, 0.1, 1.55], [1570, 0.14, 0.035, 1.2]];
-      for (const [f, at, peak, end] of partials) {
-        osc(ctx, env(ctx, dest, t + at, { attack: 0.006, peak, end }), t + at, end, 'sine', f);
-      }
-    },
-  },
+  // ---------------------------------------------------------------- landings
+  /** Ground thud: falling body plus a dull earthy impact; harder landings drop deeper. */
+  landed: [0.5, (s, k) => {
+    s.tone('sine', (78 + 34 * k) * s.v, { a: 0.006, peak: 0.55, end: 0.24 + 0.12 * k, glide: [[48, 0.16]] });
+    s.hiss(['lowpass', 260 + 340 * k, 0.6], { a: 0.004, peak: 0.6, end: 0.13 + 0.05 * k, kind: 'brown' });
+  }, 0.12],
+  /** A boulder: a blow in the chest, then the bits it threw up. */
+  'landed-rock': [1.6, (s, k) => {
+    s.tone('sine', (76 + 22 * k) * s.v, { a: 0.004, peak: 0.6 + 0.12 * k, end: 0.26 + 0.2 * k, glide: [[42, 0.16]] });
+    s.hiss(['lowpass', 260 + 260 * k, 0.6], { a: 0.003, peak: 0.7, end: 0.16 + 0.12 * k, kind: 'brown' });
+    s.take('ore', 0.3 + 0.15 * k, 0, 0.42);
+    s.take('rubble', 0.12 + 0.24 * k, 0.05, 0.9);
+  }, 0.16],
+  'landed-tree': [1.4, (s, k) => {
+    s.tone('sine', 74 * s.v, { a: 0.008, peak: 0.5, end: 0.32, glide: [[46, 0.2]] });
+    s.hiss(['lowpass', 380, 0.6], { a: 0.006, peak: 0.6, end: 0.2, kind: 'brown' });
+    s.knock(170, 0.8, 0.005); s.knock(128, 0.6, 0.12);
+    s.take('leaves', 0.19 + 0.16 * k, 0.01, 0.9);
+  }, 0.12],
+  'landed-pile': [0.95, (s, k, o) => {
+    const g = heap(o);
+    s.hiss(['lowpass', 340, 0.6], { a: 0.008, peak: 0.7, end: 0.17, kind: 'brown' });
+    if (g === 'grain') s.take(g, 0.75, 0.005, 0.5); else for (let i = 0; i < 5; i++) s.take(g, 0.7 - i * 0.12, i * 0.075 + (i ? 0.05 * s.r.next() : 0), 0.66 + 0.4 * s.r.next());
+  }, 0.08],
+  'landed-person': [0.45, (s, k) => {
+    s.hiss(['lowpass', 520, 0.7], { a: 0.004, peak: 0.65, end: 0.15, kind: 'brown' });
+    s.tone('sine', 120 * s.v, { a: 0.006, peak: 0.24, end: 0.13, glide: [[84, 0.1]] });
+    if (k > 0.2) s.take('say:oof', 0.6, 0.03, 1.02);
+  }],
+  /** Water: a plop, a wash of spray, bubbles coming up. */
+  splash: [1.6, (s, k) => { s.take('water', 0.7 + 0.25 * k, 0, 1.12 - 0.28 * k); s.tone('sine', 92, { a: 0.012, peak: 0.25 * k, end: 0.25, glide: [[55, 0.2]] }); }, 0.12],
+  /** The last fibres go, it leans with a creak, and comes down. */
+  'tree-felled': [2.2, (s) => {
+    s.take('creak', 0.5, 0, 0.95);
+    s.take('leaves', 0.12, 0.45, 0.9);
+    s.tone('sine', 72, { at: 0.86, a: 0.008, peak: 0.55, end: 0.36, glide: [[44, 0.22]] });
+    s.hiss(['lowpass', 380, 0.6], { at: 0.86, a: 0.006, peak: 0.65, end: 0.24, kind: 'brown' });
+    s.knock(140, 0.8, 0.865); s.knock(110, 0.5, 1.0);
+    s.take('leaves', 0.28, 0.87, 0.92);
+  }, 0.16],
 
-  /** Lightning miracle: a split-second crack, a second snap, then a long low rumble rolling in. */
-  'miracle-lightning': {
-    duration: () => 2.8,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.65, end: 0.12 }), t, 'highpass', 1200, 0.8), t, 0.12, 'white', 0.25);
-      noise(ctx, filter(ctx, env(ctx, dest, t + 0.05, { attack: 0.002, peak: 0.45, end: 0.16 }), t, 'bandpass', 3000, 1.2), t, 0.22, 'white', 1.25);
-      const rumble = swell(ctx, dest, t + 0.08, { rise: 0.32, peak: 0.85, end: 2.7 });
-      noise(ctx, filter(ctx, rumble, t, 'lowpass', 180, 0.9, [[90, 2.5]]), t, 2.8, 'brown', 0.55);
-      osc(ctx, swell(ctx, dest, t + 0.1, { rise: 0.4, peak: 0.18, end: 2.2 }), t, 2.3, 'sine', 46, [[34, 2.2]]);
-    },
-  },
+  // ---------------------------------------------------------------- miracles
+  /** Rain: a cool chord, then the sky opens softly. */
+  'miracle-rain': [3.0, (s) => {
+    [523, 392].forEach((f, i) => s.ting(f, 0.12, 1.4, i * 0.16, 0.02));
+    s.bed('rain', 0.75, 1.1, 2.9);
+    s.breath(['bandpass', 240, 0.5], { rise: 0.7, peak: 0.4, end: 2.2, kind: 'brown' });
+  }, 0.25],
+  /** Fire: a breath in, a whoomp, a roar with separate cracks. */
+  'miracle-fire': [2.4, (s) => {
+    s.breath(['bandpass', 300, 0.8, [[800, 0.14]]], { rise: 0.14, peak: 0.35, end: 0.24 });
+    s.tone('sine', 92, { at: 0.12, a: 0.02, peak: 0.5, end: 0.6, glide: [[44, 0.4]] });
+    s.hiss(['lowpass', 900, 0.6, [[320, 0.7]]], { at: 0.12, a: 0.06, peak: 0.6, end: 1.4, kind: 'brown' });
+    s.bed('fire', 0.85, 0.35, 2.2, 0.15);
+    for (let i = 0; i < 3; i++) s.take('spit', 0.4 - i * 0.08, 0.45 + i * 0.42, 0.9 + 0.3 * s.r.next());
+  }, 0.2],
+  /** Heal: a chord that climbs and hangs, over warm breath. */
+  'miracle-heal': [2.6, (s) => {
+    [392, 523, 659, 784, 1046].forEach((f, i) => s.ting(f, 0.17 - i * 0.022, 2.4 - i * 0.26, i * 0.085, 0.012));
+    s.tone('triangle', 196, { a: 0.3, peak: 0.12, end: 2.2, hold: 0.4 });
+    s.breath(['bandpass', 800, 0.8, [[2100, 0.9]]], { rise: 0.7, peak: 0.16, end: 1.9 });
+  }, 0.55],
+  /** Lightning: the crack, its echo off the hills, a long roll. */
+  'miracle-lightning': [3.0, (s) => {
+    for (const [at, p] of [[0, 0.55], [0.017, 0.4], [0.028, 0.5], [0.07, 0.3], [0.085, 0.42], [0.15, 0.24], [0.21, 0.3], [0.225, 0.14]]) s.hiss(['highpass', 1100, 0.5], { at, a: 0.0006, peak: p, end: 0.03 }); // the snap: air tearing in steps
+    s.hiss(['bandpass', 1300, 0.5, [[420, 0.25]]], { a: 0.001, peak: 0.5, end: 0.24 });
+    s.tone('sine', 140, { a: 0.001, peak: 0.45, end: 0.4, glide: [[38, 0.25]] });
+    s.breath(['lowpass', 340, 0.6, [[90, 2.6]]], { at: 0.08, rise: 0.25, peak: 0.8, end: 2.8, kind: 'brown' });
+    for (const [at, p] of [[0.62, 0.45], [1.15, 0.32], [1.6, 0.2]]) s.breath(['lowpass', 210, 0.7], { at: at + 0.1 * s.r.next(), rise: 0.12, peak: p, end: 0.8, kind: 'brown' });
+  }, 0.3],
+  /** Bounty: things springing out of the ground, each a note higher, and the rustle of a good harvest. */
+  'miracle-bounty': [2.4, (s) => {
+    s.take('leaves', 0.31, 0, 0.75); s.take('leaves', 0.25, 0.5, 1.1);
+    for (let i = 0; i < 5; i++) s.take('drop', 0.4 - i * 0.03, 0.08 + i * 0.13, 0.35 + i * 0.09); // shoots popping out of the ground
+    [294, 392, 494, 587].forEach((f, i) => { s.tone('triangle', f, { at: 0.35 + i * 0.13, a: 0.03, peak: 0.17, end: 1.5 - i * 0.15 }); s.tone('sine', f * 2, { at: 0.35 + i * 0.13, a: 0.01, peak: 0.05, end: 0.9 }); });
+    s.tone('sine', 98, { at: 0.1, a: 0.2, peak: 0.3, end: 1.4 });
+  }, 0.4],
+  /** Meteor: a howl that falls, the blow, the ground answering. */
+  'miracle-meteor': [3.0, (s) => {
+    s.breath(['bandpass', 1500, 1.2, [[300, 0.75]]], { rise: 0.66, peak: 0.6, end: 0.86 });
+    s.tone('sine', 420, { a: 0.35, peak: 0.12, end: 0.8, glide: [[95, 0.75]] });
+    s.tone('sine', 120, { at: 0.72, a: 0.002, peak: 0.72, end: 1.2, glide: [[30, 0.6]] });
+    s.hiss(['lowpass', 1700, 0.6, [[140, 1.6]]], { at: 0.72, a: 0.002, peak: 0.85, end: 2.2, kind: 'brown' });
+    s.hiss(['bandpass', 1000, 0.6], { at: 0.72, a: 0.001, peak: 0.4, end: 0.16 });
+    s.take('rubble', 0.6, 0.95, 0.75);
+  }, 0.4],
+  /** Not enough worship: a puff that deflates. */
+  'miracle-fizzle': [0.75, (s) => {
+    s.hiss(['bandpass', 900, 1, [[220, 0.5]]], { a: 0.02, peak: 0.6, end: 0.55 });
+    s.tone('triangle', 330, { a: 0.02, peak: 0.16, end: 0.25, glide: [[262, 0.2]] });
+    s.tone('triangle', 247, { at: 0.2, a: 0.02, peak: 0.18, end: 0.5, glide: [[165, 0.45]] });
+  }, 0.15],
 
-  /** Miracle without the worship to pay for it: a soft puff of air that deflates, sinking in pitch. */
-  'miracle-fizzle': {
-    duration: () => 0.6,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const puff = filter(ctx, env(ctx, dest, t, { attack: 0.02, peak: 0.6, end: 0.55 }), t, 'bandpass', 900, 1.1, [[220, 0.5]]);
-      noise(ctx, puff, t, 0.6, 'white', 0.8);
-      osc(ctx, env(ctx, dest, t, { attack: 0.03, peak: 0.14, end: 0.45 }), t, 0.45, 'sine', 240, [[90, 0.4]]);
-    },
-  },
+  // ---------------------------------------------------------------- buildings and work
+  'building-placed': [0.5, (s) => { s.hiss(['bandpass', 1500, 0.8], { a: 0.02, peak: 0.2, end: 0.1 }); s.knock(215, 1, 0.04); s.knock(172, 0.85, 0.17); }, 0.12],
+  /** Done: three knocks of the last peg, then four notes on wooden bars and a little bell. */
+  'building-complete': [2.0, (s) => {
+    s.knock(260, 0.6); s.knock(260, 0.7, 0.12);
+    [[0.26, 392], [0.38, 494], [0.5, 587], [0.68, 784]].forEach(([at, f], i) => {
+      s.tone('sine', f, { at, a: 0.003, peak: 0.27, end: i === 3 ? 1.1 : 0.5 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.04, end: 0.09 }); s.tone('triangle', f / 2, { at, a: 0.008, peak: 0.11, end: i === 3 ? 0.9 : 0.4 });
+    });
+    s.ting(1568, 0.05, 1.2, 0.7);
+  }, 0.35],
+  /** A dull collapse, sliding rubble and falling beams. */
+  'building-destroyed': [1.8, (s) => {
+    s.tone('sine', 82, { a: 0.004, peak: 0.5, end: 0.7, glide: [[36, 0.4]] });
+    s.hiss(['lowpass', 700, 0.7, [[170, 1.3]]], { a: 0.03, peak: 0.5, hold: 0.2, end: 1.5, kind: 'brown' });
+    s.take('tear', 0.6, 0, 0.8); s.take('rubble', 0.75, 0.08, 0.85);
+    [[0.05, 170], [0.17, 128], [0.31, 200], [0.46, 104], [0.7, 145], [0.95, 98]].forEach(([at, f], i) => s.knock(f, 0.7 - i * 0.09, at + 0.03 * s.r.next()));
+  }, 0.25],
+  /** Nothing left: a pick on hollow stone. */
+  'mine-empty': [1.4, (s) => { s.take('pick', 0.7); s.take('ore', 0.25, 0.35, 0.8); s.take('ore', 0.14, 0.62, 0.95); s.hiss(['bandpass', 300, 0.9], { at: 0.05, a: 0.05, peak: 0.34, end: 1.1 }); }, 0.75],
+  chop: [0.45, (s) => s.take('chop', 0.85), 0.14],
+  hammer: [0.3, (s) => s.take('hammer', 0.8), 0.12],
+  pick: [0.5, (s) => s.take('pick', 0.8), 0.2],
 
-  /** Building placed: two wood knocks, the second a little lower. */
-  'building-placed': {
-    duration: () => 0.45,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      knock(ctx, dest, t, 215, 1);
-      knock(ctx, dest, t + 0.14, 180, 0.8);
-    },
-  },
-
-  /** Building complete: a short rising tone, warm triangle with a quiet octave. */
-  'building-complete': {
-    duration: () => 0.8,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const tone = filter(ctx, env(ctx, dest, t, { attack: 0.03, peak: 0.32, hold: 0.3, end: 0.8 }), t, 'lowpass', 1800, 0.7);
-      osc(ctx, tone, t, 0.8, 'triangle', 196, [[247, 0.15], [294, 0.32]]);
-      osc(ctx, gain(ctx, tone, 0.3), t, 0.8, 'sine', 392, [[494, 0.15], [588, 0.32]]);
-    },
-  },
-
-  /** Building destroyed: a dull collapse, a low thud under sliding rubble and three falling beams. */
-  'building-destroyed': {
-    duration: () => 1.3,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      osc(ctx, env(ctx, dest, t, { attack: 0.006, peak: 0.4, end: 0.6 }), t, 0.6, 'sine', 82, [[36, 0.4]]);
-      const rubble = env(ctx, dest, t, { attack: 0.03, peak: 0.4, hold: 0.15, end: 1.3 });
-      noise(ctx, filter(ctx, rubble, t, 'lowpass', 700, 0.8, [[160, 1.2]]), t, 1.3, 'brown', 0.45);
-      knock(ctx, dest, t + 0.08, 150, 0.45);
-      knock(ctx, dest, t + 0.24, 120, 0.35);
-      knock(ctx, dest, t + 0.43, 98, 0.25);
-    },
-  },
-
-  /** Villager died: one muted low note that sags slightly as it fades. */
-  'villager-died': {
-    duration: () => 1.1,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const note = filter(ctx, env(ctx, dest, t, { attack: 0.04, peak: 0.45, end: 1.1 }), t, 'lowpass', 420, 0.6);
-      osc(ctx, note, t, 1.1, 'triangle', 110, [[98, 0.9]]);
-      osc(ctx, gain(ctx, note, 0.5), t, 1.1, 'sine', 55, [[49, 0.9]]);
-    },
-  },
-
-  /** Village converted: a bright major chord swelling open, then settling. */
-  'village-converted': {
-    duration: () => 2.6,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      const chord = filter(ctx, swell(ctx, dest, t, { rise: 1.0, peak: 0.55, end: 2.6 }), t, 'lowpass', 500, 0.9, [[2800, 1.1], [1200, 2.4]]);
-      for (const [f, det] of [[196, -4], [196, 4], [247, 0], [294, -3], [392, 3]]) {
-        const o = osc(ctx, gain(ctx, chord, 0.17), t, 2.6, 'sawtooth', f);
-        o.detune.setValueAtTime(det, t);
-      }
-      osc(ctx, swell(ctx, dest, t + 0.3, { rise: 0.9, peak: 0.08, end: 2.2 }), t, 2.6, 'sine', 784);
-    },
-  },
-
+  // ---------------------------------------------------------------- small people
+  /** Thrown: a long wail that gets smaller. */
+  'voice-wail': [1.25, (s) => s.take('say:wail', 0.62, 0, 1.08), 0.25],
+  /** Hurray: everyone starts a moment apart and swings up. */
+  'voice-cheer': [1.9, (s) => {
+    crowd(s, 'hey', 4, 0.7, 0.32);
+    for (let i = 0; i < 5; i++) { const beat = 0.15 + 0.035 * s.r.next(), from = 0.15 + 0.12 * s.r.next(); for (let k = 0; k < 8; k++) s.take('clap', (0.2 + 0.1 * s.r.next()) * Math.min(1, (9 - k) / 5), from + k * beat + 0.02 * s.r.next(), 0.8 + 0.4 * s.r.next()); }
+  }, 0.06],
+  /** Ooooh: soft, together, up and slowly down. */
+  'voice-awe': [1.5, (s) => crowd(s, 'ooh', 4, 0.85, 0.4), 0.05],
+  /** Short frightened cries, no two together. */
+  'voice-fear': [1.6, (s) => {
+    crowd(s, 'eek', 4, 0.7, 0.34);
+    for (let i = 0; i < 12; i++) s.hiss(['lowpass', 520 + 200 * s.r.next(), 0.6], { at: 0.25 + i * 0.09 + 0.05 * s.r.next(), a: 0.005, peak: 0.6 * (1 - i / 14), end: 0.06, kind: 'brown' }); // and feet
+  }, 0.06],
+  /** Thank you: two happy syllables. */
+  'voice-thanks': [0.6, (s) => s.take('say:thanks', 0.6, 0, 1.04), 0.12],
+  /** Bundles on backs: a low farewell and feet on the road. */
+  'voice-leave': [2.6, (s) => {
+    s.take('say:bye', 0.4, 0, 0.98); s.take('say:bye', 0.3, 0.55, 1.1);
+    for (let i = 0; i < 9; i++) s.hiss(['lowpass', 460 + 200 * s.r.next(), 0.6], { at: 0.6 + i * 0.2 + 0.05 * s.r.next(), a: 0.008, peak: 0.6 * (1 - i / 12), end: 0.09, kind: 'brown' });
+  }, 0.08],
+  /** The town asks for something: two notes on wooden bars, the second left open. */
+  want: [1.0, (s) => { for (const [at, f] of [[0, 440], [0.18, 587]]) { s.tone('sine', f, { at, a: 0.003, peak: 0.34, end: 0.7 }); s.tone('sine', f * 3.9, { at, a: 0.001, peak: 0.05, end: 0.08 }); } }, 0.35],
+  /** Someone died: one muted low note that sags as it fades. */
   /** A scroll appears: two soft bells, the second higher. */
-  'tale-open': {
-    duration: () => 1.4,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      for (const [f, at, peak] of [[587.3, 0, 0.2], [880, 0.16, 0.22], [1760, 0.16, 0.04]]) osc(ctx, env(ctx, dest, t + at, { attack: 0.008, peak, end: 1.1 }), t + at, 1.1, 'sine', f);
-    },
-  },
-
-  /** A tale ends: a skipping rise to a held chord, or (intensity 0) three plucks that fall over. */
-  'tale-done': {
-    duration: () => 1.8,
-    play(ctx, dest, { intensity = 1 } = {}) {
-      const t = ctx.currentTime, up = intensity >= 0.5;
-      const notes = up ? [[392, 0, 0.3], [494, 0.11, 0.3], [587.3, 0.22, 0.3], [784, 0.36, 1.3], [494, 0.36, 1.2]] : [[311, 0, 0.35], [261.6, 0.2, 0.4], [185, 0.42, 1.1]];
-      for (const [f, at, end] of notes) {
-        const e = filter(ctx, env(ctx, dest, t + at, { attack: 0.008, peak: 0.24, end }), t + at, 'lowpass', up ? 2600 : 1100, 0.7);
-        osc(ctx, e, t + at, end, 'triangle', f, up ? undefined : [[f * 0.94, end]]);
-      }
-    },
-  },
-
+  'tale-open': [1.5, (s) => { s.ting(587, 0.24, 1.2); s.ting(880, 0.26, 1.2, 0.17); }, 0.3],
+  /** A tale ends: a skipping rise, or (k = 0) three plucks that fall over. */
+  'tale-done': [1.9, (s, k) => {
+    if (k >= 0.5) [[392, 0], [494, 0.11], [587, 0.22], [784, 0.36], [988, 0.36]].forEach(([f, at]) => s.ting(f, 0.2, at < 0.3 ? 0.5 : 1.4, at));
+    else [[311, 0, 0.4], [262, 0.2, 0.45], [185, 0.42, 1.2]].forEach(([f, at, end]) => s.tone('triangle', f, { at, a: 0.008, peak: 0.24, end, glide: [[f * 0.94, end]] }));
+  }, 0.25],
   /** A goose says what it thinks: a nasal honk that cracks upward. */
-  'tale-honk': {
-    duration: () => 0.45,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      for (const [at, f, end] of [[0, 330, 0.16], [0.17, 390, 0.24]]) {
-        const nose = filter(ctx, env(ctx, dest, t + at, { attack: 0.012, peak: 0.5, end }), t + at, 'bandpass', 1050, 3.5);
-        osc(ctx, nose, t + at, end, 'sawtooth', f, [[f * 1.25, 0.05], [f * 0.9, end]]);
-      }
-    },
-  },
-
+  'tale-honk': [0.5, (s) => {
+    for (const [at, f, end] of [[0, 330, 0.16], [0.17, 390, 0.24]]) {
+      const nose = filter(s.ctx, env(s.ctx, s.dest, s.t + at, { attack: 0.012, peak: 0.5, end }), s.t + at, 'bandpass', 1050, 3.5);
+      osc(s.ctx, nose, s.t + at, end, 'sawtooth', f * s.v, [[f * 1.25, 0.05], [f * 0.9, end]]);
+    }
+  }, 0.12],
   /** Stone on stone: a short hard clack with a dull foot. */
-  'tale-pin': {
-    duration: () => 0.22,
-    play(ctx, dest) {
-      const t = ctx.currentTime;
-      osc(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.35, end: 0.09 }), t, 0.1, 'triangle', 620, [[430, 0.06]]);
-      osc(ctx, env(ctx, dest, t, { attack: 0.002, peak: 0.3, end: 0.2 }), t, 0.2, 'sine', 150, [[95, 0.15]]);
-      noise(ctx, filter(ctx, env(ctx, dest, t, { attack: 0.001, peak: 0.35, end: 0.04 }), t, 'bandpass', 2300, 2), t, 0.05, 'white', 0.6);
-    },
-  },
+  'tale-pin': [0.3, (s) => { s.take('pick', 0.4); s.tone('triangle', 620 * s.v, { a: 0.001, peak: 0.3, end: 0.09, glide: [[430, 0.06]] }); s.tone('sine', 150, { a: 0.002, peak: 0.3, end: 0.2, glide: [[95, 0.15]] }); }, 0.15],
+
+  'villager-died': [2.6, (s) => {
+    for (const [f, p] of [[73, 0.3], [147, 0.26], [175, 0.2], [220, 0.16]]) s.tone('triangle', f, { a: 0.18, peak: p, end: 2.4, hold: 0.2 });
+    s.hiss(['bandpass', 600, 0.7, [[320, 1.1]]], { a: 0.3, peak: 0.2, end: 1.3 });
+  }, 0.5],
+  /** The other village is ours: a wide warm chord under everyone's cheer. */
+  'village-converted': [2.9, (s) => {
+    const chord = filter(s.ctx, swell(s.ctx, s.dest, s.t, { rise: 0.8, peak: 0.36, end: 2.8 }), s.t, 'lowpass', 500, 0.7, [[1900, 1], [800, 2.6]]);
+    for (const [f, det] of [[147, -4], [220, 4], [294, 0], [370, -3], [440, 3]]) osc(s.ctx, gain(s.ctx, chord, 0.22), s.t, 2.8, 'sawtooth', f).detune.setValueAtTime(det, s.t);
+    crowd(s, 'hey', 8, 1.5, 0.24);
+  }, 0.4],
+
+  // ---------------------------------------------------------------- the giant
+  /** Stroked: a purr like a millstone turning, with a hum that lifts at the end. */
+  stroke: [1.75, (s, k) => s.take('giant:purr', 0.55 + 0.2 * k), 0.1],
+  /** A flat hand on stone. */
+  slap: [0.35, (s, k) => {
+    s.take('clap', 0.9, 0, 0.7);
+    s.hiss(['bandpass', 800 * s.v, 0.5], { a: 0.0008, peak: 0.55 + 0.1 * k, end: 0.08 });
+    s.hiss(['lowpass', 420, 0.6], { a: 0.002, peak: 0.7, end: 0.14, kind: 'brown' });
+  }, 0.16],
+  'giant-step': [0.95, (s, k) => {
+    s.tone('sine', 58 * s.v, { a: 0.012, peak: 0.75, end: 0.4, glide: [[40, 0.25]] });
+    s.tone('sine', 116 * s.v, { a: 0.006, peak: 0.22, end: 0.16, glide: [[70, 0.12]] });
+    s.hiss(['lowpass', 240, 0.6], { a: 0.008, peak: 0.85, end: 0.3, kind: 'brown' });
+    s.take('grain', 0.12 + 0.08 * k, 0.03, 0.45);
+  }, 0.12],
+  /** Hm. Two kinds: a nod, and a question. */
+  'giant-grunt': [1.15, (s) => s.take(s.r.next() < 0.5 ? 'giant:hum' : 'giant:ask', 0.75), 0.16],
+  /** Scolded: a long falling moan, a sniff. */
+  'giant-sad': [1.7, (s) => s.take('giant:sad', 0.75, 0.08), 0.25],
+  'giant-snore': [3.0, (s) => { s.take('giant:snore', 0.55); s.breath(['bandpass', 420, 0.8, [[230, 0.9]]], { at: 1.6, rise: 0.3, peak: 0.4, end: 1.2 }); }, 0.08],
 };
 
+/** The interface: paper and wood. Played at once, also while the game is paused. */
+const U = {
+  'ui-over': [0.05, (s) => s.hiss(['bandpass', 1700 * s.v, 1.4], { a: 0.004, peak: 0.5, end: 0.045 })],
+  'ui-click': [0.16, (s) => { s.knock(340, 0.8); s.hiss(['bandpass', 2200, 0.8], { a: 0.002, peak: 0.16, end: 0.05 }); }],
+  'ui-paper': [0.34, (s) => { s.hiss(['bandpass', 1500, 0.7, [[2600, 0.16]]], { a: 0.05, peak: 0.42, end: 0.2 }); s.hiss(['bandpass', 2300, 0.8, [[1300, 0.12]]], { at: 0.14, a: 0.03, peak: 0.26, end: 0.17 }); s.knock(210, 0.35, 0.2); }],
+  'ui-start': [2.2, (s) => { s.knock(230, 0.6); [294, 440, 587, 740].forEach((f, i) => s.ting(f, 0.2 - i * 0.03, 1.9 - i * 0.2, 0.06 + i * 0.1, 0.006)); }],
+};
+
+const build = ([duration, make, wet = 0]) => {
+  const dur = (k = 0.5) => (typeof duration === 'function' ? duration(clamp01(k)) : duration);
+  return {
+    duration: dur,
+    wet,
+    play(ctx, dest, { intensity = 0.5, seed = 1, at = ctx.currentTime, kind = null } = {}) {
+      make(kit(ctx, dest, at, seed), clamp01(intensity), { kind });
+    },
+  };
+};
+export const SOUNDS = Object.fromEntries(Object.entries(D).map(([id, d]) => [id, build(d)]));
+export const UI_SOUNDS = Object.fromEntries(Object.entries(U).map(([id, d]) => [id, build(d)]));
 export const SOUND_IDS = Object.keys(SOUNDS);

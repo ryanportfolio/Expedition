@@ -1,8 +1,12 @@
 // Playback, frame time only. Browsers block audio until the user interacts, so the one AudioContext
-// is created inside the first pointer-down or key-down DOM event. Chain:
-//   voice gain (request gain) -> stereo pan -> master gain (volume, mute) -> limiter -> speakers.
+// is created inside the first pointer-down or key-down DOM event; the desk (src/audio/mixer.js), the
+// music and the island's own sound are built with it. A hidden tab is suspended and comes back.
 // Nothing here throws: missing Web Audio, a blocked context or a failing node leaves the game silent.
-import { SOUNDS } from './sounds.js';
+import { SOUNDS, UI_SOUNDS } from './sounds.js';
+import { bankOf } from './bank.js';
+import { createMixer } from './mixer.js';
+import { createMusic } from './music.js';
+import { createAmbience } from './ambience.js';
 
 /** `?mute=1` (also `?mute`, `?mute=true`) in a URL query string. */
 export function muteFlag(search) {
@@ -14,10 +18,17 @@ export function muteFlag(search) {
   }
 }
 
-export function createPlayer({ volume = 1 } = {}) {
-  let win = null;
-  let master = null;
-  let warned = false;
+/** Plays queued request `r` on a desk. Shared with the scripts that render to a file. */
+export function playRequest(mixer, r, at = mixer.ctx.currentTime) {
+  const def = SOUNDS[r.sound];
+  if (!def) return false;
+  const v = mixer.voice(mixer.sfx, { gain: r.gain, pan: r.pan || 0, wet: def.wet, dull: r.dull || 0 });
+  def.play(mixer.ctx, v, { intensity: r.intensity, seed: r.seed, kind: r.kind, at: at + (r.delay || 0) });
+  return true;
+}
+
+export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
+  let win = null, warned = false, uiSeed = 0;
   const warn = (msg, err) => {
     if (warned) return;
     warned = true;
@@ -27,10 +38,13 @@ export function createPlayer({ volume = 1 } = {}) {
   const player = {
     /** The AudioContext, or null before the first gesture (or without Web Audio). */
     ctx: null,
+    /** The desk, the music and the island's sound, made with the context. */
+    mixer: null, music: null, ambience: null,
     attached: false,
     unavailable: false,
     muted: false,
     volume,
+    musicVolume: music,
     played: 0,
 
     /** Listen for the first gesture on `w` (window). Idempotent. */
@@ -40,33 +54,29 @@ export function createPlayer({ volume = 1 } = {}) {
       win = w;
       w.addEventListener('pointerdown', unlock, true);
       w.addEventListener('keydown', unlock, true);
+      w.document?.addEventListener?.('visibilitychange', () => {
+        const ac = player.ctx;
+        if (!ac) return;
+        const p = w.document.hidden ? ac.suspend() : ac.resume();
+        p?.catch?.(() => {});
+      });
     },
 
     setMuted(m) { player.muted = !!m; applyGain(); },
     /** Master volume, 0 .. 1; sounds already playing follow it. */
     setVolume(v) { player.volume = v; applyGain(); },
+    setMusic(v) { player.musicVolume = v; player.mixer?.setMusic(v); },
 
     /** True when a context exists and is running. */
     get ready() { return !!player.ctx && player.ctx.state === 'running'; },
+    /** Builds a little more of the bank. Returns whether it is complete. */
+    warm(ms) { return bankOf(player.ctx).warm(ms); },
 
     /** Play one queued request. Returns true when nodes were built. */
     play(r) {
-      const ac = player.ctx;
-      if (!ac || player.muted || ac.state !== 'running') return false;
-      const def = SOUNDS[r.sound];
-      if (!def) return false;
+      if (player.muted || !player.ready) return false;
       try {
-        const voice = ac.createGain();
-        voice.gain.value = r.gain;
-        if (typeof ac.createStereoPanner === 'function') {
-          const pan = ac.createStereoPanner();
-          pan.pan.value = r.pan || 0;
-          voice.connect(pan);
-          pan.connect(master);
-        } else {
-          voice.connect(master);
-        }
-        def.play(ac, voice, { intensity: r.intensity });
+        if (!playRequest(player.mixer, r)) return false;
         player.played++;
         return true;
       } catch (err) {
@@ -74,51 +84,48 @@ export function createPlayer({ volume = 1 } = {}) {
         return false;
       }
     },
+    /** An interface sound, at once. */
+    ui(id, gain = 1) {
+      if (player.muted || !player.ready) return false;
+      try {
+        const v = player.mixer.voice(player.mixer.ui, { gain });
+        UI_SOUNDS[id].play(player.ctx, v, { seed: ++uiSeed });
+        return true;
+      } catch (err) {
+        warn(`could not play ${id}`, err);
+        return false;
+      }
+    },
   };
 
   function applyGain() {
-    if (!master || !player.ctx) return;
+    if (!player.mixer) return;
     try {
-      master.gain.setTargetAtTime(player.muted ? 0 : player.volume, player.ctx.currentTime, 0.015);
+      player.mixer.master.gain.setTargetAtTime(player.muted ? 0 : player.volume, player.ctx.currentTime, 0.015);
     } catch (err) { warn('volume change failed', err); }
   }
 
+  // Stays attached: a context the browser stopped later (a phone call, a sleep) starts again on the next press.
   function unlock() {
     try {
       if (!player.ctx) {
         const AC = win.AudioContext || win.webkitAudioContext;
-        if (!AC) {
-          player.unavailable = true;
-          detach();
-          return;
-        }
-        const ac = new AC();
-        master = ac.createGain();
-        master.gain.value = player.muted ? 0 : player.volume;
-        const limiter = ac.createDynamicsCompressor();
-        limiter.threshold.value = -6;
-        limiter.knee.value = 6;
-        limiter.ratio.value = 12;
-        limiter.attack.value = 0.003;
-        limiter.release.value = 0.15;
-        master.connect(limiter);
-        limiter.connect(ac.destination);
+        if (!AC) { giveUp(); return; }
+        // 48 kHz whatever the sound card runs at: at 192 kHz the same music costs four times the work
+        const ac = new AC({ sampleRate: 48000 });
+        player.mixer = createMixer(ac, { volume: player.muted ? 0 : player.volume, music: player.musicVolume });
+        player.music = createMusic(player.mixer, { seed });
+        player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
         player.ctx = ac;
       }
-      if (player.ctx.state === 'suspended') {
-        player.ctx.resume().then(() => { if (player.ctx.state === 'running') detach(); }, () => {});
-      } else if (player.ctx.state === 'running') {
-        detach();
-      }
+      if (player.ctx.state !== 'running') player.ctx.resume()?.catch?.(() => {});
     } catch (err) {
-      player.unavailable = true;
-      detach();
+      giveUp();
       warn('Web Audio unavailable', err);
     }
   }
-
-  function detach() {
-    if (!win) return;
+  function giveUp() {
+    player.unavailable = true;
     win.removeEventListener('pointerdown', unlock, true);
     win.removeEventListener('keydown', unlock, true);
   }
