@@ -2,7 +2,7 @@
 // weights times the scale, clamped; creature acts ignored; drift toward 0 and its rate), the LUT
 // transition (one step per frame at most, rate-limited in sim time), the rival influence ring
 // (acts outside leave belief alone unless they killed one of the rival's, good and evil acts inside
-// both add, impress/scare totals, slow decay by at most beliefSlip, never under the last step reached), the conversion (fires exactly once, flips every rival villager and building, sets won and
+// both add, impress/scare totals, never falling by itself), the conversion (fires exactly once, flips every rival villager and building, sets won and
 // wonHow, nothing resets, the village keeps running), that update() touches no DOM and never calls
 // Math.random, robustness against bad payloads and maps without a rival, LUT ownership (a LUT
 // assigned from outside survives draws; the alignment's own LUT keeps updating), the ring and belief
@@ -277,45 +277,13 @@ const rivalOwned = (game) => game.world.query({}).filter((e) => (e.kind === 'vil
   const b0 = st.belief;
   game.systems.miracles.cast('heal', ring.x, ring.y, { free: true });
   check(near(st.belief, b0 + 0.4 * tun.beliefGain), 'a heal cast inside the ring adds belief through its act event');
-  // Decay: nothing for the grace period, then linear.
-  const b1 = st.belief, ratio = st.beliefMix.impress / st.beliefMix.scare;
-  run(game, tun.beliefGrace - 0.5);
-  check(near(st.belief, b1, 1e-12), `no decay during the ${tun.beliefGrace} s grace period`);
-  run(game, 50.5);
-  check(near(st.belief, b1 - tun.beliefDecay * 50, 1e-6), `then linear decay at ${tun.beliefDecay}/s (${b1.toFixed(4)} -> ${st.belief.toFixed(4)})`);
-  check(near(st.beliefMix.impress / st.beliefMix.scare, ratio, 1e-9), 'decay keeps the impress:scare ratio');
-  check(near(st.beliefMix.impress + st.beliefMix.scare, st.belief, 1e-9), 'decay shrinks the impress and scare totals with belief (they still add up to it)');
-  check(1 / tun.beliefDecay >= 240, `decay is slow: a full meter takes ${(1 / tun.beliefDecay / 60).toFixed(1)} minutes to empty`);
+  // What is won stays won.
+  const b1 = st.belief;
   run(game, 600);
-  check(near(st.belief, b1 - tun.beliefSlip) && st.won === false, `belief slips by no more than beliefSlip (${st.belief}); no conversion, no lose state`);
+  check(st.belief === b1 && near(st.beliefMix.impress + st.beliefMix.scare, b1, 1e-9) && st.won === false, `ten quiet minutes take nothing away (${st.belief})`);
   const b2 = st.belief;
   act(game, 'player', 0.5, ring.x, ring.y);
   check(near(st.belief, b2 + 0.5 * tun.beliefGain), 'belief rises again from there');
-}
-
-// ---------------------------------------------------------------- 5b. the floor under fading belief
-{
-  check(TUNING.beliefGrace === 30 && TUNING.beliefDecay === 0.0005, `belief waits 30 s and fades 0.0005/s (${TUNING.beliefGrace}, ${TUNING.beliefDecay})`);
-  const game = newGame(6, { map: false });
-  const st = game.state, al = game.systems.alignment, ring = al.ring();
-  al.tuning.beliefDecay = 0.01; // the same path, 20 times faster
-  const gain = al.tuning.beliefGain, slip = al.tuning.beliefSlip;
-  for (let i = 0; i < 6; i++) act(game, 'player', 1, ring.x, ring.y);
-  const top = 6 * gain; // 0.33: past the second step of eight
-  check(near(st.belief, top) && near(al.state().floor, top - slip) && !al.state().fading, `${top} by acts: floor ${slip} under it, not fading (${JSON.stringify(al.state())})`);
-  run(game, 31);
-  check(al.state().fading === true && st.belief < top, 'fading is true while belief drops');
-  run(game, 30);
-  check(near(st.belief, top - slip) && al.state().fading === false, `belief slips by ${slip} at most, and fading ends (${st.belief})`);
-  act(game, 'player', 0.5, ring.x, ring.y);
-  check(al.state().fading === false && near(al.state().floor, Math.max(top - slip, top - slip + 0.5 * gain - slip)), 'an act adds to it from there');
-  // written from outside: the value brings its own floor, higher or lower, with or without a tick between
-  for (const [v, want] of [[0.8, 0.77], [0.51, 0.5], [0.13, 0.125], [0.02, 0]]) {
-    st.belief = v;
-    check(near(al.state().floor, want), `belief written as ${v}: floor ${want} (${al.state().floor})`);
-    run(game, 90);
-    check(near(st.belief, want), `it fades to ${want} and no further (${st.belief})`);
-  }
 }
 
 // ---------------------------------------------------------------- 5c. the rival's dead count anywhere

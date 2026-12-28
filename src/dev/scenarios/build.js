@@ -91,7 +91,9 @@ export default async function build(t, game) {
   }
   waters.sort((a, b) => a.d - b.d || a.ty - b.ty || a.tx - b.tx);
   let water = null;
-  for (const w of waters.slice(0, 40)) {
+  // far enough out that no spot ashore is within the few tiles a plan may jump
+  const lonely = (w) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (vs.validate('house', w.tx + dx, w.ty + dy, 'player').ok) return false; return true; };
+  for (const w of waters.filter(lonely).slice(0, 40)) {
     if (w.d < 4) continue; // leave room for the ghost between the village and the shore
     const k = Math.min(0.5, 4 / w.d);
     const got = aim(w.tx, w.ty, w.tx + 0.5 + (site.x - w.tx - 0.5) * k, w.ty + 0.5 + (site.y - w.ty - 0.5) * k);
@@ -123,7 +125,7 @@ export default async function build(t, game) {
   t.assert(onDrawn(good), `over open ground the pointer names the tile drawn under it (${JSON.stringify(good)})`);
   t.step(1 / 30);
   const ok = U.build.hover, gOk = U.last.ghost;
-  t.assert(ok && ok.ok && gOk && gOk.ramp === 'heal' && gOk.drawn > 50 && !gOk.label, `green ghost at ${ok?.tx},${ok?.ty} (${gOk?.drawn} px)`);
+  t.assert(ok && ok.ok && ok.tx === good.tx && gOk && gOk.ramp === 'heal' && gOk.drawn > 50 && !gOk.label, `green ghost at ${ok?.tx},${ok?.ty} (${gOk?.drawn} px)`);
   await t.shot('valid');
 
   // place

@@ -52,6 +52,7 @@ const WIN_CLICK_DELAY = 1; // sim seconds before a click may close the win card
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
+const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
 
@@ -344,13 +345,25 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- build
+  const near = { kind: null }; // the closest good spot to the last tile that would not do
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
   function hoverPlacement() {
     const p = input.pointer;
     if (!build.kind || !playing() || win || menu || !p.inside || !p.hit || overPanel()) return null;
     const tx = Math.floor(p.x), ty = Math.floor(p.y);
-    const v = village()?.validate?.(build.kind, tx, ty, 'player') ?? { ok: false, reason: 'no village' };
-    return { kind: build.kind, tx, ty, ok: !!v.ok, reason: v.ok ? null : v.reason };
+    const fits = (x, y) => village()?.validate?.(build.kind, x, y, 'player') ?? { ok: false, reason: 'no village' };
+    const v = fits(tx, ty);
+    if (v.ok) return { kind: build.kind, tx, ty, ok: true, reason: null };
+    // near enough is good enough: the plan jumps to the closest spot that takes it
+    if (near.kind !== build.kind || near.tx !== tx || near.ty !== ty || time - near.at > 0.5) {
+      Object.assign(near, { kind: build.kind, tx, ty, at: time, spot: null });
+      let bd = SNAP * SNAP + 0.1;
+      for (let dy = -SNAP; dy <= SNAP; dy++) for (let dx = -SNAP; dx <= SNAP; dx++) {
+        const d = (tx + dx + 0.5 - p.x) ** 2 + (ty + dy + 0.5 - p.y) ** 2;
+        if (d < bd && fits(tx + dx, ty + dy).ok) { bd = d; near.spot = { tx: tx + dx, ty: ty + dy }; }
+      }
+    }
+    return near.spot ? { kind: build.kind, ...near.spot, ok: true, reason: null } : { kind: build.kind, tx, ty, ok: false, reason: v.reason };
   }
   const handFull = () => !!game.systems.hand?.state?.held?.length;
   /** Picks a kind for placing (the picked kind again puts it away). Returns the picked kind. */
@@ -506,7 +519,7 @@ export function create(game) {
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
       const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? 'Your town is finer. They keep coming.' : 'Amaze them, scare them, or build a finer town.') : '';
       if (slow) return { title: 'Win over their people', text: slow };
-      return { title: 'Win over their village', text: s.fading ? `They are forgetting you. Do something there again.${how}` : `Help or hurt them until they believe in you.${how} Each quarter you reach is safe.` };
+      return { title: 'Win over their village', text: `Amaze them or scare them.${how}` };
     }
     if (arg === 'home') return { title: 'Your village', text: 'Key H' };
     if (what === 'giant') return giantTip();
@@ -610,7 +623,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
-      fading: !!al.fading, won: st.won === true,
+      won: st.won === true,
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };

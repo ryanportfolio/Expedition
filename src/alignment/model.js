@@ -62,14 +62,3 @@ export function splendourPull(ours, theirs, { splendourPull: pull, splendourLead
   if (!(ours > 0) || !Number.isFinite(theirs)) return 0;
   return pull * clamp((ours / Math.max(1, theirs) - 1) / full, 0, 1);
 }
-
-/**
- * Belief after `dt` seconds with no act: unchanged during the grace period, then linear down to
- * `floor`. Returns the new value; `idle` is the time since the last act that added belief, before
- * this tick.
- */
-export function decayBelief(belief, dt, idle, { beliefGrace, beliefDecay }, floor = 0) {
-  if (belief <= floor) return belief;
-  const fading = Math.min(dt, Math.max(0, idle + dt - beliefGrace));
-  return fading > 0 ? Math.max(floor, belief - beliefDecay * fading) : belief;
-}

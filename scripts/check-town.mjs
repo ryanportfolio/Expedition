@@ -152,7 +152,7 @@ for (const [need, o, build] of [
   act(game, 1, 1);
   const b = game.state.belief;
   game.clock.run(8 * MIN, game.tick);
-  check(game.state.belief >= b - game.systems.alignment.tuning.beliefSlip - 1e-9 && game.state.belief > 0, `belief after eight minutes at home: ${b.toFixed(3)} -> ${game.state.belief.toFixed(3)}`);
+  check(game.state.belief >= b && game.state.belief > 0, `belief after eight minutes at home: ${b.toFixed(3)} -> ${game.state.belief.toFixed(3)}`);
 }
 
 finish('check-town');

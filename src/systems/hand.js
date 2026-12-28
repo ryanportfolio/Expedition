@@ -748,7 +748,8 @@ export function create(game) {
       const e = world.get(id);
       if (e) shadow(e);
     }
-    const visible = list.length > 0 || (p.inside && !overPanel());
+    // with a building picked, the building is what the player holds
+    const visible = list.length > 0 || (p.inside && !overPanel() && !game.systems.ui?.build?.kind);
     // the hand is the pointer over the world; the arrow comes back over the interface
     const page = game.display?.canvas?.parentElement, arrow = visible && !overPanel() && !covered() ? 'none' : '';
     if (page && page.style.cursor !== arrow) page.style.cursor = arrow;

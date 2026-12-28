@@ -29,9 +29,10 @@ const orb = (s, miracle) => at(s.orbs[miracle] ?? s.temple);
 
 const settled = (s) => s.step === null && !s.won; // first steps behind the player, the land not yet won
 const running = (s) => s.step === null;
-const bedsFull = (s) => running(s) && s.home && s.home.cap > 0 && s.home.pop >= s.home.cap && !s.home.houseSite;
-const bedsFew = (s) => running(s) && s.home && s.home.pop === s.home.cap - 1 && !s.home.houseSite;
-const grainLow = (s) => running(s) && s.home && s.home.store && s.home.grain < s.home.pop * 20;
+// what the people want shows on its own button; the advisors do not say it again
+const bedsFull = (s) => running(s) && !s.want && s.home && s.home.cap > 0 && s.home.pop >= s.home.cap && !s.home.houseSite;
+const bedsFew = (s) => running(s) && !s.want && s.home && s.home.pop === s.home.cap - 1 && !s.home.houseSite;
+const grainLow = (s) => running(s) && !s.want && s.home && s.home.store && s.home.grain < s.home.pop * 20;
 const needsWood = (s) => running(s) && s.home && s.home.woodSite !== null;
 const storeFull = (s) => running(s) && s.home && s.home.fullOf !== null && !s.home.storeSite;
 const giantIs = (need, level) => (s) => running(s) && !!s.giant && !s.giant.sent && s.giant[need] >= level;
@@ -181,18 +182,6 @@ export const ADVICE = [
     id: 'lamb-outshine', who: 'lamb', priority: 48, when: (s) => settled(s) && s.outshines, done: (s) => s.won || !s.outshines,
     text: 'Our town is finer. They noticed.',
     point: () => null,
-  },
-  {
-    id: 'lamb-slip', who: 'lamb', priority: 45,
-    when: (s) => settled(s) && s.slipping && canPay(s, 'rain'), done: (s) => s.won || !s.slipping,
-    text: 'They are forgetting you.',
-    point: (s) => s.rival,
-  },
-  {
-    id: 'crow-slip', who: 'crow', priority: 45,
-    when: (s) => settled(s) && s.slipping && s.rivalVillager !== null, done: (s) => s.won || !s.slipping,
-    text: 'They are forgetting you. Remind them.',
-    point: (s) => at(s.rivalVillager),
   },
   {
     id: 'lamb-grain', who: 'lamb', priority: 40,

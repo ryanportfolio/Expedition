@@ -59,9 +59,12 @@ export function drawGoal(c, r, v) {
   const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - lw - 12, h: GOAL.bar.h };
   const f = beliefFill(v.belief, v.mix, b.w);
   bar(c, b, [[f.impress, GOLD], [f.scare, RED]]);
+  // whose doing: hearts won, skulls frightened
+  if (f.impress > 8) icon(c, 'heart', b.x + Math.min(f.impress - 8, 2), b.y);
+  if (f.scare > 8) icon(c, 'skull', b.x + f.impress + f.scare - 8, b.y);
   // quarter marks: progress never slips back past one that was reached
   for (const q of [1, 2, 3]) rect(c, b.x + Math.round((b.w * q) / 4), b.y + b.h - 2, 1, 2, INK[2]);
-  text(c, label, r.x + r.w - 9, b.y, v.fading ? RED[1] : INK[1], { align: 'r' });
+  text(c, label, r.x + r.w - 9, b.y, INK[1], { align: 'r' });
   const y = r.y + 21;
   if (v.splendour) {
     const [mine, theirs] = v.splendour, ahead = mine > theirs;

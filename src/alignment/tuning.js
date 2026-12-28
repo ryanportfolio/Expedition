@@ -35,13 +35,6 @@ export const TUNING = {
   splendourLead: 0.55,
   /** Each of these equal parts of belief that fills sends a group of the rival's people over. */
   steps: 8,
-  /** Belief starts to fade this long after the last thing that added to it, and only while their town
-   * is the more splendid one. */
-  beliefGrace: 30,
-  /** Belief lost per second once fading. It stops at the last step reached, and never falls more than
-   * beliefSlip under the most there was: time spent on the player's own town costs next to nothing. */
-  beliefDecay: 0.0005,
-  beliefSlip: 0.03,
   /** After the conversion, how often stray rival-owned villagers and buildings are claimed too. */
   sweepInterval: 1,
 };

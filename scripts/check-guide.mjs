@@ -289,7 +289,6 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
     ['tired giant', ['lamb-giant-tired', 'crow-giant-tired'], ...need('fatigue')],
     ['a good deed', ['lamb-giant-kind'], (g) => giantDid(g, 0.6, 'wood'), { giant: true }],
     ['a rough deed', [], (g) => { giantDid(g, -1, 'villager'); giantDid(g, -0.8, 'building'); }, { giant: true }],
-    ['their village forgetting', ['lamb-slip', 'crow-slip'], () => {}, { each: (g, s) => { g.state.belief = 0.4 - 0.002 * s; }, secs: 30 }],
   ];
   for (const [name, want, change, opts] of cases) {
     const heard = heardAfter(change, opts);
@@ -358,7 +357,7 @@ function session(guided) {
   think(guide, 2);
   game.systems.miracles.cast('rain', 10, 10);
   think(guide, 20);
-  check(!/visit|act|slip/.test(said(guide)), `no other village on the map: no word about one (${said(guide)})`);
+  check(!/visit|act/.test(said(guide)), `no other village on the map: no word about one (${said(guide)})`);
   for (const type of ['grab', 'release', 'act', 'miracle-cast', 'miracle-fizzle', 'slap', 'stroke', 'game-start']) for (const bad of [null, undefined, {}, { entityId: 'x' }, { actor: 'creature' }, { actor: 'player' }]) {
     const handlers = [];
     try {

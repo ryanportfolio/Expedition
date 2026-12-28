@@ -123,7 +123,7 @@ export function drawGhost(ctx, hover, heightAt) {
     label = reasonText(hover.reason);
     const tw = textWidth(label);
     const lx = Math.max(2, Math.min(W - tw - 3, Math.round(at.vx - tw / 2)));
-    const ly = Math.max(2, Math.min(H - 11, at.vy + Math.round(fp.fh * 4) + 6));
+    const ly = Math.max(2, Math.min(H - 11, y0 - 12)); // over the roof, clear of the pointer
     // small text straight over the world: a 1 px ink outline keeps it readable on sand, grass and water
     text(ctx, label, lx, ly, col(ctx, 'fire', 7), { outline: col(ctx, 'ui-ink', 0) });
     labelRect = { x: lx, y: ly, w: tw, h: 9 };
