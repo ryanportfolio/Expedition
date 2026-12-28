@@ -1018,13 +1018,20 @@ export function createVillageSim(game) {
    * stays; a rival villager takes it under the rival's automatic assignment, which may move it again.
    * Only a slow drop from the hand calls this: a throw, a shake or the creature's drop leaves the job. */
   function dropAssign(v, x, y) {
-    if (!v || v.kind !== 'villager' || v.dying || v.job === undefined) return;
+    const best = dropPlace(v, x, y);
+    if (best) setJob(v, best.job, best.target, v.owner === 'player');
+  }
+
+  /** What dropAssign would give v at (x, y): { d, job, target, place } or null. `place` is the id of the
+   * building or tree that decides it. Changes nothing, so the hand can show it before letting go. */
+  function dropPlace(v, x, y) {
+    if (!v || v.kind !== 'villager' || v.dying || v.job === undefined) return null;
     const R = T.dropRadius;
     let best = null;
-    const consider = (d, job, target) => { if (d <= R && (!best || d < best.d)) best = { d, job, target }; };
+    const consider = (d, job, target, place = target) => { if (d <= R && (!best || d < best.d)) best = { d, job, target, place }; };
     for (const b of own(v.owner)) {
       if (b.hp <= 0) continue;
-      if (b === villages[v.owner]?.temple) consider(rectDist(b, x, y), 'worshipper', null);
+      if (b === villages[v.owner]?.temple) consider(rectDist(b, x, y), 'worshipper', null, b.id);
       else if (isSite(b)) consider(rectDist(b, x, y), 'builder', b.id);
       else if (b.type === 'field' && b.stage === 'done') consider(rectDist(b, x, y), 'farmer', b.id);
       else if (b.type === 'mine' && b.ore >= 1) consider(rectDist(b, x, y), 'miner', b.id);
@@ -1036,7 +1043,7 @@ export function createVillageSim(game) {
     // adult counts only where no workplace is in reach, and only one standing on the ground.
     if (!best) for (const o of world.query({ kind: 'villager', x, y, r: R }))
       if (o !== v && o.owner === v.owner && o.job !== undefined && !o.dying && !o.held && !o.airborne && !air.has(o.id)) consider(Math.hypot(o.x - x, o.y - y), 'breeder', null);
-    if (best) setJob(v, best.job, best.target, v.owner === 'player');
+    return best;
   }
 
   /** True when the place of v's hand-set job is gone, so v goes back to automatic assignment: the
@@ -1515,7 +1522,7 @@ export function createVillageSim(game) {
 
   const api = {
     setup, update, placeBlueprint, validate, stats, lastReason: null,
-    buildingAt, handSource, handTake, handSink, handPut, canGodBuild, godBuild,
+    buildingAt, dropPlace, handSource, handTake, handSink, handPut, canGodBuild, godBuild,
     /** True when a sapling could take root at (x, y) now (the spread's and rain's test). */
     seedable: (x, y) => !!mapRef && seedable(x, y),
     /** True when (x, y) is town land (either village's influence): no replanting or seeding there. */

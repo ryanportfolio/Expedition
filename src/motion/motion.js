@@ -14,8 +14,9 @@
 import { pickSurface } from '../world/iso.js';
 import { createParticles } from './particles.js';
 import { createFelled } from './felled.js';
-import { HAND } from '../hand/tunables.js';
-import { ROT_STEP, rotateSprite, squashSprite, swaySprite } from './sprite-fx.js';
+import { HAND, heftOf } from '../hand/tunables.js';
+import { handSprite } from '../hand/draw.js';
+import { ROT_STEP, rotateSprite, squashSprite, stretchSprite, swaySprite } from './sprite-fx.js';
 
 const FAST_FRAME = 1 / 75; // s: screens this fast draw three or more frames a tick, room to spread the effects over
 const JUMP = 2.5; // tiles: a longer move in one tick is a teleport, shown at once
@@ -26,10 +27,13 @@ const STRIDE = 14; // screen px a villager covers in one four-frame step cycle
 const MOVING = { villager: 5, creature: 5 }; // px/s: slower counts as standing
 const TURN_HOLD = { villager: 0.1, creature: 0.16 }; // s between two changes of facing
 const SWING = { gain: 0.0035, max: 0.75, stiff: 95, damp: 6 }; // load in the hand: rad per px/s, rad, 1/s^2, 1/s
-const HAND_LIFT_RATE = 18; // 1/s: how fast the hand closes on its new height after a grab or drop
-const GRIP = 0.8; // share of the held load's lag behind the hand that is taken out; the swing shows the rest
+const HAND_LIFT_RATE = [24, 9]; // 1/s: how fast the hand closes on its new height after a grab or drop: empty or light, heavy
+const GRIP = [0.92, 0.62]; // share of the held load's lag behind the hand that is taken out, light and heavy; the swing shows the rest
+const POSE_RATE = 26; // 1/s: how fast the hand glides from where one pose sat to where the next one sits
+const REST = [-2, 1]; // view px: the open hand waits this far back, and reaches in when there is something to take
+const POP_TIME = 0.17; // s: a thing snatched up is squashed, then stretched
 const LET_GO = 0.08; // s: how fast a released thing closes on its real path
-const SQUASH_TIME = 0.18;
+const SQUASH_TIME = 0.26;
 const JOLT_TIME = 0.2; // s a tree shivers after an axe blow
 const SMOKE_EVERY = 0.42; // s between puffs of one chimney
 const NOTICE = 2.6; // tiles: idle villagers this close to the hand turn to it
@@ -60,6 +64,9 @@ export function createMotion(game) {
   let grip = new Map(); // held or just released entity -> [dx, dy, dz, ease]: drawn this far off its sim position
   let fist = new WeakMap(); // thing in the giant's fist -> the same, as last drawn
   const swing = { a: 0, a0: 0, v: 0 };
+  let pops = new Map(); // thing just picked up -> seconds left of its pop
+  const pose = { sprite: null, dx: 0, dy: 0 }; // the hand's sprite last frame, and how far it is still from its place
+  let crumbs = 0;
 
   const motion = {
     enabled: false,
@@ -95,7 +102,9 @@ export function createMotion(game) {
       for (const c of world.query({ kind: 'creature' })) follow(c, dt);
       for (const [e, s] of squashed) if ((s.t -= dt) <= 0) squashed.delete(e);
       for (const [e, t] of jolts) if (t <= dt) jolts.delete(e); else jolts.set(e, t - dt);
+      for (const [e, t] of pops) if (t <= dt) pops.delete(e); else pops.set(e, t - dt);
       stepSwing(dt);
+      drawn(dt);
       shakeAmp = Math.max(0, shakeAmp - shakeAmp * 9 * dt - 0.6 * dt);
       strikes(dt);
       chimneys(dt);
@@ -138,7 +147,7 @@ export function createMotion(game) {
       if (p === e && !sq && !inHand) return e;
       const it = slot(e);
       it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-      it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, sq.t > SQUASH_TIME / 2 ? sq.level : 1) : e.sprite;
+      it.sprite = inHand ? motion.heldSprite(e) : sq ? landedSprite(e.sprite, sq) : e.airborne ? flying(e) : e.sprite;
       return it;
     },
 
@@ -151,7 +160,8 @@ export function createMotion(game) {
     /** Sprite of something in the hand: it hangs from the grip and swings as the hand moves. */
     heldSprite(e) {
       if (!e.sprite || e.kind === 'orb') return e.sprite;
-      return rotateSprite(e.sprite, Math.round(mix(swing.a0, swing.a, alpha) / ROT_STEP), 'top');
+      const pop = pops.get(e), s = !pop ? e.sprite : pop > POP_TIME * 0.65 ? squashSprite(e.sprite, 1) : stretchSprite(e.sprite);
+      return rotateSprite(s, Math.round(mix(swing.a0, swing.a, alpha) / ROT_STEP), 'top');
     },
 
     dust(x, y, z, o) { if (seen(x, y, z)) particles.dust(x, y, z, o); },
@@ -197,11 +207,13 @@ export function createMotion(game) {
    * hangs from it. */
   function placeHand() {
     const hand = game.systems.hand.state, p = game.input.pointer, want = hand.z - hand.ground;
-    const k = 1 - Math.exp(-HAND_LIFT_RATE * realDt);
+    const first = hand.held.length ? world.get(hand.held[0]) : null, heft = first ? heftOf(first) : 0;
+    const k = 1 - Math.exp(-mix(...HAND_LIFT_RATE, heft) * realDt);
     lift = lift === null ? want : mix(lift, want, k);
     const hit = p.inside ? pickSurface(p.sx + cam.x + 0.5, p.sy + cam.y + 0.5, game.surface.get()) : null;
     const { x, y, z: ground } = hit ?? { x: hand.x, y: hand.y, z: hand.ground };
-    drawnHand = { pose: hand.pose, x, y, z: ground + lift };
+    settlePose(hand);
+    drawnHand = { pose: hand.pose, x, y, z: ground + lift, dx: Math.round(pose.dx), dy: Math.round(pose.dy) };
     const close = Math.exp(-realDt / LET_GO);
     for (const [e, g] of grip) {
       if (world.get(e.id) !== e) { grip.delete(e); continue; } // removed while held: a cancelled orb, a poured-out pile
@@ -209,8 +221,8 @@ export function createMotion(game) {
       for (let i = 0; i < 3; i++) g[i] *= close;
       if (Math.abs(g[0]) + Math.abs(g[1]) + Math.abs(g[2]) < 0.02) grip.delete(e);
     }
-    const first = hand.held.length ? world.get(hand.held[0]) : null;
     if (!first) return;
+    const hold = mix(...GRIP, heft);
     const q = between(first), off = [x - q.x, y - q.y, ground + HAND.carryZ - q.z];
     for (const id of hand.held) {
       const e = world.get(id);
@@ -218,12 +230,56 @@ export function createMotion(game) {
       let g = grip.get(e);
       if (!g) grip.set(e, (g = [0, 0, 0, 0]));
       g[3] = mix(g[3], 1, k); // eases in, so a grab does not snap
-      for (let i = 0; i < 3; i++) g[i] = off[i] * GRIP * g[3];
+      for (let i = 0; i < 3; i++) g[i] = off[i] * hold * g[3];
     }
+    // a heavy load holds the hand back with it, so the fingers never leave what they grip
+    const back = (1 - hold) * 0.8;
+    drawnHand.x -= off[0] * back; drawnHand.y -= off[1] * back;
+    drawnHand.z = world.heightAt(drawnHand.x, drawnHand.y) + lift;
+  }
+
+  /** Each pose is drawn round another point of the hand; glide between them, so the hand reaches in,
+   * closes and opens in one movement and never jumps. */
+  function settlePose(hand) {
+    const s = handSprite(hand.pose, display.scale), was = pose.sprite;
+    if (was && was !== s) {
+      pose.dx += was.w / 2 - was.ax - (s.w / 2 - s.ax);
+      pose.dy += was.h / 2 - was.ay - (s.h / 2 - s.ay);
+      const far = Math.hypot(pose.dx, pose.dy), cap = 40;
+      if (far > cap) { pose.dx *= cap / far; pose.dy *= cap / far; }
+    }
+    pose.sprite = s;
+    const idle = hand.pose === 'hand-open' && hand.hoverId == null;
+    const k = 1 - Math.exp(-POSE_RATE * realDt);
+    pose.dx = mix(pose.dx, idle ? REST[0] : 0, k);
+    pose.dy = mix(pose.dy, idle ? REST[1] : 0, k);
+  }
+
+  /** Flat where it hits, then a small spring back up. */
+  function landedSprite(s, sq) {
+    if (sq.t > SQUASH_TIME * 0.62) return squashSprite(s, sq.level);
+    if (sq.t > SQUASH_TIME * 0.35) return squashSprite(s, 1);
+    return sq.level > 1 || sq.t > SQUASH_TIME * 0.15 ? stretchSprite(s) : s;
+  }
+
+  /** Something thrown leans back on the way up and tips forward on the way down. */
+  function flying(e) {
+    if (!e.sprite || e.kind === 'orb' || e.kind === 'rock' || !e.vx && !e.vy) return e.sprite;
+    const vx = (e.vx - e.vy) * 16, dir = Math.sign(vx) || 1;
+    return rotateSprite(e.sprite, Math.round(dir * Math.max(-7, Math.min(9, -(e.vz ?? 0) * 0.8))), 'anchor');
+  }
+
+  /** Bits that fly while the hand draws grain, wood or ore out of something. */
+  function drawn(dt) {
+    const hand = game.systems.hand.state;
+    if (hand.drawing == null) { crumbs = 0; return; }
+    if ((crumbs -= dt) > 0) return;
+    crumbs = 0.08;
+    particles.chips(hand.x, hand.y, hand.ground + 0.4, { n: 2, kind: hand.load?.kind === 'ore' ? 'stone' : 'wood' });
   }
 
   function reset() {
-    grip = new Map(); fist = new WeakMap(); drawnHand = null;
+    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.sprite = null; pose.dx = pose.dy = 0;
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
     moved.clear(); particles.clear(); felled.clear(); game.scenery.clear();
@@ -345,11 +401,11 @@ export function createMotion(game) {
       const g = Math.sin(t * 0.8 - e.x * 0.22 - e.y * 0.1) + 0.6 * Math.sin(t * 1.9 + unit(e.id) * 6.28);
       k = g > 0.95 ? 1 : g < -1.25 ? -1 : 0;
     }
-    const inHand = e.held && e.carriedBy == null;
+    const inHand = e.held && e.carriedBy == null, air = e.airborne;
     if (p === e && !k && !sq && !inHand) return e;
     const it = slot(e);
     it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-    it.sprite = inHand ? motion.heldSprite(e) : sq ? squashSprite(e.sprite, 1) : k ? swaySprite(e.sprite, k) : e.sprite;
+    it.sprite = inHand ? motion.heldSprite(e) : sq ? landedSprite(e.sprite, sq) : air ? flying(e) : k ? swaySprite(e.sprite, k) : e.sprite;
     return it;
   }
 
@@ -386,12 +442,22 @@ export function createMotion(game) {
     if (!e) { swing.a = swing.a0 = swing.v = 0; return; }
     const m = moved.get(e), vx = m ? ((e.x - m[0] - e.y + m[1]) * 16) / dt : 0;
     // The load trails: hand going right, the foot of the load hangs back to the left (clockwise).
-    const want = Math.max(-SWING.max, Math.min(SWING.max, vx * SWING.gain));
-    swing.v += ((want - swing.a) * SWING.stiff - swing.v * SWING.damp) * dt;
+    // Heavy loads swing slower and longer.
+    const heft = heftOf(e), want = Math.max(-SWING.max, Math.min(SWING.max, vx * SWING.gain));
+    swing.v += ((want - swing.a) * SWING.stiff * (1.2 - 0.7 * heft) - swing.v * SWING.damp * (1.1 - 0.4 * heft)) * dt;
     swing.a = Math.max(-SWING.max, Math.min(SWING.max, swing.a + swing.v * dt));
   }
 
   // ---- things that happen
+  events.on('grab', ({ entityId }) => {
+    const e = motion.enabled ? world.get(entityId) : null;
+    if (!e || e.kind === 'orb') return;
+    pops.set(e, POP_TIME);
+    const z = world.heightAt(e.x, e.y);
+    if (e.z - z > 1) return; // caught in the air: nothing leaves the ground
+    motion.dust(e.x, e.y, z, { n: 3 + Math.round(6 * heftOf(e)), power: 0.6 + 0.5 * heftOf(e) });
+    if (e.kind === 'tree') particles.leaves(e.x, e.y, z + 3, { n: 7, ground: z });
+  });
   events.on('release', ({ entityId, by }) => {
     const e = by === 'creature' && motion.enabled ? world.get(entityId) : null, f = e && fist.get(e);
     if (f) { grip.set(e, f); fist.delete(e); } // it flies from the fist and closes on its real path

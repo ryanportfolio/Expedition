@@ -64,3 +64,24 @@ export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND)
   }
   return best;
 }
+
+/**
+ * What the hand means to touch at view pixel (sx, sy): the front-most thing right under it, else the
+ * nearest small thing (HAND.small) within `reachPx` screen px (HAND.reach). `scale` is the display scale, so the
+ * reach feels the same at every zoom. `keepId` is the thing picked out last: it counts as HAND.stick
+ * screen px nearer, so the choice does not flicker between two people walking side by side.
+ */
+export function pickReach(world, camera, sx, sy, filter, near, { scale = 3, keepId = null, reachPx = HAND.reach } = {}, T = HAND) {
+  const hit = pickEntity(world, camera, sx, sy, filter, near, T);
+  if (hit || !near) return hit;
+  const reach = reachPx / scale, stick = T.stick / scale;
+  let best = null, bd = reach;
+  for (const e of world.query({ x: near.x, y: near.y, r: T.queryRadius })) {
+    if (!T.small.includes(e.kind) || !filter(e)) continue;
+    const b = entityBox(e, camera, T, world.drawnAt?.(e) ?? e);
+    const d = Math.hypot(Math.max(b.x0 - sx, 0, sx - b.x1), Math.max(b.y0 - sy, 0, sy - b.y1));
+    const score = d - (e.id === keepId ? stick : 0); // the one outlined also stays in reach that much longer
+    if (score < bd || (!best && score <= bd)) { best = e; bd = score; }
+  }
+  return best;
+}

@@ -191,6 +191,13 @@ export function createOrbs(game, { resolve }) {
     /** Live pedestal records (read-only for callers). */
     get pedestals() { return pedestals; },
     orbs,
+    /** The orb of `miracle` for the hand to take at once: the one on its pedestal, or a new one there
+     * when the last was just used (worship power is what limits casting). Null without a temple. */
+    conjure(miracle) {
+      const p = pedestals.find((q) => q.miracle === miracle);
+      if (!p) return null;
+      return (p.orbId !== null ? game.world.get(p.orbId) : null) ?? spawnOrb(p);
+    },
     orbOn(miracle) { return pedestals.find((p) => p.miracle === miracle)?.orbId ?? null; },
   };
 }

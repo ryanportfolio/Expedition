@@ -899,9 +899,11 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
       over ? `let go over a panel the orb is gone uncast (${casts.join(',') || 'no cast or fizzle'})` : `let go over the world it casts (${casts.join(',')})`);
     step(5);
   }
-  /** What the hand's draw adds: draw-list items (shadow, hover outline) and overlays (the hand). */
+  /** What the hand's draw adds: draw-list items (its shadow) and overlays (one for the outlines, one for
+   * the hand), and the thing the outline goes round. */
   const drawn = () => {
     const out = { items: 0, overlays: 0 };
+    out.target = hs.target?.id ?? null;
     hs.draw({ list: { push() { out.items++; } }, overlay() { out.overlays++; } });
     return out;
   };
@@ -913,22 +915,22 @@ section('over a panel: orbs cancel, the empty hand hides', () => {
   const open = drawn();
   panel = true;
   const hidden = drawn();
-  ok(target !== null && open.items === 2 && open.overlays === 1, `over the world: shadow, hover outline and hand are drawn (${JSON.stringify(open)})`);
-  ok(hidden.items === 0 && hidden.overlays === 0, `over a panel none of them is (${JSON.stringify(hidden)})`);
+  ok(target !== null && open.items === 1 && open.overlays === 2 && open.target === rock.id, `over the world: shadow, outlines and hand are drawn (${JSON.stringify(open)})`);
+  ok(hidden.items === 0 && hidden.overlays === 1 && hidden.target === null, `over a panel no shadow, no outline and no hand (${JSON.stringify(hidden)})`);
   panel = false;
   s.down(0); step(0.3);
   panel = true;
-  ok(hs.state.held.length === 1 && drawn().overlays === 1, 'a hand that carries something is still drawn over a panel');
+  ok(hs.state.held.length === 1 && drawn().overlays === 2, 'a hand that carries something is still drawn over a panel');
   delete ui.overPanel;
   s.up(0); step(1);
-  ok(drawn().overlays === 1, 'an interface without overPanel counts as not over a panel');
+  ok(drawn().overlays === 2, 'an interface without overPanel counts as not over a panel');
 });
 
 // The amount label stays on screen: drawn with and without a tag, the pixels that differ are the
 // label's. Near the right edge of the view it moves to the hand's left, whole and clear of the hand.
 section('the amount label stays in view', () => {
   const W = 160, H = 90, lut = makeLut(0);
-  const hand = { x: 0, y: 0, z: 0, pose: 'hand-hold' }, tag = { text: '1234', icon: 'wood' };
+  const hand = { x: 0, y: 0, z: 0, pose: 'hand-hold' }, tag = { text: '1234', icon: getSprite('wood') };
   const sprite = getSprite(hand.pose);
   /** Columns of the label's pixels with the hand at view x vx. */
   const labelCols = (vx) => {
@@ -950,6 +952,118 @@ section('the amount label stays in view', () => {
   const atFit = labelCols(fit), past = labelCols(fit + 1);
   ok(atFit.length === mid.length && Math.min(...atFit) > fit - sprite.ax && Math.max(...atFit) === W - 1, `a label that just fits stays right of the hand, whole (${atFit.length} of ${mid.length} px, rightmost column ${Math.max(...atFit)})`);
   ok(past.length === mid.length && Math.max(...past) < fit + 1 - sprite.ax, `one pixel further right it moves left of the hand, whole (${past.length} of ${mid.length} px)`);
+});
+
+// What is outlined is what a press takes: a villager near the pointer wins over the ripe field under it,
+// from as far off as HAND.reach and no further, and the job shown before letting go is the job given.
+section('the target is what a press takes, and small things are easy to catch', () => {
+  const f = setup();
+  const { game, world, camera, s, step, middle, moveTo } = f;
+  game.systems.village.setup();
+  const hs = game.systems.hand, H = hs.state;
+  const field = world.query({ kind: 'building' }).find((b) => b.owner === 'player' && b.type === 'field' && b.stage === 'done');
+  camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+  field.growth = 1;
+  const v = world.query({ kind: 'villager' }).find((u) => u.owner === 'player');
+  for (const u of world.query({ kind: 'villager' })) { u.path = null; u.work = null; u.wait = 60; if (u !== v) world.move(u, field.x + 12, field.y + 12, world.heightAt(field.x + 12, field.y + 12)); }
+  world.move(v, field.x, field.y, world.heightAt(field.x, field.y));
+  v.sprite = getSprite('test-figure');
+  const m = middle(v), half = v.sprite.w / 2;
+  for (const scale of [2, 3, 6]) {
+    game.display.setScale(scale);
+    camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+    const q = middle(v), off = Math.round(half + (HAND.reach * 0.7) / scale), far = Math.round(half + HAND.reach / scale) + 4;
+    moveTo({ sx: q.sx + off, sy: q.sy });
+    ok(hs.target?.id === v.id, `scale ${scale}: ${off} px beside a villager on a ripe field picks the villager (${hs.target?.kind})`);
+    moveTo({ sx: q.sx + far, sy: q.sy });
+    ok(hs.target?.id === field.id, `scale ${scale}: ${far} px beside him it is the field (${hs.target?.kind})`);
+  }
+  game.display.setScale(3);
+  camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
+  moveTo({ sx: m.sx + Math.round(half) + 5, sy: m.sy });
+  const shown = hs.target;
+  s.down(0); step(0.1);
+  ok(shown?.id === v.id && H.heldId === v.id && hs.target === null, 'the press takes the thing that was outlined; a full hand outlines nothing');
+  const temple = world.query({ kind: 'building' }).find((b) => b.owner === 'player' && b.type === 'temple');
+  camera.centerOn(temple.x, temple.y, world.heightAt(temple.x, temple.y));
+  for (const b of [temple, field]) {
+    camera.centerOn(b.x, b.y, world.heightAt(b.x, b.y));
+    moveTo(camera.worldToView(b.x, b.y, world.heightAt(b.x, b.y))); step(0.5);
+    const want = b === temple ? 'worshipper' : 'farmer', hint = H.drop;
+    ok(hint?.job === want && hint.place === b.id, `over the ${b.type} the hand promises ${want} (${JSON.stringify(hint)})`);
+    s.up(0); step(1.5);
+    ok(v.job === want, `and that is the job he gets (${v.job})`);
+    if (b === temple) { v.path = null; v.work = null; v.wait = 60; moveTo(middle(v)); s.down(0); step(0.2); }
+  }
+});
+
+section('takeOrb: an orb straight from its card', () => {
+  const f = setup();
+  const { game, world, s, step, moveTo } = f;
+  game.systems.village.setup();
+  step(1 / 30);
+  const hs = game.systems.hand, H = hs.state, ui = game.systems.ui;
+  const seen = [];
+  for (const type of ['miracle-cast', 'miracle-fizzle']) game.events.on(type, (e) => seen.push([type, e.x, e.y]));
+  let panel = true;
+  ui.overPanel = () => panel;
+  game.state.power = 100;
+  const v = world.sites.village, far = f.camera.worldToView(v.x + 6, v.y + 6, world.heightAt(v.x + 6, v.y + 6));
+  moveTo({ sx: 300, sy: 340 });
+  s.down(0);
+  ok(hs.takeOrb('rain') === true && world.get(H.heldId)?.miracle === 'rain', 'the hand carries the rain orb at once');
+  ok(hs.takeOrb('fire') === false, 'a full hand takes no second one');
+  s.up(0); step(0.2);
+  ok(!H.held.length && !seen.length && game.state.power === 100, 'let go over the panel it is cancelled for free');
+  s.down(0);
+  ok(hs.takeOrb('rain') === true, 'and can be taken again at once, before the pedestal has refilled');
+  panel = false;
+  moveTo(far); step(0.5);
+  const at = { x: H.x, y: H.y };
+  s.up(0); step(0.2);
+  ok(seen.length === 1 && seen[0][0] === 'miracle-cast' && Math.hypot(seen[0][1] - at.x, seen[0][2] - at.y) < 0.3, `let go over the land it casts there (${JSON.stringify(seen)})`);
+  game.state.power = 0;
+  ok(hs.takeOrb('heal') === false && !H.held.length && seen.at(-1)[0] === 'miracle-fizzle', 'without the worship for it nothing is taken, and the player is told');
+  game.state.power = 100;
+  ok(hs.takeOrb('heal') === true && H.stowed, 'taken with no button down it stays in the hand');
+  step(0.2); s.down(0); s.up(0); step(0.2);
+  ok(!H.held.length && seen.at(-1)[0] === 'miracle-cast', 'until a click casts it');
+  delete ui.overPanel;
+});
+
+section('the land: right drag, order, double click', () => {
+  const f = setup();
+  const { game, world, camera, s, step, sp, middle, moveTo } = f;
+  const c = sp('creature', OX + 24.5, OY + 42.5);
+  const at = (x, y) => camera.worldToView(x, y, world.heightAt(x, y));
+  const g = at(OX + 19.5, OY + 44.5);
+  moveTo(g);
+  let x = camera.x, y = camera.y;
+  s.down(2); s.move(g.sx + 30, g.sy - 20); step(1 / 30);
+  ok(camera.x === x - 30 && camera.y === y + 20 && game.systems.hand.state.pose === 'hand-grab', `a right drag pulls the land along, in a closed hand (${camera.x - x}, ${camera.y - y}, ${game.systems.hand.state.pose})`);
+  s.up(2);
+  // with the giant picked out: a drag still only drags, a click orders
+  moveTo(middle(c)); s.down(0); s.up(0);
+  moveTo(at(OX + 19.5, OY + 44.5));
+  let n = f.log.length;
+  const p = game.input.pointer;
+  s.down(2); s.move(p.sx + 12, p.sy); step(1 / 30); s.up(2);
+  ok(!f.since(n).some((e) => e.type === 'tether') && game.state.selectedCreature === c.id, 'dragging the land orders nothing and keeps the giant picked out');
+  s.down(2); s.up(2);
+  ok(f.since(n).filter((e) => e.type === 'tether').length === 1, 'a right click still sends him');
+  // a right press on the giant slaps and drags nothing
+  moveTo(middle(c));
+  x = camera.x; n = f.log.length;
+  s.down(2); s.move(p.sx + 12, p.sy); step(1 / 30); s.up(2);
+  ok(camera.x === x && f.since(n).some((e) => e.type === 'slap'), 'a right press on the giant slaps, and the land stays');
+  // two quick clicks travel; two slow ones do not
+  const spot = { x: OX + 17.5, y: OY + 45.5 }, q = at(spot.x, spot.y);
+  moveTo(q); x = camera.x;
+  s.down(0); s.up(0); step(1); s.down(0); s.up(0); step(1);
+  ok(camera.x === x, 'two slow clicks stay put');
+  s.down(0); s.up(0); step(0.1); s.down(0); s.up(0); step(0.1);
+  const mid = at(spot.x, spot.y);
+  ok(Math.hypot(mid.sx - game.display.w / 2, mid.sy - game.display.h / 2) < 12, `two quick clicks on empty ground travel there (${mid.sx}, ${mid.sy})`);
 });
 
 section('update and input handlers never touch the DOM or Math.random', () => {

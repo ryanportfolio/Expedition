@@ -126,8 +126,9 @@ export default async function handArtScenario(t, game) {
       const v = hs.data[y * hs.w + x];
       if (v >= g0 && v < g0 + 8) gap = Math.min(gap, Math.max(Math.abs(x - hs.ax), Math.abs(y - hs.ay)));
     }
-    const tol = n === 'hand-hold' ? 2 : 1;
-    t.assert(gap <= tol, `${n} grip point (${hs.ax}, ${hs.ay}) is ${gap} px from the hand (at most ${tol})`);
+    // hand-open points: its hot spot is off the fingers, so the hand never covers what it points at
+    const [least, most] = n === 'hand-open' ? [8, 16] : [0, n === 'hand-hold' ? 2 : 1];
+    t.assert(gap >= least && gap <= most, `${n} grip point (${hs.ax}, ${hs.ay}) is ${gap} px from the hand (${least} to ${most})`);
   }
   // hand colour by alignment (handLut): icy at +1 and 0, the half blend at -0.5, crimson-ash at -1;
   // any LUT that is not an alignment LUT passes through unchanged
@@ -218,7 +219,8 @@ export default async function handArtScenario(t, game) {
     inset.last = null;
     renderer.render();
     const hs = getSprite(hand.pose), hv = camera.worldToView(hand.x, hand.y, hand.z), share = inView(hs, hv.sx, hv.sy, handLut(renderer.lut));
-    t.assert(share > 0.97, `${shot}: painted ${hand.pose} pixels in the view at the anchor (${(share * 100).toFixed(1)}%)`);
+    // a small thing in the hand is drawn over the fingers that pinch it
+    t.assert(share > (hand.held.length ? 0.88 : 0.97), `${shot}: painted ${hand.pose} pixels in the view at the anchor (${(share * 100).toFixed(1)}%)`);
     {
       // the inset shows the same pixels 3x: the middle of each 3x3 block equals the native pixel
       const { data: buf, w: bw, h: bh } = renderer.view, L = inset.last;

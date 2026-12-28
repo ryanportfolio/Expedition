@@ -527,9 +527,13 @@ section('paused', () => {
 section('edge pan rules', () => {
   const { game, camera, s } = playing();
   const { input, display } = game;
-  /** Px the camera moves right in 5 ticks' worth of updates with the pointer on the right edge. */
-  const pans = () => { const x = camera.x; for (let i = 0; i < 5; i++) camera.update(STEP); return camera.x - x; };
+  /** Px the camera moves right in 10 ticks with the pointer on the right edge, once half a second has
+   * let the eased pan get going or come to rest. */
+  const pans = () => { for (let i = 0; i < 15; i++) camera.update(STEP); const x = camera.x; for (let i = 0; i < 10; i++) camera.update(STEP); return camera.x - x; };
   s.move(display.w - 1, 100);
+  const x0 = camera.x;
+  for (let i = 0; i < 3; i++) camera.update(STEP);
+  ok(camera.x === x0, 'a pointer that only brushes the edge (0.1 s) moves nothing');
   ok(pans() > 30, 'the edge pans');
   game.settings.set('edgePan', false);
   ok(pans() === 0, 'not with the edgePan setting off');
@@ -573,6 +577,7 @@ section('camera glide', () => {
     camera.glideTo(spot.x, spot.y, 2);
     frames(10);
     stop();
+    frames(30); // a pan eases to a stop
     const x = camera.x, y = camera.y;
     frames(60);
     ok(camera.x === x && camera.y === y && !there(), `${name} ends the glide where it is`);
