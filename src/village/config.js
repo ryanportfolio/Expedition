@@ -14,8 +14,8 @@ export const VILLAGE = {
   strikeFearPad: 3, // villagers within strike r + this flee
   fireFearR: 2.5, // villagers this close to a burning building flee
   eatInterval: 120, // seconds between meals
-  mealGrain: 20, // grain one meal eats
-  chopTime: 5,
+  mealGrain: 30, // grain one meal eats
+  chopTime: 9,
   treeWood: { broad: 120, pine: 80 }, // wood in a grown tree by species (scaled by growth); a felled tree is carried back as one load
   harvestTime: 3,
   tendTime: 4,
@@ -31,23 +31,30 @@ export const VILLAGE = {
   startPower: 20, // worship a new game starts with: enough for a first rain, heal or fire
   powerCap: 100,
   worshipShare: 0.25, // share of player adults sent to the temple by auto-assignment
+  freeWorshipShare: 0.4, // and up to this share when there is no other work for them
+  farmersPerField: 2, farmShare: 0.25, // a field takes a second farmer while farmers are under this share of adults
   rivalWorshipShare: 0.15, // rival villagers pray too; no god collects it
   builderShare: 0.3, // share of adults that may build while there are sites
-  woodTarget: 1500, // foresters taper off once the stores hold this much wood
+  // Foresters stop once the stores hold this much wood on top of what the open sites still need. Low on
+  // purpose: with 1500, a town with nothing to build sat on a heap of 1,700 wood after a minute.
+  woodTarget: 600,
+  woodPerHead: 8, // and this much more for each person: a bigger town builds bigger
+  forestShare: 0.34, // at most this share of adults cut wood while no site is short of it; the rest have time off
   haulLoad: 150, // wood a builder carries from a store to its site per trip (no more than the site still needs)
   // One store holds all three resources (step 3 of docs/gameplay-spec.md), up to storeCap of each, so
   // a growing town needs more stores. A store full of one resource takes no more of it.
   storeCap: 20000,
-  // Ore (step 3): a mine near each village holds mineOre, finite; miners carry oreLoad a trip after
-  // mineTime of work. Nothing spends ore until the buildings that cost it arrive (step 8), so miners
-  // are dealt only while the stores hold less than oreTarget, at most minersPerMine a mine and
-  // mineShare of adults (at least one).
-  mineOre: 6000,
+  // Ore: a mine near each village holds mineOre, finite; miners carry oreLoad a trip after mineTime of
+  // work. The finer buildings cost ore, so miners are dealt while the stores hold less than oreTarget
+  // on top of what the open sites still need, at most minersPerMine a mine and mineShare of adults (at
+  // least one), and up to siteMineShare while a site waits for ore.
+  mineOre: 12000,
   mineTime: 6,
   oreLoad: 100,
-  oreTarget: 1000,
+  oreTarget: 500,
   minersPerMine: 4,
   mineShare: 0.1,
+  siteMineShare: 0.2,
   // Surface ore rocks: share of the map's rocks that carry ore, and the ore by rock size.
   oreRockShare: 0.3,
   oreRock: { 1: 100, 2: 250, 3: 500 },
@@ -65,15 +72,15 @@ export const VILLAGE = {
   rainSprout: 0.5,
   assignInterval: 2,
   dropRadius: 2, // hand drop within this distance of a target reassigns
-  birthInterval: { player: 25, rival: 50 },
+  birthInterval: { player: 22, rival: 40 },
   // Breeders (a hand-set job, step 4): each one shortens the time between births by breederBoost
   // (birthInterval / (1 + breederBoost x breeders)), up to breederMax breeders. Births still need room
   // in the houses and birthReserve grain.
   breederBoost: 0.5,
   breederMax: 4,
   birthCost: 100, // grain per new villager
-  birthReserve: 400, // grain kept back before births
-  rivalPlanInterval: 120, // rival places a new blueprint at most this often
+  birthReserve: 160, // grain kept back before births
+  rivalPlanInterval: 70, // rival places a new blueprint at most this often
   influenceR: 10, // village influence (where blueprints go, and loose ore miners fetch): within this of the own temple centre
   buildingInfluenceR: 5, // or within this of a finished own building centre (blueprints and the mine do not count)
   dyingTime: 1.5, // seconds a dead villager lies before removal
@@ -86,7 +93,8 @@ export const VILLAGE = {
   salvageShare: 0.75, // share (rounded down) of the timber and stacked wood in a wreck, and of the grain and ore in a store wreck, that clearing it salvages
   rebuildRadius: 4, // tiles from the old centre a re-placed blueprint may move when the old spot is taken; a blueprint of the lost type placed this close (or on the wreck) stands in for it
   rebuildRetry: 10, // seconds before a lost building with no free spot is tried again
-  rebuildOrder: ['store', 'field', 'house'], // which lost buildings come back first: the store, then food, homes
+  rebuildOrder: ['store', 'field', 'house', 'villa', 'shrine', 'tavern', 'garden', 'statue'], // which lost buildings come back first: the store, then food, homes
+  essentials: ['store', 'field', 'house'], // a village with none of these standing builds one before anything else
   oneOf: ['store'], // the store: a lost one is re-placed at once (beside its wreck if need be) when the village has none standing or going up, and not at all when it has
   wreckWait: 30, // seconds a lost building waits for builders to clear its wreck before it is re-placed beside it
   // Temples (player and rival) and mines are stone: no hp write takes them below this (fire,
@@ -95,24 +103,78 @@ export const VILLAGE = {
   templeMinHp: 0.2,
   settlerMinPop: 3, // below this many villagers, settlers arrive at a standing or ruined temple
   settlerInterval: 15, // seconds between settlers while the village is that small
-  startPop: { player: 9, rival: 8 },
-  startWood: { player: 200, rival: 400 },
-  startGrain: { player: 240, rival: 240 },
-  startOre: { player: 0, rival: 0 },
+  startPop: { player: 13, rival: 18 },
+  startWood: { player: 450, rival: 500 }, // the player can put one thing up at once, whichever it is
+  startGrain: { player: 400, rival: 500 },
+  startOre: { player: 200, rival: 300 },
+  layInterval: 1, // seconds between looks at whether the streets need laying again
+  doubtBirths: 3, // the more the rival's people believe in the player, the fewer children they have at home: up to 1 + this times slower
+  // Streets (streets.js): walking one is faster, and paths prefer it.
+  streetSpeed: 1.25,
   // The hand: a site fed by pouring wood from the hand rises at once, but god-building costs this
   // many times the wood builders would use (the extra pays for the labour).
   godBuildFactor: 1.5,
 };
 
-/** Building kinds: footprint (fw x fh tiles), wood cost, build time, population cap. The mine is
- * prebuilt like the temple: setup places it, and it is never a blueprint. */
-export const KINDS = {
-  temple: { fw: 3, fh: 3, cost: 0, buildTime: 0, cap: 0 },
-  house: { fw: 2, fh: 2, cost: 300, buildTime: 20, cap: 3 },
-  field: { fw: 3, fh: 3, cost: 100, buildTime: 10, cap: 0 },
-  store: { fw: 2, fh: 2, cost: 400, buildTime: 25, cap: 0 },
-  mine: { fw: 2, fh: 2, cost: 0, buildTime: 0, cap: 0 },
+/** What the town wants, how that sets its mood, and its splendour (town.js). */
+export const TOWN = {
+  every: 1, // seconds between looks at the town
+  // Wants, 0 (content) to 1 (pressing). One tavern serves funPer people, one shrine faithPer; beauty is
+  // counted in points (KINDS beauty), one point for every beautyPer people. Below `from` people nobody
+  // misses the thing yet.
+  grainPer: 45, // grain in store per person at which nobody worries about food
+  funPer: 26, faithPer: 32, beautyPer: 7,
+  from: { fun: 15, beauty: 13, faith: 20 },
+  wantFrom: 0.2, // a need under this is not worth asking for
+  wantStick: 0.12, // another need must be this much more pressing to take over
+  // Mood: 1 less each need's share, moving moodRate of the way a second. It never falls under moodMin, and
+  // everything it slows keeps a floor (pace, births), so an unhappy town is slower but always gets out.
+  moodWeight: { homes: 0.3, food: 0.35, fun: 0.16, beauty: 0.16, faith: 0.12 },
+  moodRate: 0.03, moodMin: 0.15, startMood: 0.7,
+  grief: 0.12, griefFade: 0.004, griefMax: 0.4, // mood lost per own villager who dies, and got back a second
+  pace: [0.85, 0.2], // work speed at mood 0, and what a full mood adds
+  birthPace: [0.6, 0.7],
+  // Splendour: every finished building's KINDS splendour, less for each further copy of a kind (repeat,
+  // down to repeatMin; gardens and statues are meant to be many), more when it has room round it or
+  // stands on a street; one for each person, less for each without a bed. Mood and a god of strong character, kind or
+  // cruel, then lift the sum.
+  repeat: 0.94, repeatMin: 0.45, room: 1.15, street: 1.1,
+  perPerson: 1, perHomeless: -3,
+  moodLift: [0.7, 0.45], alignLift: 0.15,
+  // A shrine lets worship build higher and makes each prayer count for more.
+  shrineCap: 25, shrinePrayer: 0.15,
 };
+
+/** People walking over from the village that believes less in itself (sim.js, alignment tuning.steps). */
+export const MIGRATION = {
+  gap: 0.8, // seconds between two of a group setting off
+  least: 2, most: 7, // people in a group
+  share: 0.2, // of the village's people, unless least or most says otherwise
+  keep: 4, // people who stay until belief is full
+  arrive: 7, // tiles from the town centre at which a newcomer has arrived
+  speed: { awe: 1.15, fear: 0.9 },
+};
+
+/** Building kinds: footprint (fw x fh tiles), wood and ore cost, build time, beds (cap), splendour and
+ * beauty points, the name and blurb the build menu shows. The mine is prebuilt like the temple: setup
+ * places it, and it is never a blueprint. */
+export const KINDS = {
+  temple: { fw: 3, fh: 3, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 40, beauty: 0, name: 'Temple', blurb: 'Where they pray to you.' },
+  house: { fw: 2, fh: 2, cost: 300, ore: 0, buildTime: 20, cap: 4, splendour: 9, beauty: 0, name: 'House', blurb: 'A home for four. Snug.' },
+  villa: { fw: 3, fh: 2, cost: 550, ore: 200, buildTime: 34, cap: 9, splendour: 26, beauty: 0, name: 'Villa', blurb: 'A grand home for nine. They will show off.' },
+  field: { fw: 3, fh: 3, cost: 100, ore: 0, buildTime: 10, cap: 0, splendour: 3, beauty: 0, name: 'Field', blurb: 'Grows grain. One feeds about ten.' },
+  store: { fw: 2, fh: 2, cost: 400, ore: 0, buildTime: 25, cap: 0, splendour: 6, beauty: 0, name: 'Store', blurb: 'Keeps grain, wood and ore dry.' },
+  tavern: { fw: 3, fh: 2, cost: 500, ore: 150, buildTime: 30, cap: 0, splendour: 24, beauty: 0, name: 'Tavern', blurb: 'Songs, stew and gossip. Mostly gossip.' },
+  garden: { fw: 2, fh: 2, cost: 150, ore: 60, buildTime: 14, cap: 0, splendour: 15, beauty: 2, name: 'Garden', blurb: 'Flowers and a fountain. Makes people smile.' },
+  statue: { fw: 1, fh: 1, cost: 60, ore: 250, buildTime: 16, cap: 0, splendour: 18, beauty: 1, name: 'Statue', blurb: 'You, in stone. It changes as you do.' },
+  shrine: { fw: 2, fh: 2, cost: 350, ore: 250, buildTime: 28, cap: 0, splendour: 28, beauty: 0, name: 'Shrine', blurb: 'Prayers count for more, and you can save more.' },
+  mine: { fw: 2, fh: 2, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, name: 'Mine', blurb: 'Ore comes out. Miners too, usually.' },
+};
+/** Kinds with beds, and kinds whose copies never bore anyone. */
+export const HOMES = Object.keys(KINDS).filter((k) => KINDS[k].cap > 0);
+export const DECOR = ['garden', 'statue'];
+/** Looks a kind comes in (buildings.js draws them): a new one takes the look its neighbours have least. */
+export const LOOK_COUNT = { house: { player: 7, rival: 4 }, villa: { player: 2, rival: 2 }, garden: { player: 2, rival: 2 } };
 
 /** Wood left in tree t: what the hand has not drawn out yet, else its species' full amount scaled by
  * its growth (whole units, at least 1). Foresters, the creature and the hand all take this much. */
@@ -121,7 +183,7 @@ export function woodIn(t) {
   return Math.max(1, Math.round((VILLAGE.treeWood[t.species] ?? VILLAGE.treeWood.broad) * (t.growth ?? 1)));
 }
 
-export const PLACEABLE = ['house', 'field', 'store'];
+export const PLACEABLE = ['house', 'villa', 'field', 'store', 'tavern', 'garden', 'statue', 'shrine'];
 export const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'breeder', 'idle'];
 /** Resources a store holds, each up to VILLAGE.storeCap. */
 export const STOCK_KINDS = ['grain', 'wood', 'ore'];
@@ -136,10 +198,9 @@ export function oreIn(r) {
 
 /** Starting layouts: kind and preferred distance from the village centre (each village's own style). */
 export const START_LAYOUT = {
-  player: [['store', 2], ['house', 3.5], ['house', 3.5], ['house', 4], ['house', 4], ['field', 6], ['field', 6], ['mine', 10]],
-  // Rival style: a tight ring of houses round its store, fields pushed out together.
-  rival: [['store', 1.5], ['house', 4.5], ['house', 4.5], ['house', 4.5], ['house', 4.5], ['field', 7], ['field', 7], ['mine', 10]],
+  // A handful of homes round a small green, the garden on it.
+  player: [['garden', 0], ['store', 4], ['house', 3.5], ['house', 3.5], ['house', 4], ['house', 4.5], ['field', 7], ['field', 7], ['mine', 10]],
+  // Rival style: a tight ring of houses round its store, fields pushed out together. Further along than
+  // the player's: something to look up to at first.
+  rival: [['store', 1.5], ['house', 4.5], ['house', 4.5], ['house', 4.5], ['house', 4.5], ['house', 5], ['tavern', 5.5], ['garden', 5], ['statue', 4], ['field', 8], ['field', 8], ['mine', 10]],
 };
-
-/** Rival build order, repeated. */
-export const RIVAL_PLAN = ['house', 'field', 'house', 'store'];

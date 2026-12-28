@@ -10,7 +10,6 @@
 // repaints identical to the registry's cached sprites.
 import { buildIsland } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
-import { houseLook } from '../../systems/village.js';
 import { lutFor, makeLut } from '../../art/lut.js';
 import { listSprites, placeholderSprite, getSprite } from '../../art/registry.js';
 import { worldToScreen } from '../../world/iso.js';
@@ -119,7 +118,7 @@ export default async function villageArt(t, game) {
   const focus = (x, y) => { camera.centerOn(x, y, world.heightAt(x, y)); t.step(1 / 30); };
 
   const registered = new Set(listSprites());
-  for (const name of ['house', 'field', 'store', 'mine', 'temple', 'villager', 'wood', 'grain', 'ore'])
+  for (const name of ['house', 'villa', 'tavern', 'garden', 'statue', 'shrine', 'street', 'bundle', 'field', 'store', 'mine', 'temple', 'villager', 'wood', 'grain', 'ore'])
     t.assert(registered.has(name), `painter registered for "${name}"`);
   contractChecks(t);
 
@@ -266,14 +265,14 @@ export default async function villageArt(t, game) {
   t.assert(id !== null, `house blueprint placed at ${at}`);
   const house = world.get(id);
   focus(house.x, house.y);
-  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint', look: houseLook(id) }), 'fresh blueprint draws the house blueprint sprite');
+  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint', fed: 0, look: house.look || undefined }), 'fresh blueprint draws the house blueprint sprite');
   await t.shot('blueprint');
   let waited = 0;
   while (house.stage !== 'building' && waited < 240) { t.step(1); waited++; }
   t.assert(house.stage === 'building', `house reached the building stage in ${waited} s`);
   t.step(4);
   focus(house.x, house.y);
-  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building', look: houseLook(id) }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
+  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building', rise: Math.min(2, Math.floor((3 * house.progress) / KINDS.house.buildTime)), look: house.look || undefined }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
   checkView('construction site');
   await t.shot('construction-site');
 

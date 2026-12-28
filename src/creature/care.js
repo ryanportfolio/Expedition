@@ -43,7 +43,7 @@ export function createCare(world, { order }) {
     .reduce((s, b) => s + (b.type === 'store' && ours(b) && b.stage === 'done' && b.hp > 0 ? b.grain ?? 0 : 0), 0);
   /** Grain the player's village keeps for itself before the giant may eat any. */
   const reserve = () => VILLAGE.birthReserve + VILLAGE.birthCost +
-    VILLAGE.mealGrain * world.query({ kind: 'villager' }).reduce((n, v) => n + (ours(v) && v.hp > 0 ? 1 : 0), 0);
+    0.5 * VILLAGE.mealGrain * world.query({ kind: 'villager' }).reduce((n, v) => n + (ours(v) && v.hp > 0 ? 1 : 0), 0);
 
   function allows(verb, e) {
     if (!e) return false;

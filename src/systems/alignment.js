@@ -25,11 +25,13 @@
 // tiles around the rival village center (sites.rival tile center; on a map where that circle would
 // cross the map edge the radius shrinks to the distance from the center to the nearest edge) add
 // |weight| * beliefGain to game.state.belief (0..1), good acts as `impress`, evil acts as `scare` (game.state.beliefMix
-// totals). Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
+// totals). A player's town more splendid than the rival's (game.state.town) adds to belief slowly, as `impress`. Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
 // of the rival's villagers) counts wherever it happens: the village hears of its dead. Belief fades
-// slowly once nothing has added to it for tuning.beliefGrace seconds, never below the last full
-// quarter it reached (the floor). A value written to game.state.belief by a scenario or debug panel
-// is taken up with the floor of that value, also when it is lower. When belief reaches 1 the village converts, once: every rival
+// a little once nothing has added to it for tuning.beliefGrace seconds while the rival's town is the finer
+// one, never below the last step (one of tuning.steps) it reached nor by more than tuning.beliefSlip (the
+// floor). A value written to game.state.belief by a scenario or debug panel is taken up with the floor of
+// that value, also when it is lower. Each step belief crosses sends a group of the rival's people over
+// (migrate in src/village/sim.js), glad or cowed after the larger total. When belief reaches 1 the last of them follow and the village converts, once: every rival
 // villager and building becomes the player's, game.state.won = true, game.state.wonHow is the
 // larger total ('impress' on a tie), and `village-converted { village: 'rival', how }` is emitted.
 // A building the village sim places as 'rival' after that is handed to the player as it is placed.
@@ -45,7 +47,7 @@
 // and no influence. The belief bar sits above the rival temple's sprite top (else above the ring
 // center) and is lifted further over any building sprite it would overlap, so it clears roofs.
 import { TUNING } from '../alignment/tuning.js';
-import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefFloor, decayBelief } from '../alignment/model.js';
+import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull, decayBelief } from '../alignment/model.js';
 import { buildRing, drawRing, drawBeliefBar, BAR_SIZE } from '../alignment/ring.js';
 import { makeLut, alignmentStep } from '../art/lut.js';
 
@@ -88,16 +90,33 @@ export function create(game) {
   const setBank = (v) => { bank = v; st.alignment = clamp(v, -1, 1); };
   const belief = () => readNumber(st.belief, 0, 1);
   let known = belief(); // belief as this system last left it
-  let floor = beliefFloor(known);
+  const floorOf = (b) => Math.max(beliefStep(b, tuning.steps) / tuning.steps, b - tuning.beliefSlip, 0);
+  let floor = floorOf(known), reached = beliefStep(known, tuning.steps);
   let fading = false;
+  let finest = 0; // the most splendid the rival's town has been
   /** Takes up a value written to game.state.belief from outside, with its own floor. */
   const syncBelief = () => {
     if (belief() === known) return;
     known = belief();
-    floor = beliefFloor(known);
+    floor = floorOf(known);
+    reached = beliefStep(known, tuning.steps);
     fading = false;
   };
-  const setBelief = (v) => { st.belief = known = v; floor = Math.max(floor, beliefFloor(v)); };
+  const setBelief = (v) => { st.belief = known = v; floor = Math.max(floor, floorOf(v)); };
+  /** Adds to belief, sends a group over for each step it crosses, and wins the village once full. */
+  function gain(add, kind) {
+    const m = mix();
+    m[kind] += add;
+    syncBelief();
+    setBelief(Math.min(1, known + add));
+    fading = false;
+    if (known >= 1) { convert(); return; }
+    const now = beliefStep(known, tuning.steps);
+    if (now <= reached) return;
+    const steps = now - reached;
+    reached = now;
+    game.systems.village?.sim?.migrate?.({ how: m.scare > m.impress ? 'fear' : 'awe', steps });
+  }
   const mix = () => {
     if (!st.beliefMix || typeof st.beliefMix !== 'object') st.beliefMix = { impress: 0, scare: 0 };
     const m = st.beliefMix;
@@ -144,6 +163,7 @@ export function create(game) {
     st.wonHow = m.scare > m.impress ? 'scare' : 'impress';
     claimRival();
     quietRival();
+    game.systems.village?.sim?.migrate?.({ how: st.wonHow === 'scare' ? 'fear' : 'awe', all: true });
     events.emit('village-converted', { village: 'rival', how: st.wonHow });
   }
 
@@ -153,13 +173,8 @@ export function create(game) {
     if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
     const add = Math.abs(weight) * tuning.beliefGain;
     if (!(add > 0) || !Number.isFinite(add)) return;
-    const m = mix();
-    if (weight > 0) m.impress += add; else m.scare += add;
-    syncBelief();
-    setBelief(Math.min(1, known + add));
     idle = 0;
-    fading = false;
-    if (st.belief >= 1) convert();
+    gain(add, weight > 0 ? 'impress' : 'scare');
   }
 
   events.on('act', (p) => {
@@ -216,7 +231,12 @@ export function create(game) {
       syncBelief();
       const b = known, m = mix(); // mix() also repairs a corrupt beliefMix
       if (b >= 1 && ring()) { convert(); return; } // belief written to state directly
-      const next = decayBelief(b, dt, idle, tuning, floor);
+      const town = game.systems.village?.ready ? st.town : null;
+      // Against the best their town has been: burning it down is feared, not admired.
+      if (town) finest = Math.max(finest, town.rivalSplendour ?? 0);
+      const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) : 0;
+      if (pull > 0) { idle = 0; gain(pull * dt, 'impress'); return; }
+      const next = town && !(town.rivalSplendour > town.splendour) ? b : decayBelief(b, dt, idle, tuning, floor);
       fading = next < b;
       if (fading) {
         const k = b > 0 ? next / b : 0;

@@ -416,6 +416,7 @@ section('planning a building', () => {
   ok(g && !g.ok && g.ramp === 'fire' && g.label === 'cannot build on water', `red ghost over water with the reason ("${g?.label}")`);
   s.down(0); s.up(0);
   ok(placed.length === 0 && ui.build.lastTry?.ok === false, 'a click there plans nothing');
+  for (const b of world.query({ kind: 'building' })) if (b.type === 'store' && b.owner === 'player') b.wood = 200;
   aim(...good);
   g = show(game).ghost;
   ok(g && g.ok && g.ramp === 'heal' && !g.label, 'green ghost on open ground');

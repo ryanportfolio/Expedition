@@ -476,7 +476,7 @@ export function create(game) {
     return {
       people: n.population, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind,
       alignment: r2(st.alignment),
-      power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: VILLAGE.powerCap ?? 100, costs: costs(),
+      power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
       fading: !!al.fading, won: st.won === true,

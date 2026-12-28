@@ -169,10 +169,10 @@ export function createScenery(game) {
     const x0 = x - hx, x1 = x + hx, y0 = y - hy, y1 = y + hy;
     const tx0 = Math.floor(x0), tx1 = Math.floor(x1), ty0 = Math.floor(y0), ty1 = Math.floor(y1);
     if (tx0 < 0 || ty0 < 0 || tx1 >= w || ty1 >= world.h) return null;
-    const z = world.height[ty0 * w + tx0];
+    const z = world.height[ty0 * w + tx0], street = BULKY.has(name) ? game.systems.village?.sim?.streets : null;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const i = ty * w + tx;
-      if (blocked[i] || world.height[i] !== z) return null;
+      if (blocked[i] || world.height[i] !== z || street?.on(i)) return null;
       for (let k = propHead[i]; k >= 0; k = propNext[k + 1]) {
         const r = rects[propNext[k]];
         if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return null;
@@ -340,6 +340,9 @@ export function createScenery(game) {
 
 /** Props drawn along a wall take the axis they run along; the rest look the same either way. */
 const LONG = new Set(['prop-flowerbed', 'prop-fence', 'prop-cart', 'prop-laundry', 'prop-bench']);
+
+/** Props that would stand in the way on a street. */
+const BULKY = new Set(['prop-well', 'prop-stall', 'prop-cart', 'prop-hay']);
 
 /** Tile offsets within TOWN_REACH, nearest first (ties: row, then column). */
 const NEAR = [];
