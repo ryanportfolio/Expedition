@@ -1,4 +1,4 @@
-// Miracle orbs: four pedestals round the player temple building, one orb on each.
+// Miracle orbs: six pedestals round the player temple building, one orb on each.
 //
 // Life of an orb: it floats on its pedestal with a gentle bob and a glow in its miracle's color.
 // The hand grabs it (`grab`): the pedestal starts its respawn countdown and the orb follows wherever
@@ -47,7 +47,7 @@ export function createOrbs(game, { resolve }) {
       miracle: p.miracle, grabbable: true, sprite: getSprite('orb', { miracle: p.miracle }),
     });
     const [mod, opts] = FX.orb(p.miracle, game.rng.int(1e6));
-    orbs.set(e.id, { miracle: p.miracle, pedestal: p, state: 'pedestal', flight: 0, phase: MIRACLES.indexOf(p.miracle) / 4 });
+    orbs.set(e.id, { miracle: p.miracle, pedestal: p, state: 'pedestal', flight: 0, phase: MIRACLES.indexOf(p.miracle) / MIRACLES.length });
     glows.add(e.id, mod, opts);
     glows.place(e.id, e.x, e.y, e.z, e.id);
     p.orbId = e.id;

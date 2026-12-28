@@ -1,0 +1,79 @@
+// Small pixel helpers for the miracles' own drawing. Colours are 0xAABBGGRR, as in the view buffer.
+// Everything here writes whole game pixels straight into ctx.buf and allocates nothing.
+
+export const rgb = (r, g, b) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+export const hex = (h) => { const n = parseInt(h.slice(1), 16); return rgb(n >> 16, (n >> 8) & 255, n & 255); };
+
+/** Mixes share k (0..256) of colour c into pixel i. */
+export function mix(buf, i, c, k) {
+  const b = buf[i], j = 256 - k;
+  buf[i] = 0xff000000
+    | ((((b & 0xff00ff) * j + (c & 0xff00ff) * k) >>> 8) & 0xff00ff)
+    | ((((b >>> 8) & 255) * j + ((c >>> 8) & 255) * k) & 0xff00);
+}
+
+/** Adds r, g, b to pixel i, stopping at white. */
+export function add(buf, i, r, g, b) {
+  const c = buf[i], R = (c & 255) + r, G = ((c >>> 8) & 255) + g, B = ((c >>> 16) & 255) + b;
+  buf[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+}
+
+/** Share kr, kg, kb (of 256) of pixel i is left. */
+export function dim(buf, i, kr, kg, kb) {
+  const c = buf[i];
+  buf[i] = 0xff000000 | ((((c >>> 16) & 255) * kb & 0xff00) << 8) | (((c >>> 8) & 255) * kg & 0xff00) | (((c & 255) * kr) >> 8);
+}
+
+/** 0..1 from three integers: the same everywhere, for looks that must not touch game.rng. */
+export function hash(a, b = 0, c = 0) {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Smooth noise that repeats every 64 cells, from a table so hot loops can afford it.
+const N = 64, GRID = new Float32Array(N * N);
+for (let i = 0; i < GRID.length; i++) GRID[i] = hash(i, 71);
+/** Value noise 0..1 at (x, y), repeating every `py` cells in y (at most 64). */
+export function noise(x, y, py = N) {
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const y0 = (((yi % py) + py) % py) * N, y1 = ((((yi + 1) % py) + py) % py) * N, x0 = xi & 63, x1 = (xi + 1) & 63;
+  const a = GRID[y0 + x0], b = GRID[y0 + x1], c = GRID[y1 + x0], d = GRID[y1 + x1];
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+// Rings of light by size, so an additive glow is a table look-up per pixel.
+const glows = new Map();
+function glowTable(rx, ry) {
+  const key = rx * 1000 + ry;
+  let t = glows.get(key);
+  if (t) return t;
+  t = new Uint8Array((2 * rx + 1) * (2 * ry + 1));
+  for (let y = -ry, i = 0; y <= ry; y++) for (let x = -rx; x <= rx; x++, i++) {
+    const d = 1 - Math.hypot(x / rx, y / ry);
+    t[i] = d <= 0 ? 0 : Math.ceil(d * d * 8) * 32 - 1; // eight flat rings, like the lamplight
+  }
+  glows.set(key, t);
+  return t;
+}
+/** Adds a soft elliptical light at view pixel (cx, cy); r, g, b is what its middle adds. */
+export function glow(ctx, cx, cy, rx, ry, r, g, b) {
+  const t = glowTable(rx, ry), W = 2 * rx + 1, { buf, w, h } = ctx;
+  const x0 = Math.max(0, rx - cx), x1 = Math.min(W, w - cx + rx);
+  for (let y = Math.max(0, ry - cy), end = Math.min(2 * ry + 1, h - cy + ry); y < end; y++) {
+    const row = y * W, out = (cy - ry + y) * w + cx - rx;
+    for (let x = x0; x < x1; x++) { const k = t[row + x]; if (k) add(buf, out + x, (r * k) >> 8, (g * k) >> 8, (b * k) >> 8); }
+  }
+}
+
+/** Draws a baked picture { w, h, ax, ay, data: Uint32Array (0 = clear) } with its anchor at (vx, vy). */
+export function stampRgb(ctx, pic, vx, vy, flip = false) {
+  const { buf, w, h } = ctx, left = flip ? vx - (pic.w - 1 - pic.ax) : vx - pic.ax, top = vy - pic.ay;
+  const x0 = Math.max(0, -left), x1 = Math.min(pic.w, w - left);
+  for (let y = Math.max(0, -top), end = Math.min(pic.h, h - top); y < end; y++) {
+    const src = y * pic.w, out = (top + y) * w + left;
+    for (let x = x0; x < x1; x++) { const c = pic.data[src + (flip ? pic.w - 1 - x : x)]; if (c) buf[out + x] = c; }
+  }
+}

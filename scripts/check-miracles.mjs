@@ -2,7 +2,8 @@
 // createGame() (orbs, each miracle cast through the hand path, fizzle, respawn, power accounting),
 // then: fire spread is deterministic for a seed, burning stops under rain and stays out, heal mends
 // houses and trees that lightning and fire left standing (not wrecks), costs and
-// power accounting are exact, the pedestals follow the player temple building (not the map's temple
+// power accounting are exact, a wood burns but not without end and grows back, bounty and meteor do what
+// they say, a heal brings back the dying, both villages react and return to work, the pedestals follow the player temple building (not the map's temple
 // site) at its base height, and the miracles update never touches the DOM.
 //
 //   node scripts/check-miracles.mjs
@@ -13,7 +14,7 @@ import { registerPainters } from '../src/art/registry.js';
 import * as testPattern from '../src/art/painters/test-pattern.js';
 import { buildIsland } from '../src/world/island.js';
 import { runMiracleSuite } from '../src/miracles/testbed.js';
-import { TUNING } from '../src/miracles/tuning.js';
+import { TUNING, MIRACLES } from '../src/miracles/tuning.js';
 
 // Spots below are written round the player village's 64 x 64 centre (20, 40); OX, OY move them to
 // where the village stands on the island now.
@@ -123,13 +124,13 @@ function fireRun(seed, { rainAt = null } = {}) {
   M.ignite(house, 1);
   t.step(2);
   assert(tree.hp < 0.3 && game.world.get(tree.id), `burning tree loses hp (${tree.hp.toFixed(3)})`);
-  const flames = [...M.fire.states.values()].map((s) => s.fx);
-  assert(flames.length === 2 && flames.every((h) => game.fx.live.includes(h)), 'each burning entity carries a live flame effect');
+  const flames = M.show.blaze.burning;
+  assert(flames.size === 2 && flames.has(tree.id) && flames.has(house.id), 'each burning entity carries flames');
   t.step(8);
   assert(!game.world.get(tree.id), 'tree burnt to hp 0 is removed');
   assert(game.world.get(house.id) && house.hp === 0 && house.burning === 0 && M.fire.charred.has(house.id), 'house at hp 0 stays for its owner, fire out, charred');
   assert(!M.ignite(house, 1), 'a charred house does not catch again');
-  assert(M.fire.states.size === 0 && flames.every((h) => !game.fx.live.includes(h)), 'no flames left after the fires burn out');
+  assert(M.fire.states.size === 0 && flames.size === 0, 'no flames left after the fires burn out');
 }
 
 // ---- 3c. one fire cast in the player village burns a small cluster, then goes out
@@ -288,13 +289,106 @@ function fireRun(seed, { rainAt = null } = {}) {
   }
 }
 
+// ---- 3e. a wood burns, but not all of it, leaves stumps, and grows back; the town is not taken with it
+{
+  const F = TUNING.fire, rows = [];
+  for (let seed = 1; seed <= 4; seed++) {
+    const game = watch(createGame({ seed }));
+    game.world.loadMap(buildIsland());
+    game.systems.village.setup();
+    const M = game.systems.miracles, t = nodeT(game);
+    const trees = game.world.query({ kind: 'tree' }), houses = game.world.query({ kind: 'building' }).filter((b) => b.stage === 'done').length;
+    // the thickest wood on the island
+    let at = null, most = 0;
+    for (const e of trees) { const n = game.world.query({ kind: 'tree', x: e.x, y: e.y, r: 5 }).length; if (n > most) { most = n; at = e; } }
+    M.cast('fire', at.x, at.y, { free: true });
+    t.step(F.igniteDelay + 0.05);
+    const lit = M.fire.states.size;
+    let out = null;
+    for (let s = 0; s < 120 && out === null; s++) { t.step(1); if (!M.fire.states.size) out = s + 1; }
+    const burnt = M.fire.stumps.length, spots = M.fire.stumps.map((s) => [s.x, s.y]);
+    t.step(F.regrow + 1);
+    const back = spots.filter(([x, y]) => game.world.query({ kind: 'tree', x, y, r: 0.1 }).length).length;
+    rows.push({ seed, most, lit, burnt, out, back, lost: houses - game.world.query({ kind: 'building' }).filter((b) => b.stage === 'done').length });
+  }
+  const say = JSON.stringify(rows);
+  assert(rows.every((r) => r.burnt > r.lit && r.burnt <= r.lit + F.woodBudget + F.spreadBudget), `fire runs on through a wood, at most ${F.woodBudget + F.spreadBudget} trees past the cast (${say})`);
+  assert(rows.every((r) => r.out !== null && r.out <= 90), 'a wood fire dies by itself within 90 s');
+  assert(rows.every((r) => r.burnt > 0 && r.back >= r.burnt * 0.8), 'saplings come up where trees burnt');
+}
+
+// ---- 3f. bounty, meteor and a heal in time
+{
+  const villageGame = (seed) => {
+    const game = watch(createGame({ seed }));
+    game.world.loadMap(buildIsland());
+    game.systems.village.setup();
+    return { game, M: game.systems.miracles, t: nodeT(game), mine: (kind) => game.world.query({ kind }).filter((e) => e.owner === 'player') };
+  };
+  {
+    const { game, M, t } = villageGame(1), v = game.world.sites.village, B = TUNING.bounty;
+    const spawned = { grain: 0, wood: 0 }, spawn = game.world.spawn;
+    game.world.spawn = (kind, o) => { if (kind in spawned && !o.carriedBy) spawned[kind] += o.amount; return spawn(kind, o); };
+    M.cast('bounty', v.x + 0.5, v.y + 0.5, { free: true });
+    t.step(B.first - 0.1);
+    assert(spawned.grain + spawned.wood === 0, 'nothing lands before the first drop');
+    t.step(B.drops.length * B.every + 0.2);
+    const want = (k) => B.drops.reduce((n, [kind, amount]) => n + (kind === k ? amount : 0), 0);
+    assert(spawned.grain === want('grain') && spawned.wood === want('wood') && want('grain') > 0, `bounty drops ${want('grain')} grain and ${want('wood')} wood (${JSON.stringify(spawned)})`);
+    game.world.spawn = spawn;
+  }
+  {
+    const { game, M, t, mine } = villageGame(1), T = TUNING.meteor, strikes = [];
+    game.events.on('meteor-impact', (p) => strikes.push(p));
+    const house = mine('building').find((b) => b.type === 'house'), hp = house.hp;
+    M.cast('meteor', house.x, house.y, { free: true });
+    t.step(T.fall - 0.1);
+    assert(house.hp === hp && !strikes.length, 'a meteor does nothing before it lands');
+    t.step(0.2);
+    assert(strikes.length === 1 && house.hp <= hp - T.buildingDamage + 1e-9 && house.burning > 0, `it smashes and lights the house it lands on (hp ${house.hp.toFixed(2)})`);
+    assert(game.world.query({ kind: 'ore', x: house.x, y: house.y, r: 4 }).length === 3 && !game.world.query({ kind: 'rock', x: house.x, y: house.y, r: 1 }).length, 'in a town it breaks into heaps of ore');
+    const wild = game.world.query({ kind: 'tree' }).find((e) => game.world.query({ kind: 'building', x: e.x, y: e.y, r: 9 }).length === 0);
+    M.cast('meteor', wild.x, wild.y, { free: true });
+    t.step(T.fall + 0.1);
+    assert(game.world.query({ kind: 'rock', x: wild.x, y: wild.y, r: 0.1 }).some((r) => r.ore), 'in the wild it leaves an ore rock');
+  }
+  for (const healed of [true, false]) {
+    const { game, M, t, mine } = villageGame(3), v = mine('villager')[0];
+    v.hp = 0;
+    t.step(1);
+    const down = v.dying > 0;
+    if (healed) M.cast('heal', v.x, v.y, { free: true });
+    t.step(8);
+    const up = game.world.get(v.id) === v && v.hp > 0 && !(v.dying > 0);
+    assert(down && up === healed, healed ? 'a heal brings back the dying' : 'without one they are gone');
+  }
+}
+
+// ---- 3g. people react, in both villages, and then go back to work
+{
+  for (const [owner, site] of [['player', 'village'], ['rival', 'rival']]) for (const [miracle, mood] of [['heal', 'awe'], ['lightning', 'fear']]) {
+    const game = watch(createGame({ seed: 2 }));
+    game.world.loadMap(buildIsland());
+    game.systems.village.setup();
+    const t = nodeT(game), s = game.world.sites[site], told = [];
+    game.events.on('reaction', (p) => told.push(p));
+    game.systems.miracles.cast(miracle, s.x + 0.5, s.y + 0.5, { free: true });
+    const poses = new Set();
+    for (let i = 0; i < 90; i++) { t.step(1 / 30); for (const v of game.world.query({ kind: 'villager' })) if (v.owner === owner) poses.add(v.pose); }
+    const want = mood === 'awe' ? ['cheer', 'point'] : ['cower', 'flee'];
+    assert(told.length === 1 && told[0].mood === mood && told[0].count >= 3 && want.some((p) => poses.has(p)), `${owner}: ${miracle} -> ${mood} (${JSON.stringify(told)}, poses ${[...poses]})`);
+    t.step(4);
+    assert(game.world.query({ kind: 'villager' }).every((v) => !v.react), `${owner}: nobody is still standing about 7 s after ${miracle}`);
+  }
+}
+
 // ---- 4. costs and power accounting are exact
 {
   const game = watch(createGame({ seed: 1 }));
   game.world.loadMap(buildIsland());
   const M = game.systems.miracles;
   const c = M.costs();
-  assert(c.rain === 15 && c.heal === 20 && c.fire === 20 && c.lightning === 30, `costs ${JSON.stringify(c)}`);
+  assert(c.rain === 15 && c.heal === 20 && c.fire === 20 && c.lightning === 30 && c.bounty === 35 && c.meteor === 60, `costs ${JSON.stringify(c)}`);
   c.fire = 0;
   assert(M.costs().fire === 20, 'costs() returns a copy');
   const casts = [];
@@ -326,7 +420,7 @@ function fireRun(seed, { rainAt = null } = {}) {
     M.cast('lightning', 30, 30, { free: true });
     for (let i = 0; i < 60 && M.effects.flash() <= 0; i++) t.step(1 / 30);
     let n = 0;
-    M.draw({ list: { push() {} }, overlay() { n++; } });
+    M.draw({ list: { push() {} }, overlay() { n++; }, buf: new Uint32Array(64), w: 8, h: 8, camX: 0, camY: 0, lut: new Uint32Array(256) });
     return M.effects.flash() > 0 ? n : NaN;
   };
   assert(flashes(true) === 1, 'lightning flashes the screen');
@@ -361,7 +455,7 @@ function fireRun(seed, { rainAt = null } = {}) {
   const temple = W.query({ kind: 'building' }).find((b) => b.type === 'temple' && b.owner === 'player');
   assert(temple && Math.hypot(temple.x - (site.x + 0.5), temple.y - (site.y + 0.5)) > 0.5, `the village built the temple off its site (${temple && [temple.x, temple.y]} vs site ${site.x + 0.5}, ${site.y + 0.5})`);
   t.step(1 / 30);
-  const others = ['rain', 'heal', 'lightning'];
+  const others = MIRACLES.filter((m) => m !== 'fire');
   assert(others.every((m) => { const d = offFrom(temple, m), w = O.pedestals[m]; return d && Math.abs(d[0] - w[0]) < 1e-9 && Math.abs(d[1] - w[1]) < 1e-9; }),
     `once the temple stands, the waiting orbs move onto its pedestals (${others.map((m) => `${m} ${offFrom(temple, m)?.map((v) => +v.toFixed(2))}`).join('; ')})`);
   assert(others.every((m) => Math.abs(at(m).z - (temple.z + O.hover)) <= O.bobAmp + 1e-9),

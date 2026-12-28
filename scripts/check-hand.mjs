@@ -762,8 +762,9 @@ section('the hand in bulk', () => {
   for (const v of still) v.wait = 0;
 
   // Step 3. The store's thirds: a press held on the middle draws grain, on the left third ore.
-  // Villagers are made ungrabbable meanwhile, so one standing by the store is not picked instead.
-  for (const v of world.query({ kind: 'villager' })) v.grabbable = false;
+  // Villagers are made ungrabbable meanwhile, so one standing by the store is not picked instead, and
+  // stand still, so no farmer brings a harvest into the count.
+  for (const v of world.query({ kind: 'villager' })) { v.grabbable = false; v.path = null; v.work = null; v.wait = 60; }
   store.grain = 1000; store.ore = 1000;
   for (const [pt, kind] of [[over(store), 'grain'], [oreSide(store), 'ore']]) {
     const before = store[kind];

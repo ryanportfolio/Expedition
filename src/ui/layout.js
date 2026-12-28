@@ -16,7 +16,7 @@ export const STRIP = Object.freeze({ w: 218, h: 20, scale: { w: 40, h: 4 } });
 export const WANT = Object.freeze({ h: 26 });
 export const GOAL = Object.freeze({ w: 176, h: 34, narrow: 122, bar: { x: 34, y: 10, h: 7 } });
 export const GIANT = Object.freeze({ w: 44, h: 46, words: 92 });
-export const MIRACLES = Object.freeze({ h: 45, bar: { x: 20, y: 9, h: 4 }, slot: { x: 7, y: 17, w: 30, h: 23, step: 32 } });
+export const MIRACLES = Object.freeze({ h: 46, bar: { x: 20, y: 9, h: 4 }, slot: { x: 7, y: 17, w: 27, h: 24, step: 29 } });
 export const BUILD = Object.freeze({ w: 50, h: 45, tile: { w: 45, h: 45, step: 48 }, cols: 4, pad: 7 });
 export const BUTTON = 18;
 export const EDGE = Object.freeze({ h: 20 });
@@ -34,7 +34,7 @@ export const withRibbon = (r) => ({ x: r.x, y: r.y - RIBBON, w: r.w, h: r.h + RI
 /** Panel rects for a W x H layer. giant: there is a creature; miracles, kinds: how many of each there
  * are to offer; tray: the buildings are laid out; want: the people want something; words: width of
  * what the giant is doing; debug: its mind panel is open. */
-export function layout(W, H, { giant = true, miracles: nm = 4, kinds = 3, tray = false, want = 0, words = 0, debug = false } = {}) {
+export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray = false, want = 0, words = 0, debug = false } = {}) {
   const village = { x: MARGIN, y: MARGIN + 2, w: STRIP.w, h: STRIP.h };
   const pause = { x: W - MARGIN - BUTTON, y: MARGIN + 2, w: BUTTON, h: BUTTON };
   const sound = { ...pause, x: pause.x - BUTTON - 3 };

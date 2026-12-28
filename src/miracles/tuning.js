@@ -1,18 +1,29 @@
 // Miracle tuning. Every number a designer may want to change lives here; distances are in tiles,
 // times in seconds of sim time, hp and burning on their 0..1 scales.
 
-export const MIRACLES = ['rain', 'heal', 'fire', 'lightning'];
+/** Every miracle, kind ones first, the way menus list them. `kind` is false for the cruel ones.
+ * Costs come from TUNING.costs below; `radius` is how far the effect reaches, in tiles. */
+export const MIRACLE_LIST = [
+  { id: 'rain', name: 'Rain', kind: true, blurb: 'Crops leap up. Fires go out. Everyone gets wet.' },
+  { id: 'heal', name: 'Heal', kind: true, blurb: 'Mends people and houses. Even the nearly dead get up.' },
+  { id: 'bounty', name: 'Bounty', kind: true, blurb: 'Food and wood fall from the sky. Mind your head.' },
+  { id: 'fire', name: 'Fire', kind: false, blurb: 'Burns grass, woods and roofs. Rain puts it out.' },
+  { id: 'lightning', name: 'Lightning', kind: false, blurb: 'One hard strike. Do not stand under it.' },
+  { id: 'meteor', name: 'Meteor', kind: false, blurb: 'A rock the size of a barn. It leaves ore behind.' },
+];
+export const MIRACLES = MIRACLE_LIST.map((m) => m.id);
 
 export const TUNING = {
   /** Worship power spent per cast. */
-  costs: { rain: 15, heal: 20, fire: 20, lightning: 30 },
+  costs: { rain: 15, heal: 20, bounty: 35, fire: 20, lightning: 30, meteor: 60 },
   /** Alignment weight of the `act` each cast emits (good positive). */
-  weights: { rain: 0.3, heal: 0.4, fire: -0.4, lightning: -0.6 },
+  weights: { rain: 0.3, heal: 0.4, bounty: 0.6, fire: -0.4, lightning: -0.6, meteor: -1 },
 
   orbs: {
     /** Pedestal offsets from the temple tile center, one per miracle. Rain and heal sit on the far
-     * side of the temple (top of the screen), fire and lightning on the near side. */
-    pedestals: { rain: [0, -1.5], heal: [-1.5, 0], fire: [1.5, 0], lightning: [0, 1.5] },
+     * side of the temple (top of the screen), fire and lightning on the near side, bounty and meteor
+     * at its left and right corners. */
+    pedestals: { rain: [0, -1.5], heal: [-1.5, 0], bounty: [-1.33, 1.33], fire: [1.5, 0], lightning: [0, 1.5], meteor: [1.33, -1.33] },
     respawn: 4, // seconds before a taken orb is replaced on its pedestal
     /** Height units from the stone's foot (the temple base) to the orb's bottom pixel. The painted
      * stone (src/art/painters/buildings.js playerTemple) is 7 px tall and its top face reaches
@@ -32,6 +43,7 @@ export const TUNING = {
     duration: 10,
     growthRate: 0.08, // growth per second added to entities with a numeric `growth` in range (0.2 -> 0.52 in 4 s, readable on crops)
     extinguishTime: 2, // full burning (1) to 0 in this long under rain
+    flowers: 0.8, // flowers a second that open on wet grass (drawn only)
   },
 
   fire: {
@@ -49,8 +61,6 @@ export const TUNING = {
      * it, so a fumbled fire orb would otherwise end worship for good. Trees burn down (spec: removed
      * at hp 0); a villager who keeps burning dies. */
     damage: { temple: 0.05, building: 0.14, tree: 0.14, villager: 0.12, other: 0.1 },
-    /** Height (height units) above the entity's ground point where its flames sit: on the roof, in the canopy. */
-    lift: { field: 0.3, building: 1, tree: 1.2, villager: 0, other: 0.5 },
     /** Spread is bounded (fire.js): one blaze (the fires one cast or bolt lights together) catches
      * at most spreadBudget more entities, and each generation away from the first fires spreads
      * spreadDecay times as readily as the one before. */
@@ -58,14 +68,21 @@ export const TUNING = {
     spreadChance: 0.12, // chance per second (times burning) to catch each flammable neighbor, generation 0
     spreadFrom: { field: 0.4, building: 1, tree: 0.5, other: 0.5 }, // how readily each type or kind passes fire on (fields and trees less than buildings)
     spreadDecay: 0.4, // chance factor per generation
-    spreadBudget: 2, // entities one blaze may spread to, in total: a burning house takes one or two neighbors at most
+    spreadBudget: 2, // buildings one blaze may spread to, in total: a burning house takes one or two neighbors at most
+    /** Trees pass fire to trees far more readily, so a wood really goes up. Its own budget and decay
+     * still end it: about a dozen trees, never a whole forest. */
+    woodBudget: 14,
+    woodChance: 0.075, // chance per second (times burning) to catch each tree in reach
+    woodDecay: 0.95,
+    woodReach: 2, // tiles from trunk to trunk
+    regrow: 25, // seconds a burnt stump stands before a sapling comes up in its place (rain: at once)
     spreadMin: 0.4, // a fire spreads only once it burns at least this hot
     maxHalfDiag: 2.2, // largest footprint centre-to-corner distance (3x3 field or temple), for the neighbor query
   },
 
   heal: {
     radius: 3,
-    amount: 0.6, // hp restored, capped at 1
+    amount: 0.6, // hp restored, capped at 1; the dying within reach get up again with this much
     delay: 0.35, // the healing ring rolls over the targets
   },
 
@@ -80,4 +97,27 @@ export const TUNING = {
     flash: [0.55, 0.35, 0.2], // flash strength per stroke
     flashTime: 0.13, // seconds per flash
   },
+
+  bounty: {
+    radius: 2.4,
+    first: 0.7, // seconds before the first thing lands
+    every: 0.16, // seconds between landings
+    drops: [['grain', 80], ['wood', 80], ['grain', 80], ['grain', 80], ['wood', 80], ['grain', 80], ['wood', 80], ['grain', 80]],
+  },
+
+  meteor: {
+    radius: 3,
+    fall: 1.7, // seconds from the cast to the impact: time to see it, and to run
+    killRadius: 1.4,
+    buildingDamage: 0.8,
+    igniteRadius: 2.6,
+    oreRock: 3, // size of the ore rock left in the crater
+  },
 };
+
+for (const m of MIRACLE_LIST) {
+  m.cost = TUNING.costs[m.id];
+  m.radius = TUNING[m.id].radius ?? TUNING[m.id].damageRadius;
+  Object.freeze(m);
+}
+Object.freeze(MIRACLE_LIST);

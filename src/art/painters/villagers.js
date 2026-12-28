@@ -1,6 +1,7 @@
-// Villager painter: `villager { job, pose, frame, facing, owner, glow }`, about 10 px tall standing.
+// Villager painter: `villager { job, pose, frame, facing, owner, glow }`, about 11 px tall standing.
 //
-// A villager is assembled from parts on a small grid: head (3 x 3), torso (3 wide, belt, hem),
+// A villager is assembled from parts on a small grid: head (5 x 4, big enough to
+// carry two eyes), torso (3 wide, belt, hem),
 // legs from a per-pose set, and two arms drawn as 1 px lines from the shoulders to per-frame hand
 // points, so every pose is a short table of hand positions instead of a hand-drawn frame. The
 // figure is drawn facing se (screen down-right); ne turns the head (back of the head, no face);
@@ -9,13 +10,16 @@
 // so a 1 px handle stays 1 px.
 //
 // Jobs read at a glance by tool and dress: farmer = straw hat + hoe, forester = rolled sleeves
-// + axe, miner = dark cap + pick, builder = leather apron + mallet, worshipper = pale hood and long
+// + axe, miner = dark cap + pick, builder = leather apron + mallet, worshipper = coloured hood and long pale
 // robe, breeder = rose headscarf, idle = plain.
 // `glow` (a job set by the hand, step 4 of docs/gameplay-spec.md): the outline is drawn in the job's
 // colour (JOB_GLOW) instead of ink. Every glow ramp is one that does not shift with alignment, so a
 // job's colour reads the same in a good and an evil town.
-// Cloth uses `cloth-player` or `cloth-rival` (owner); everything else uses ramps that do not
-// shift with alignment except the player's cloth, so the rival never changes with the player.
+// The player's people wear their job's colour (TUNIC), so a glance at the square tells who does what;
+// the rival's all wear `cloth-rival`, so whose they are is never in doubt. Everything else uses ramps
+// that do not shift with alignment, so the rival never changes with the player.
+//
+// Reactions (src/village/react.js): cheer (hops, arms up), kneel, point, wave, cower, dizzy, angry.
 //
 // `breath` (idle only): the shoulders and head sink a pixel, the low half of a breath.
 //
@@ -31,7 +35,7 @@ const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'breeder',
 export const JOB_GLOW = Object.freeze({
   farmer: ['fire', 5], forester: ['heal', 4], miner: ['lightning', 3], builder: ['fire', 3], worshipper: ['lightning', 5], breeder: ['rose', 5],
 });
-const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead'];
+const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry'];
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
 
 // Canvas: body grid (0, 0) = top-left of the head row when standing; feet on row 9.
@@ -39,10 +43,10 @@ const CW = 26, CH = 26, OX = 10, OY = 10;
 
 // ---- body parts ------------------------------------------------------------------------------
 
-// Head rows, x 3..5. se shows the face on the right (facing side), ne the back of the head.
+// Head rows, x 2..6, y -1..2. se shows the face turned to the right, ne the back of the head.
 const HEAD = {
-  se: [['h', 'h', 'h'], ['h', 's', 's'], ['H', 's', 'z']],
-  ne: [['h', 'h', 'h'], ['h', 'h', 'H'], ['H', 'z', 'H']],
+  se: ['.hhh.', 'hhhhH', 'hesez', 'Hssz.'],
+  ne: ['.hhh.', 'hhhhH', 'hhhHH', '.HzH.'],
 };
 // Torso rows 3..6, x 3..5: tunic lit on the left, belt, hem.
 const TORSO = [['c5', 'c4', 'c3'], ['c5', 'c4', 'c3'], ['b', 'b', 'b'], ['c4', 'c3', 'c2']];
@@ -147,6 +151,20 @@ function frameSpec(job, pose, f) {
       const second = [Math.round(sw.grip[0] - Math.cos(a) * 2), Math.round(sw.grip[1] + Math.sin(a) * 2)];
       return { legs: f >= 2 ? LEGS.walk[0] : LEGS.stand, lean: sw.lean, back: second, front: sw.grip, tool: t };
     }
+    case 'kneel':
+      return frameSpec(job, 'pray', f);
+    case 'cheer':
+      return f % 2 ? { legs: LEGS.walk[0], hop: 3, back: [0, -1], front: [8, -1] } : { legs: LEGS.stand, dy: 1, back: [0, 0], front: [8, 0] };
+    case 'point':
+      return { legs: LEGS.stand, ...standHands, front: f % 2 ? [9, -1] : [9, 0] };
+    case 'wave':
+      return { legs: LEGS.stand, ...standHands, front: [[8, -1], [9, 0], [8, -1], [7, -2]][f] };
+    case 'cower':
+      return { legs: LEGS.kneel, dy: 3, lean: f % 2, back: [1, 0], front: [7, 0] };
+    case 'dizzy':
+      return { legs: f % 2 ? LEGS.stand : LEGS.walk[1], lean: [-1, 0, 1, 0][f], back: [1, 1], front: [7, 5] };
+    case 'angry':
+      return { legs: LEGS.stand, lean: f % 2, back: [1, 5], front: f % 2 ? [8, 1] : [8, -1] };
     default: {
       const hold = tool && HOLD[job].idle;
       const base = { legs: LEGS.stand, ...standHands };
@@ -161,23 +179,29 @@ const HAIR = {
   farmer: ['ui-ink', 2], forester: ['ink', 1], miner: ['ink', 2], builder: ['skin', 1], worshipper: ['ui-ink', 2], breeder: ['ink', 3], idle: ['ui-ink', 3],
 };
 
+/** Tunic of the player's people by job: [ramp, shade of its lit side]. Warm and pale colours stand out
+ * on grass; the ramps other than the player's cloth hold still when the land turns good or evil. */
+const TUNIC = {
+  farmer: ['cloth-player', 5], forester: ['clay', 5], miner: ['lightning', 7], builder: ['fire', 7], worshipper: ['ui-parchment', 7], breeder: ['rose', 4], idle: ['cloth-player', 6],
+};
+
 function palette(job, owner) {
-  const cloth = owner === 'rival' ? 'cloth-rival' : 'cloth-player';
+  const [cloth, top] = owner === 'rival' ? ['cloth-rival', 6] : TUNIC[job] ?? TUNIC.idle;
   const [hr, hs] = HAIR[job] ?? HAIR.idle;
   return {
     h: idx(hr, hs + 1), H: idx(hr, hs),
-    s: idx('skin', 5), z: idx('skin', 3),
-    c5: idx(cloth, 5), c4: idx(cloth, 4), c3: idx(cloth, 3), c2: idx(cloth, 2),
+    s: idx('skin', 6), z: idx('skin', 4), e: idx('ink', 1),
+    c5: idx(cloth, top), c4: idx(cloth, top - 1), c3: idx(cloth, top - 2), c2: idx(cloth, top - 3),
     b: idx('ui-ink', 1),
     N: idx('ui-ink', 4), F: idx('ui-ink', 2), f: idx('ui-ink', 1),
-    armBack: idx(cloth, 2), armFront: idx(cloth, 4),
-    handBack: idx('skin', 3), handFront: idx('skin', 5),
+    armBack: idx(cloth, top - 3), armFront: idx(cloth, top - 1),
+    handBack: idx('skin', 4), handFront: idx('skin', 6),
     // dress
     hat: idx('thatch', 6), hatS: idx('thatch', 4), hatD: idx('thatch', 3),
-    cap: idx('ui-ink', 2), capS: idx('ui-ink', 1),
-    scarf: idx('rose', 4), scarfS: idx('rose', 3),
-    hood: idx('ui-parchment', 6), hoodS: idx('ui-parchment', 4),
-    robe: idx(cloth, 3), robeS: idx(cloth, 2),
+    cap: idx('ui-ink', 4), capS: idx('ui-ink', 2), lamp: idx('fire', 6),
+    scarf: idx('rose', 6), scarfS: idx('rose', 4),
+    hood: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 6), hoodS: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 4),
+    robe: idx(cloth, top - 1), robeS: idx(cloth, top - 3),
     apron: idx('ui-parchment', 3), apronS: idx('ui-parchment', 2),
     // tools
     wood: idx('bark', 4), woodS: idx('bark', 2), iron: idx('ink', 5), ironHi: idx('ink', 7), ironS: idx('ink', 3),
@@ -200,7 +224,7 @@ function assemble(job, pose, f, facing, breath) {
   // Legs (not lowered: they reach the ground), torso and head (lowered by dy).
   for (const [x, y, t] of spec.legs) put('body', x, y, t);
   TORSO.forEach((row, r) => row.forEach((t, c) => put('body', 3 + c, 3 + r + dy, t)));
-  (back ? HEAD.ne : HEAD.se).forEach((row, r) => row.forEach((t, c) => put('body', 3 + c + lean, r + dy, t)));
+  (back ? HEAD.ne : HEAD.se).forEach((row, r) => [...row].forEach((t, c) => { if (t !== '.') put('body', 2 + c + lean, r - 1 + dy, t); }));
   // Front arm (over the torso), then the tool.
   armLine(parts.front, [6, 3 + dy], spec.front, 'armFront', 'handFront', dy);
   return { spec, parts, dy, lean };
@@ -222,15 +246,14 @@ function dress(job, fig) {
   const headTop = dy;
   if (job === 'farmer') {
     // Straw hat: brim over the hair row, one wider on each side; crown above.
-    for (let x = 2; x <= 6; x++) body.push([x + lean, headTop, x === 6 ? 'hatD' : 'hat']);
-    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, x === 5 ? 'hatS' : 'hat']);
+    for (let x = 1; x <= 7; x++) body.push([x + lean, headTop, x === 7 ? 'hatD' : x > 4 ? 'hatS' : 'hat']);
+    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, x === 5 ? 'hatS' : 'hat'], [x + lean, headTop - 2, x === 5 ? 'hatD' : 'hat']);
   } else if (job === 'worshipper') {
     // Hood over the head and shoulders; long robe down to the feet.
     for (const p of body) {
       if (p[2] === 'h') p[2] = 'hood';
       else if (p[2] === 'H') p[2] = 'hoodS';
     }
-    body.push([2 + lean, 1 + dy, 'hoodS']);
     for (let x = 3; x <= 5; x++) body.push([x, 3 + dy, x === 5 ? 'hoodS' : 'hood']);
     const legRows = new Map();
     for (const p of body) {
@@ -242,13 +265,15 @@ function dress(job, fig) {
     }
     for (const [y, [x0, x1]] of legRows) for (let x = x0 + 1; x < x1; x++) body.push([x, y, 'robe']);
   } else if (job === 'miner') {
-    // Close dark cap pulled over the hair, a peak over the brow on the facing side.
-    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop, x === 5 ? 'capS' : 'cap']);
-    body.push([6 + lean, headTop + 1, 'capS']);
+    // Close cap pulled over the hair, a little lamp on the brow.
+    for (let x = 2; x <= 6; x++) body.push([x + lean, headTop, x > 4 ? 'capS' : 'cap']);
+    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, x === 5 ? 'capS' : 'cap']);
+    body.push([5 + lean, headTop, 'lamp']);
   } else if (job === 'breeder') {
     // Rose headscarf over the hair, tied at the back of the head.
-    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop, x === 5 ? 'scarfS' : 'scarf']);
-    body.push([2 + lean, headTop + 1, 'scarfS']);
+    for (let x = 2; x <= 6; x++) body.push([x + lean, headTop, x > 4 ? 'scarfS' : 'scarf']);
+    for (let x = 3; x <= 5; x++) body.push([x + lean, headTop - 1, 'scarf']);
+    body.push([2 + lean, headTop + 1, 'scarf'], [1 + lean, headTop + 2, 'scarfS']);
   } else if (job === 'builder') {
     // Leather apron down the front of the tunic.
     body.push([4, 4 + dy, 'apron'], [4, 5 + dy, 'apron'], [5, 5 + dy, 'apronS'], [4, 6 + dy, 'apron'], [5, 6 + dy, 'apronS']);
@@ -347,6 +372,7 @@ function villager(opts = {}) {
     s = outline(body, glow, { grow: false });
     if (fig.spec.tool) drawTool(s, fig.spec.tool, OX, OY, fig.dy, c);
     s = trim(s);
+    if (fig.spec.hop) s.ay += fig.spec.hop; // off the ground
   }
   return flip ? mirror(s) : s;
 }
@@ -361,5 +387,6 @@ for (const job of JOBS) for (let frame = 0; frame < 4; frame++) pv.push({ job, p
 for (const job of JOBS) pv.push({ job, pose: 'idle', frame: 0, facing: 'se', owner: 'player' }, { job, pose: 'walk', frame: 0, facing: 'ne', owner: 'rival' });
 for (const facing of FACINGS) pv.push({ job: 'forester', pose: 'walk', frame: 1, facing, owner: 'rival' });
 for (let frame = 0; frame < 4; frame++) pv.push({ job: 'builder', pose: 'carry', frame, facing: 'sw', owner: 'player' });
+for (const pose of ['cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: frame & 1 ? 'rival' : 'player' });
 for (const job of Object.keys(JOB_GLOW)) pv.push({ job, pose: 'walk', frame: 1, facing: 'se', owner: 'player', glow: true });
 export const previews = { villager: pv };

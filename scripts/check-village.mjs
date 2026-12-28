@@ -303,7 +303,7 @@ function longRun(seed) {
   game.tick(1 / 30);
   check(died.length === 1 && died[0].id === v.id && typeof died[0].cause === 'string', `villager-died fired once (${JSON.stringify(died)})`);
   check(v.pose === 'dead' && game.world.get(v.id), 'dead villager lies in pose "dead" briefly');
-  game.clock.run(3 * 30, game.tick);
+  game.clock.run((VILLAGE.dyingTime + 1) * 30, game.tick);
   check(!game.world.get(v.id) && died.length === 1, 'dead villager removed, event not repeated');
   check(!game.systems.village.stats().player.population || villagers(game, 'player').every((u) => u.id !== v.id), 'dead villager not counted');
 

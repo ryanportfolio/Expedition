@@ -35,6 +35,7 @@
 // The first update or draw decides on the title: main.js creates the game before a scenario attaches.
 import { getSprite } from '../art/registry.js';
 import { VILLAGE } from '../village/config.js';
+import { MIRACLE_LIST, TUNING } from '../miracles/tuning.js';
 import { createSettings } from '../settings.js';
 import { createGuide } from '../guide/guide.js';
 import { createLayer } from '../ui/layer.js';
@@ -51,17 +52,11 @@ const WIN_CLICK_DELAY = 1; // sim seconds before a click may close the win card
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
-const FALLBACK_COSTS = Object.freeze({ rain: 15, heal: 20, fire: 20, lightning: 30 });
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
 const HIGH = 0.66; // the brain's "high" need
 
-const MIRACLE_TIP = {
-  rain: ['Rain', 'Crops and trees grow, and fires go out.', 'blue'],
-  heal: ['Heal', 'People and buildings under it recover.', 'green'],
-  fire: ['Fire', 'Burns homes, crops, trees and people.', 'red'],
-  lightning: ['Lightning', 'One hard strike. It hurts and frightens.', 'purple'],
-};
+const MIRACLE_TIP = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, [m.name, m.blurb]]));
 /** What the people ask for, in their words, and the building a click takes in hand when they name none. */
 const WANT = { homes: ['More beds!', 'house'], food: ['More food!', 'field'], fun: ['Some fun!', 'tavern'], beauty: ['Something pretty!', 'garden'], faith: ['A place to pray!', 'shrine'] };
 /** Sizes of the player's town worth stopping for. */
@@ -153,7 +148,7 @@ export function create(game) {
   }
   const costs = () => {
     const c = game.systems.miracles?.costs?.();
-    return c && typeof c === 'object' ? c : FALLBACK_COSTS;
+    return c && typeof c === 'object' ? c : TUNING.costs;
   };
   function counts() {
     if (!stats || time - statsAt >= STATS_EVERY || time < statsAt) { stats = village()?.stats?.()?.player ?? null; statsAt = time; }

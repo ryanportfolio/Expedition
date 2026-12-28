@@ -5,8 +5,9 @@
 // after burnTime the fire dies down over fadeTime, and once burning reaches 0 the entity is charred
 // and can't catch again. Damage is per kind or building type (tuning.js): a full burn takes a house,
 // store or field to hp 0, so the village wrecks it; the stone temple comes out scorched but
-// standing (the stone mine never catches). Trees that burn to hp 0 are removed here (brief); villagers and buildings at hp 0 are
-// left to their owner (village), and their fire dies down at double speed.
+// standing (the stone mine never catches). Trees that burn to hp 0 are removed here and leave a black
+// stump; after `regrow` seconds (at once in the rain) a sapling comes up in its place. Villagers and
+// buildings at hp 0 are left to their owner (village), and their fire dies down at double speed.
 //
 // Spread is bounded so one ignition burns a small cluster, never a whole village:
 // - Reach is measured edge to edge between footprints (buildings have tx/ty/fw/fh; other entities are
@@ -15,6 +16,8 @@
 //   spread to at most `spreadBudget` more entities in total, however long its fires burn.
 // - Each spread is one generation further from the blaze's first fires, and the chance to spread
 //   falls by `spreadDecay` per generation. Fields and trees pass fire on less than buildings.
+// - Tree to tree is the exception (woodBudget, woodChance, woodDecay): a wood really goes up, about a
+//   dozen trees, then the fire dies. Trees near houses still count against the houses' small budget.
 // Hot fires (burning >= spreadMin) roll game.rng once per flammable neighbor per tick, in id order,
 // so spread is deterministic for a seed. Rain (isWet) stops growth and spread; the rain itself lowers
 // burning, and a fire put out by rain early leaves the entity flammable.
@@ -22,7 +25,6 @@
 // Burning entities are found by scanning the entity store in id order every tick, so a `burning`
 // set by anything else is picked up too (as a blaze of its own).
 import { TUNING } from './tuning.js';
-import { FX } from './fx.js';
 
 /** Footprint rectangle of an entity in tiles; a point for entities without one. */
 function rect(e) {
@@ -37,21 +39,22 @@ function gap(a, b) {
 /** Largest centre-to-corner distance of an entity's footprint (0 for a point). */
 const halfDiag = (e) => (e.tx === undefined || !(e.fw > 0) ? 0 : Math.hypot(e.fw, e.fh ?? e.fw) / 2);
 
-export function createFire(game, { isWet }) {
+export function createFire(game, { isWet, show }) {
   const T = TUNING.fire;
-  const states = new Map(); // id -> { age, dying, fx, gen, blaze }
+  const states = new Map(); // id -> { age, dying, gen, blaze }
+  let stumps = []; // burnt trees that will grow back: { id, x, y, species, left }
   const charred = new Set();
+  let mapRef = null;
   let time = 0, lastBlaze = null; // the blaze fires lit this tick join
 
   const canBurn = (e) => e && e.flammable === true && !charred.has(e.id) && !(typeof e.hp === 'number' && e.hp <= 0);
   /** Tuning table lookup: a building's type (house, field, temple...) when the table has a row for it, else its kind. */
   const byKind = (table, e) => (e.kind === 'building' ? table[e.type] : undefined) ?? table[e.kind] ?? table.other;
-  const lift = (e) => byKind(T.lift, e);
 
   /** The blaze a fire lit from outside joins: this tick's blaze if it is near, else a new one. */
   function blazeFor(e) {
     if (lastBlaze && lastBlaze.at === time && Math.hypot(e.x - lastBlaze.x, e.y - lastBlaze.y) <= 2 * T.radius) return lastBlaze;
-    lastBlaze = { at: time, x: e.x, y: e.y, left: T.spreadBudget };
+    lastBlaze = { at: time, x: e.x, y: e.y, left: T.spreadBudget, wood: T.woodBudget };
     return lastBlaze;
   }
 
@@ -71,27 +74,32 @@ export function createFire(game, { isWet }) {
 
   function track(e, from = null) {
     if (states.has(e.id)) return states.get(e.id);
-    const [mod, opts] = e.kind === 'villager' ? FX.burnSmall(game.rng.int(1e6)) : FX.burnLarge(game.rng.int(1e6));
-    const s = {
-      age: 0, dying: false, gen: from ? from.gen + 1 : 0, blaze: from ? from.blaze : blazeFor(e),
-      fx: game.fx.spawn(mod, { x: e.x, y: e.y, z: e.z + lift(e), ...opts }),
-    };
+    const s = { age: 0, dying: false, gen: from ? from.gen + 1 : 0, blaze: from ? from.blaze : blazeFor(e) };
     states.set(e.id, s);
+    show.sync();
+    show.blaze.light(e);
     return s;
   }
 
-  function end(id, s) {
-    s.fx.stop();
+  function end(id, wet = false) {
     states.delete(id);
+    show.blaze.out(id, wet);
   }
 
   function spread(e, s, dt) {
+    if (e.kind === 'tree' && s.blaze.wood > 0) {
+      const p = T.woodChance * T.woodDecay ** s.gen * e.burning * dt;
+      for (const n of game.world.query({ kind: 'tree', x: e.x, y: e.y, r: T.woodReach })) {
+        if (n === e || n.burning > 0 || !canBurn(n) || n.held || n.airborne || isWet(n.x, n.y)) continue;
+        if (game.rng.next() < p && light(n, T.spreadStart, s) && --s.blaze.wood <= 0) break;
+      }
+    }
     if (s.blaze.left <= 0) return;
     const rate = T.spreadChance * byKind(T.spreadFrom, e) * T.spreadDecay ** s.gen * e.burning;
     if (rate <= 0) return;
     const world = game.world;
     for (const n of world.query({ x: e.x, y: e.y, r: T.spreadReach + halfDiag(e) + T.maxHalfDiag })) {
-      if (n === e || n.burning > 0 || !canBurn(n) || isWet(n.x, n.y) || gap(e, n) > T.spreadReach) continue;
+      if (n === e || (n.kind === 'tree' && e.kind === 'tree') || n.burning > 0 || !canBurn(n) || isWet(n.x, n.y) || gap(e, n) > T.spreadReach) continue;
       if (game.rng.next() < rate * dt && light(n, T.spreadStart, s)) {
         if (--s.blaze.left <= 0) return;
       }
@@ -101,8 +109,10 @@ export function createFire(game, { isWet }) {
   function update(dt) {
     time += dt;
     const world = game.world;
+    if (world.height !== mapRef) { mapRef = world.height; stumps = []; }
     // drop states whose entity is gone (removed by its owner, or the map was reloaded)
-    for (const [id, s] of states) if (!world.get(id)) end(id, s);
+    for (const [id, s] of states) if (!world.get(id)) end(id);
+    regrow(dt);
 
     const burning = [];
     for (const e of world.entities.values()) if (e.burning > 0) burning.push(e);
@@ -126,19 +136,30 @@ export function createFire(game, { isWet }) {
       if (!(e.burning > 0)) {
         e.burning = 0;
         if (s.dying) charred.add(e.id); // burnt out; put out by rain early stays flammable
-        end(e.id, s);
+        end(e.id, isWet(e.x, e.y));
         if (e.kind === 'tree' && typeof e.hp === 'number' && e.hp <= 0) {
-          const [mod, opts] = FX.ash(game.rng.int(1e6));
-          game.fx.spawn(mod, { x: e.x, y: e.y, z: e.z, ...opts });
+          show.burnt(e, T.regrow);
+          if (!e.uprooted) stumps.push({ id: e.id, x: e.x, y: e.y, species: e.species, left: T.regrow });
           world.remove(e.id);
         }
-        continue;
       }
-      // the flames follow the entity; their light grows and fades with the fire
-      s.fx.move(e.x, e.y, e.z + lift(e));
-      s.fx.fx.options.light = 0.3 + 0.6 * e.burning;
     }
   }
 
-  return { ignite, update, states, charred, canBurn };
+  /** Saplings come up where trees burnt down. Only the village system can plant one (it also grows
+   * them); without it, or where a building or rock now stands, the stump just goes. */
+  function regrow(dt) {
+    if (!stumps.length) return;
+    const plant = game.systems.village?.sim?.plantSapling;
+    stumps = stumps.filter((s) => {
+      s.left -= isWet(s.x, s.y) ? dt * 12 : dt;
+      if (s.left > 0) return true;
+      if (plant && game.systems.village.ready && !game.world.query({ x: s.x, y: s.y, r: 2.6 }).some((e) =>
+        (e.kind === 'building' && gap(e, { x: s.x, y: s.y }) < 0.3) || ((e.kind === 'rock' || e.kind === 'tree') && Math.hypot(e.x - s.x, e.y - s.y) < 0.5))) plant(s.x, s.y, s.species);
+      show.regrown(s.id, s.x, s.y);
+      return false;
+    });
+  }
+
+  return { ignite, update, states, charred, canBurn, get stumps() { return stumps; } };
 }

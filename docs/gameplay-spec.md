@@ -477,7 +477,7 @@ Read from `main` at `c8882b0`: `src/systems/`, `src/village/`, `src/creature/`, 
 | Reference | Expedition today | Gap |
 |---|---|---|
 | Mana from worshippers, stock shown on the altar | Present: a new game starts with 20 power, then 0.08 per praying worshipper per second, cap 100, shown in a HUD bar | Small |
-| Orbs at the altar, taken into the hand | Present: four orbs on temple pedestals, back 4 s after being taken | None |
+| Orbs at the altar, taken into the hand | Present: six orbs on temple pedestals, back 4 s after being taken | None |
 | Throw or pour, with different effects | Present as drop or throw at the landing point; both give the same effect | Medium |
 | Water, heal, shield, fire, lightning, meteor | Rain, heal, fire, lightning | Small (add shield and meteor) |
 | Bought once with tribute | All four available from the start | Medium (needs tribute) |

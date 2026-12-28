@@ -42,7 +42,7 @@ const OX = 20 * (SCALE - 1), OY = 40 * (SCALE - 1);
 
 const POSES = ['hand-open', 'hand-grab', 'hand-hold', 'hand-point', 'hand-stroke', 'hand-slap'];
 const SHADOWS = ['shadow-s', 'shadow-m', 'shadow-l'];
-const MIRACLES = ['rain', 'fire', 'heal', 'lightning'];
+const MIRACLES = ['rain', 'fire', 'heal', 'lightning', 'bounty', 'meteor'];
 const named = (name, opts, fallback, fallbackOpts) => (listSprites().includes(name) ? getSprite(name, opts) : getSprite(fallback, fallbackOpts));
 const same = (a, b) => a.w === b.w && a.h === b.h && a.ax === b.ax && a.ay === b.ay && a.data.every((v, i) => v === b.data[i]);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -410,12 +410,12 @@ export default async function handArtScenario(t, game) {
   await board('water', water);
   await board('grass-evil', ground3, -1);
 
-  // the four orbs on the temple pedestals (set up by the miracles system)
+  // the orbs on the temple pedestals (set up by the miracles system)
   const temple = world.sites.temple;
   camera.centerOn(temple.x + 0.5, temple.y + 0.5, world.heightAt(temple.x, temple.y) + 2);
   t.step(0.5);
   const peds = game.systems.miracles.orbs.pedestals;
-  t.assert(peds.length === 4, `four pedestals (got ${peds.length})`);
+  t.assert(peds.length === MIRACLES.length, `a pedestal for every miracle (got ${peds.length})`);
   for (const ped of peds) {
     const o = world.get(ped.orbId);
     t.assert(o && o.sprite === getSprite('orb', { miracle: ped.miracle }) && o.sprite !== placeholderSprite(), `${ped.miracle} orb on its pedestal wears the painted orb`);

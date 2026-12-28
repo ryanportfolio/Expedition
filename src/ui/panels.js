@@ -4,11 +4,13 @@
 // drew so checks can compare the frame with the state.
 import { getSprite } from '../art/registry.js';
 import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, faded } from './theme.js';
-import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES, barFill, signedFill, beliefFill, pct, short } from './layout.js';
+import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES as BAR, barFill, signedFill, beliefFill, pct, short } from './layout.js';
 import { priceOf, BUILD_KINDS } from './build.js';
+import { MIRACLES } from '../miracles/tuning.js';
 import { rgba } from '../render/buffer.js';
 
-export const MIRACLE_ORDER = Object.freeze(['rain', 'heal', 'fire', 'lightning']);
+/** Kind ones first, then cruel ones. */
+export const MIRACLE_ORDER = MIRACLES;
 export const NEEDS = Object.freeze(['hunger', 'fatigue', 'boredom']);
 const NEED_ICON = { hunger: 'bowl', fatigue: 'moon', boredom: 'ball' };
 const SKY = rgba('#f6cf9a'), LAND = rgba('#7d9c37');
@@ -111,7 +113,7 @@ export function drawMiracles(c, r, slots, v, hot) {
   paper(c, r, { rule: false });
   ribbon(c, 'Miracles', r.x + (r.w >> 1), r.y - 6, { align: 'c' });
   icon(c, 'flame', r.x + 7, r.y + 5);
-  const b = { x: r.x + MIRACLES.bar.x, y: r.y + MIRACLES.bar.y, w: r.w - MIRACLES.bar.x - 24, h: MIRACLES.bar.h }, fill = barFill(v.power, v.powerCap, b.w);
+  const b = { x: r.x + BAR.bar.x, y: r.y + BAR.bar.y, w: r.w - BAR.bar.x - 24, h: BAR.bar.h }, fill = barFill(v.power, v.powerCap, b.w);
   bar(c, b, [[fill, GOLD]]);
   text(c, String(Math.floor(v.power)), r.x + r.w - 7, r.y + 8, INK[1], { align: 'r' });
   const lit = {};
@@ -119,8 +121,8 @@ export function drawMiracles(c, r, slots, v, hot) {
     const s = slots[i], cost = v.costs[m] ?? 0;
     lit[m] = v.power >= cost;
     tile(c, s, hot === `miracle:${m}` ? 'hot' : lit[m] ? 'on' : 'off');
-    picture(c, getSprite('orb', { miracle: m }), s.x + 10, s.y + 2, undefined, { lut: lit[m] ? c.lut : faded(c.lut) });
-    text(c, String(cost), s.x + (s.w >> 1), s.y + 14, lit[m] ? INK[1] : INK[4], { align: 'c' });
+    picture(c, getSprite('orb', { miracle: m }), s.x + ((s.w - 13) >> 1), s.y + 1, undefined, { lut: lit[m] ? c.lut : faded(c.lut) });
+    text(c, String(cost), s.x + (s.w >> 1), s.y + 15, lit[m] ? INK[1] : INK[4], { align: 'c' });
   });
   return { rect: b, fill, lit };
 }

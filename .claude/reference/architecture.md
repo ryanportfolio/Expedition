@@ -27,7 +27,7 @@ flowchart LR
 - Sprite registry: `src/art/registry.js`
 - Palette: `src/art/palette.js`; LUT: `src/art/lut.js`
 - Effects layer: `src/render/fx.js`; its faster pixelfx glow: `src/render/glow.js`
-- Copies of pixelfx effects with caches (same pixels): rain cloud `src/miracles/rain-cloud.js`, burning flames `src/miracles/flames.js`
+- Miracle visuals: `src/miracles/show.js` + parts (`ground`, `sky`, `blaze`, `motes`, `sprouts`), drawn only, own hash not `game.rng`; pictures baked once (`rain-cloud.js`, flames in `blaze.js`). People reacting: `src/village/react.js`, part of the sim (`v.react`)
 
 ## Motion (visual only)
 - `src/motion/motion.js`: `game.motion`, on only after `game.start()`; scenarios and node checks render exact sim positions unless they call `game.motion.enable()`. Never moves an entity or draws from `game.rng`.

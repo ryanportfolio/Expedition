@@ -76,7 +76,7 @@ export const VILLAGE = {
   rivalPlanInterval: 120, // rival places a new blueprint at most this often
   influenceR: 10, // village influence (where blueprints go, and loose ore miners fetch): within this of the own temple centre
   buildingInfluenceR: 5, // or within this of a finished own building centre (blueprints and the mine do not count)
-  dyingTime: 1.5, // seconds a dead villager lies before removal
+  dyingTime: 6, // seconds a dying villager lies there: a heal in that time brings them back
   // Recovery after fire and other losses (both villages).
   clearTime: 6, // seconds of builder work to clear one wreck away
   rebuildInterval: 2, // seconds between checks for lost buildings to re-place

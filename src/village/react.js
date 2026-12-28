@@ -1,0 +1,154 @@
+// How people take what happens round them, in both villages. A kind miracle: they stop, turn to it,
+// point, cheer or kneel. A cruel one: those close run, the rest cower. They point at a neighbour in the
+// hand, wave at the giant, and get up dizzy and cross after a throw.
+//
+// This is part of the sim, because a villager who cheers stands still for it: `v.react` holds what
+// they are doing and what comes next, and step() plays it instead of their job for that long. Nothing
+// is lost: path, work and load are left alone, so they go on where they stopped. It is short (about
+// two seconds) and nobody is stopped again within REST, so a rain of miracles does not end all work.
+// Who does what comes from villager ids, not game.rng. The signs over their heads are drawn only
+// (src/miracles/motes.js).
+//
+// Emits `reaction { x, y, mood: 'awe' | 'fear', count }` when CROWD or more react to one thing.
+import { MIRACLE_LIST } from '../miracles/tuning.js';
+
+const SEE = 7; // tiles past a miracle's own radius from which people react to it
+const RIPPLE = 0.07; // seconds later for each tile farther away: it runs through a crowd
+const REST = 5; // seconds before the same villager stops for something new
+const CROWD = 3;
+const LOOK = 0.5; // seconds between looks at the hand and the giant
+const HAND_R = 5, HAND_REST = 14; // they point at someone in the hand this near, this often
+const GIANT_R = 3, GIANT_REST = 45;
+const HARD_LANDING = 5; // tiles/s: a landing that leaves you seeing stars
+
+const BY_ID = new Map(MIRACLE_LIST.map((m) => [m.id, m]));
+/** 0..1 from a villager id and a salt. */
+function pick(id, salt) {
+  let h = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(salt + 11, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0xc2b2ae35);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+export function createReactions(game, { scare }) {
+  const { world, events } = game;
+  let time = 0, look = 0, turn = 0;
+
+  const free = (v) => v.job !== undefined && v.hp > 0 && !(v.dying > 0) && !v.held && !v.airborne && !v.sinking;
+  const sign = (v, name, opts) => { if (name) game.systems.miracles?.show?.motes.sign(v, name, opts); };
+
+  /** Villager v plays `steps` ([pose, seconds, sign]) turned to (x, y), after `wait` seconds. The pose
+   * 'run' makes them flee from there. */
+  function feel(v, x, y, steps, wait = 0) {
+    v.react = { x, y, steps, i: -1, left: wait };
+    v.reactAt = time;
+  }
+
+  /** Everyone within r of (x, y) who is free to react, in id order. */
+  function crowd(x, y, r, rest = REST) {
+    return world.query({ kind: 'villager', x, y, r }).filter((v) => free(v) && !(v.flee > 0) && time - (v.reactAt ?? -99) >= rest);
+  }
+  const tell = (x, y, mood, count) => { if (count >= CROWD) events.emit('reaction', { x, y, mood, count }); };
+
+  function awe(x, y, r) {
+    turn++;
+    const list = crowd(x, y, r + SEE);
+    for (const v of list) {
+      const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn), wait = 0.25 + d * RIPPLE + k * 0.25;
+      const joy = k < 0.3 ? 'heart' : k < 0.6 ? 'note' : k < 0.8 ? 'spark' : null;
+      if (d <= r + 1.5) feel(v, x, y, k < 0.35 ? [['point', 0.4, 'wonder'], ['kneel', 2.2, joy]] : [['cheer', 2 + k * 0.7, joy]], wait);
+      else feel(v, x, y, [['point', 0.8 + k * 0.5, k > 0.5 ? 'wonder' : null], ['cheer', 1 + k * 0.5, joy]], wait);
+    }
+    tell(x, y, 'awe', list.length);
+  }
+
+  /** `run`: those within r + 2 flee at once; false when the sim has already sent them running. */
+  function dread(x, y, r, run = true) {
+    turn++;
+    let n = 0;
+    for (const v of world.query({ kind: 'villager', x, y, r: r + SEE })) {
+      if (!free(v)) continue;
+      const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn);
+      n++;
+      if (d <= r + 2.5 || v.flee > 0) {
+        if (run && !(v.flee > 0)) { v.react = null; scare(v, x, y); }
+        sign(v, k < 0.5 ? 'shouts' : k < 0.8 ? 'shout' : null, { life: 1.6, wait: k * 0.3 });
+      } else if (time - (v.reactAt ?? -99) >= 1.5) feel(v, x, y, k < 0.4 ? [['point', 0.6, 'shout'], ['run', 0]] : [['cower', 1.8 + k, k < 0.75 ? 'shout' : null]], d * RIPPLE);
+    }
+    tell(x, y, 'fear', n);
+  }
+
+  events.on('miracle-cast', ({ miracle, x, y } = {}) => {
+    const m = BY_ID.get(miracle);
+    if (!m) return;
+    if (m.kind) awe(x, y, m.radius);
+    else if (miracle === 'fire') dread(x, y, m.radius);
+    else if (miracle === 'meteor') { // they see it coming
+      turn++;
+      const list = crowd(x, y, m.radius + SEE, 0);
+      for (const v of list) feel(v, x, y, [['point', 0.4 + pick(v.id, turn) * 0.3, 'shouts'], ['run', 0]], 0.2 + pick(v.id, turn + 9) * 0.25);
+    }
+  });
+  events.on('strike', ({ x, y, r = 1 } = {}) => dread(x, y, r, false));
+  events.on('bounty', ({ x, y, r } = {}) => {
+    turn++;
+    for (const v of crowd(x, y, r + 5, 1.5)) feel(v, x, y, [['cheer', 1.2 + pick(v.id, turn) * 0.8, pick(v.id, turn) < 0.6 ? 'heart' : 'note']], pick(v.id, turn + 3) * 0.4);
+  });
+  events.on('landed', ({ entityId, speed = 0, water } = {}) => {
+    const v = world.get(entityId);
+    if (v?.kind !== 'villager' || water || !free(v)) return;
+    if (speed >= HARD_LANDING) feel(v, v.x + 1, v.y, [['dizzy', 1.9, 'spark'], ['angry', 1.5, 'anger']]);
+  });
+  events.on('building-complete', ({ buildingId } = {}) => {
+    const b = world.get(buildingId);
+    if (b) for (const v of crowd(b.x, b.y, 4.5)) feel(v, b.x, b.y, [['cheer', 1.3, pick(v.id, 2) < 0.6 ? 'note' : 'spark']], pick(v.id, 4) * 0.4);
+  });
+  events.on('village-converted', () => {
+    for (const v of world.query({ kind: 'villager' })) if (free(v)) feel(v, v.x + 1, v.y + 1, [['cheer', 3 + pick(v.id, 1), pick(v.id, 5) < 0.5 ? 'heart' : 'spark'], ['kneel', 2]], pick(v.id, 6) * 0.8);
+  });
+
+  /** Someone hangs in the air, or the giant comes by. */
+  function lookRound() {
+    const hand = game.systems.hand?.state;
+    if (hand?.held?.length) {
+      const e = world.get(hand.held[0]);
+      if (e?.kind === 'villager') for (const v of crowd(e.x, e.y, HAND_R)) {
+        if (time - (v.handAt ?? -99) < HAND_REST) continue;
+        v.handAt = time;
+        feel(v, e.x, e.y, [['point', 1.1 + pick(v.id, 7) * 0.5, pick(v.id, 8) < 0.6 ? 'wonder' : null]], pick(v.id, 9) * 0.4);
+      }
+    }
+    for (const c of world.query({ kind: 'creature' })) for (const v of crowd(c.x, c.y, GIANT_R)) {
+      if (v.owner !== 'player' || time - (v.giantAt ?? -99) < GIANT_REST) continue;
+      v.giantAt = time;
+      feel(v, c.x, c.y, [['wave', 1.3, pick(v.id, 12) < 0.5 ? 'heart' : 'note']], pick(v.id, 13) * 0.8);
+    }
+  }
+
+  return {
+    feel,
+    update(dt) {
+      time += dt;
+      look += dt;
+      if (look >= LOOK) { look -= LOOK; lookRound(); }
+    },
+    /** One tick of v's reaction. True while it holds v in place of the job. */
+    step(v, dt) {
+      const f = v.react;
+      if (!f) return false;
+      if (v.flee > 0) { v.react = null; return false; }
+      f.left -= dt;
+      if (f.left <= 0) {
+        const next = f.steps[++f.i];
+        if (!next) { v.react = null; v.pose = 'idle'; return false; }
+        if (next[0] === 'run') { v.react = null; scare(v, f.x, f.y); return false; }
+        f.left = next[1];
+        const dx = f.x - v.x, dy = f.y - v.y;
+        if (Math.abs(dx) + Math.abs(dy) > 0.05) v.facing = (dx + dy >= 0 ? 's' : 'n') + (dx - dy >= 0 ? 'e' : 'w');
+        sign(v, next[2], { life: Math.min(1.8, next[1] + 0.2), wait: 0.1 });
+      }
+      if (f.i < 0) return false; // it has not reached them yet
+      v.pose = f.steps[f.i][0];
+      return true;
+    },
+  };
+}
