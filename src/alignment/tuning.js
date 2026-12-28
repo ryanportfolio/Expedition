@@ -33,13 +33,13 @@ export const TUNING = {
    * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
    * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds,
    * and never for less than `tiredLeast`. */
-  tired: 0.4, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.2,
+  tired: 0.4, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.3,
   /** Tiredness from which their people shake their fists at a scare, and wave at a gift instead of kneeling. */
   hardened: 1.2,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
   sight: 10,
   /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */
-  gift: { any: 0.12, unit: 0.0016, max: 0.45 },
+  gift: { any: 0.22, unit: 0.0022, max: 0.6 },
   /** The slow road: belief a second while the player's town is the more splendid one, at its most once
    * it is better by the share splendourLead (from nothing to full in about 8 minutes). */
   splendourPull: 0.0018,

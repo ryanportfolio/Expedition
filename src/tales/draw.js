@@ -151,8 +151,8 @@ export function createTaleDraw(game, director) {
   /** View rects of what must stay in sight in tale t while `who` speaks. */
   function scene(k, t, who) {
     const out = [];
-    for (const e of Object.values(t.cast).concat(t.pins ?? [])) {
-      if (!c.live(e) || !e.sprite || e === who || e.flat) continue;
+    for (const e of Object.values(t.cast).concat(t.pins ?? [], game.systems.creature?.entity ?? [])) {
+      if (!(e.kind === 'creature' ? Math.hypot(e.x - t.x, e.y - t.y) < 7 : c.live(e)) || !e.sprite || e === who || e.flat) continue;
       const p = at(e), q = k.toView(p.x, p.y, p.z ?? 0), s = e.sprite;
       out.push({ x0: q.vx - s.ax, y0: q.vy - s.ay, x1: q.vx - s.ax + s.w, y1: q.vy - s.ay + s.h });
     }
@@ -258,9 +258,10 @@ export function createTaleDraw(game, director) {
         const p = at(s.e), q = k.toView(p.x, p.y, p.z), t = director.live.find((o) => o.id === s.e.tale);
         if (!hidden(s.e, q, k)) words(k, q.vx, q.vy - top(s.e) + 1, s.line, { avoid: t ? scene(k, t, s.e) : [] });
       }
+      const rows = Math.max(0, ...director.floats.map((f) => f.row));
       for (const f of director.floats) {
         if (f.lag > 0) continue;
-        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = q.vy - (58 + f.row * 17) * z - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2)), w = textWidth(f.text, 2 * z);
+        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = Math.max(free.y0 + (rows - f.row) * 17 * z, q.vy - (58 + f.row * 17) * z - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2))), w = textWidth(f.text, 2 * z);
         if (f.t > 2 && Math.floor(f.t * 16) & 1) continue; // blinks out
         const iw = f.icon ? 11 * z : 0, x = q.vx - ((w + iw) >> 1);
         if (f.icon) onSheet(k, 12, 12, z, (o) => { if (f.icon === 'flame' || f.icon === 'person') icon(o, f.icon, 0, 0); else picture(o, getSprite(f.icon), 0, 0); }, x, y + 3 * z);

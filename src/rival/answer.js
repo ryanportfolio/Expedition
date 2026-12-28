@@ -20,7 +20,7 @@ const LIKES = { harm: ['storm', 'dare', 'basket'], gift: ['basket', 'storm', 'da
 
 export function createAnswer(c) {
   const { game, world, rng } = c, A = R.answer;
-  const push = (amount, x, y) => { const lost = game.systems.alignment.yield?.(amount, x, y) ?? 0; if (lost > 0) c.say('laugh'); return lost; };
+  const push = (amount, x, y, why, count) => { const lost = game.systems.alignment.yield?.(amount, x, y, why, count) ?? 0; if (lost > 0) c.say('laugh'); return lost; };
 
   /** Something the player did calls for an answer: 'harm', 'gift' or 'loss'. */
   function provoke(why) {
@@ -70,7 +70,7 @@ export function createAnswer(c) {
       if (roofs.length && q.torn < A.tiles) { const b = rng.pick(roofs); q.torn++; b.hp = 0.78; c.say('snap'); c.sparkle(16, DUST, { x: b.x, y: b.y, z: (b.z ?? 0) + 4, up: 110, wide: 90 }); s.dark.push({ x: b.x, y: b.y, r: 3, t: 20 }); }
     }
     if (q.t < A.rages) return;
-    push(A.costs.storm, q.x, q.y);
+    push(A.costs.storm, q.x, q.y, 'storm');
     c.puff(18, DUST, { x: q.x, y: q.y, z: world.heightAt(q.x, q.y) + 7, speed: 60 });
     s.storm = null;
   }
@@ -91,7 +91,7 @@ export function createAnswer(c) {
   }
 
   // ---------------------------------------------------------------- those it has won over
-  function lure(ids) { c.s.leavers = { ids, t: 0, went: 0 }; }
+  function lure(ids) { c.s.leavers = { ids, t: 0, went: 0 }; game.events.emit('rival-lure', { count: ids.length }); }
   function stay(v, why) {
     const L = c.s.leavers;
     v.leaving = false; v.path = null; v.wait = 0;
@@ -120,7 +120,7 @@ export function createAnswer(c) {
     }
     if (L.ids.length) return;
     s.leavers = null;
-    if (L.went) push(A.costs.each * L.went, L.x, L.y);
+    if (L.went) push(A.costs.each * L.went, L.x, L.y, 'left', L.went);
     else if (L.kept) { game.events.emit('rival-beaten', { x: c.spot('player').x, y: c.spot('player').y, how: 'kept' }); c.pay(R.pay.kept, c.spot('player').x, c.spot('player').y); }
   }
   /** A better present, at (x, y): the walkers in sight of it turn round. */

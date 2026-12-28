@@ -336,7 +336,7 @@ export function createPranks(c) {
         for (const v of c.folk(s.x, s.y, 9).slice(0, 6)) if (!v.react) c.sim().feel(v, s.x, s.y, [['cheer', 1.2, 'note']], (v.id % 4) * 0.1);
         if (p.pull > 2.6) { reel(); const h = home(); c.beat('dare', h.x - s.x, h.y - s.y, 1.7); return; }
         if (p.pull < -3) { // whoops
-          reel(); c.yield(R.answer.costs.dare, s.x, s.y); c.say('laugh'); c.sparkle(14, GOLD); c.end();
+          reel(); c.yield(R.answer.costs.dare, s.x, s.y, 'dare'); c.say('laugh'); c.sparkle(14, GOLD); c.end();
         }
       },
     },

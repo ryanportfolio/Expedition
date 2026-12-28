@@ -51,7 +51,7 @@ const sheep = {
   begin(c, t) {
     // across the river, both banks in the picture the game opens with; else anywhere there is water or room
     let best = null;
-    const over = (x, y) => { best = null; for (const d of WAYS) { const far = crossing(c, x, y, d); if (far && c.inView(x + d.x * 1.2, y + d.y * 1.2) && c.open(x + d.x * 1.2, y + d.y * 1.2, { build: 1, room: 0.5 })) { best = { d, far }; if (c.opening(x, y) && c.opening(x + d.x * far, y + d.y * far, 19)) return true; } } return false; };
+    const over = (x, y) => { best = null; for (const d of WAYS) { const far = crossing(c, x, y, d); if (far && c.inView(x + d.x * 1.2, y + d.y * 1.2) && c.open(x + d.x * 1.2, y + d.y * 1.2, { build: 1, room: 0.5 }) && c.bare(x + d.x * 1.3, y + d.y * 1.3)) { best = { d, far }; if (c.opening(x, y) && c.opening(x + d.x * far, y + d.y * far, 19)) return true; } } return false; };
     const wet = (x, y) => [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [2, -2], [-2, 2]].some(([a, b]) => c.isWater(x + a, y + b));
     let s = c.nearest({ is: wet, near: 3, far: 24, build: 1.6, room: 0.9, few: 1, fits: over });
     if (s) { over(s.x, s.y); }
@@ -411,6 +411,7 @@ const goose = {
     for (const role of ['lady', 'red', 'violet', 'goose']) {
       const e = t.cast[role];
       if (!c.free(e) || e.path || e.dizzy > 0 || t.lunch) continue;
+      if (role === 'lady' && !t.on) { if (dt) c.face(e, g.x, g.y); continue; } // she stands on the cloth with her scroll until somebody takes it
       if (role !== 'goose' && !chase) { e.running = false; e.mood = 'idle'; c.face(e, g.x, g.y); continue; }
       const a = t.a + e.ring, r = 2.1, x = t.x + Math.cos(a) * r, y = t.y + Math.sin(a) * r;
       if (dt && Math.hypot(e.x - x, e.y - y) > 0.8) { c.go(e, x, y, { speed: 4, direct: true }); continue; }
@@ -500,7 +501,7 @@ const wedding = {
 // ---- 7. A stubborn old man, a hut and a boulder --------------------------------------------------------
 const ROLL = 9.5, DOOR = 2.7;
 const hut = {
-  id: 'hut', title: 'Only a rock', mark: ['tale-pic', { what: 'hut' }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.', again: 'That rock again. Still not moving. Me, I mean.',
+  id: 'hut', title: 'Only a rock', mark: ['tale-ball', { r: 6 }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.', again: 'That rock again. Still not moving. Me, I mean.',
   begin(c, t) {
     // the rock comes off the foot of a cliff: somewhere under one with a clear roll to a place for the hut
     let d = null;

@@ -89,6 +89,8 @@ export function createStage(game) {
       return { x: p.x, y: p.y };
     },
     /** Grass all round, no road or sand. */
+    /** No reeds here nor just in front, as the player sees it: a small animal would be lost in them. */
+    bare: (x, y) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => world.cover?.[tileOf(x + a, y + b)] !== COVER.LUSH),
     onGrass(x, y, r = 1) {
       for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (world.ground[tileOf(x + i, y + j)] !== 3) return false;
       return true;

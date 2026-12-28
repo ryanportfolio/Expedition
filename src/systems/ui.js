@@ -55,6 +55,8 @@ const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const TITLE_TIME = 20; // sim seconds a new town may live behind the title before Play starts it afresh
 const SNAP = 3; // tiles a plan may jump from the pointer to a spot that takes it
+/** Why the goal bar went down, by what their god did (src/rival/answer.js). */
+const LOST = { storm: () => 'Their storm shook our people', left: (n) => (n > 1 ? `${n} went to live with them` : 'One went to live with them'), dare: () => 'Their god won the tug of war' };
 /** What is different about an island, in a line under its name, by what it does by itself (src/voyage/nature.js). */
 const ISLAND_LINE = { blizzard: 'Nothing grows in a blizzard. Nothing burns, either.', dryWind: 'A hot wind dries the fields. Bring rain.', eruption: 'The mountain throws rocks. There is ore in them.' };
 const BANNER_TIME = 5; // sim seconds a banner stays up
@@ -92,6 +94,7 @@ export function create(game) {
   let debugOpen = false, debugScroll = 0;
   let starts = 0;
   let pinned = null; // uiCapture pinned by assignment
+  let resting = null; // { x, y }: where the pointer lay when play began: no tips until it moves
   let news = null; // { title, text, bad, until }
   let stats = null, statsAt = -1;
   let look = { key: '', since: 0 }; // what the hand rests on
@@ -238,7 +241,8 @@ export function create(game) {
         const face = { x: L.advice.x, y, w: 27, h: 27 };
         // a folded line opens under the pointer and stays open while the pointer is on it
         const over = p && (contains(face, p.x, p.y) || (r.open && r.box && contains({ ...r.box, x: face.x, w: r.box.x + r.box.w - face.x }, p.x, p.y)));
-        r.open = time - r.since < READ_TIME || !!over;
+        if (banner) r.since = time; // one thing to read at a time: it opens when the banner is gone
+        r.open = (!banner && time - r.since < READ_TIME) || !!over;
         const a = P.adviceRects(L.advice.x, y, say[who].text, Math.min(176, L.W - 2 * L.advice.x - 44), !r.open);
         r.box = a.box;
         a.bottom = Math.max(a.face.y + a.face.h, a.box ? a.box.y + a.box.h : 0);
@@ -328,6 +332,7 @@ export function create(game) {
     const continued = !!game.saved;
     st.screen = 'play';
     starts++;
+    resting = pointer();
     events.emit('game-start', { continued });
     news = judge = dropped = null; // the village has been living behind the title: its news is old
     return true;
@@ -411,6 +416,7 @@ export function create(game) {
     }
     if (banner && (time >= banner.until || (banner.film && banner.seen && !banner.text && !scene()))) banner = null;
     if (banner?.film && scene()) banner.seen = true; // it goes with the scene it was said in
+    if (banner && news && !news.bad && time < news.until) news.until = time + NEWS_TIME; // it waits its turn
     if (!banner && banners.length && (!scene() || banners[0].film)) banner = { until: time + BANNER_TIME + (banners[0].text ? 3 : 0), ...banners.shift() };
   }
 
@@ -423,10 +429,12 @@ export function create(game) {
     for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: 'flame', x: p.x + ((i * 37) % 41) - 20, y: p.y + ((i * 23) % 25) - 16, at: time + 0.35 + i * 0.09, side: ((i * 53) % 21) / 10 - 1 });
   });
   // What their god wins back flies off the bar again, to where it was won.
-  events.on('belief-lost', ({ x, y, amount }) => {
+  events.on('rival-lure', ({ count }) => tell(count > 1 ? `${count} of yours are walking off!` : 'One of yours is walking off!', 'Pick them up.', true));
+  events.on('belief-lost', ({ x, y, amount, why, count }) => {
+    tell(LOST[why]?.(count) ?? 'Their god won some hearts back', '', true);
     const v = camera.worldToView(x, y, game.world.heightAt(x, y)), p = layer.fromView(display, v.sx, v.sy), n = Math.min(9, Math.max(3, Math.round(amount * 300)));
     const to = { x: Math.max(-12, Math.min(layer.w + 12, p.x)), y: Math.max(-12, Math.min(layer.h + 12, p.y)) };
-    for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: 'heart', back: true, x: to.x + ((i * 37) % 41) - 20, y: to.y + ((i * 23) % 25) - 16, at: time + i * 0.12, side: ((i * 53) % 21) / 10 - 1 });
+    for (let i = 0; i < n && flights.length < 40; i++) flights.push({ name: 'broken', back: true, x: to.x + ((i * 37) % 41) - 20, y: to.y + ((i * 23) % 25) - 16, at: time + i * 0.12, side: ((i * 53) % 21) / 10 - 1 });
     bump = time;
   });
   function sway() {
@@ -789,15 +797,17 @@ export function create(game) {
   }
   function currentTip(L, hot) {
     if (menu || scene()) return null;
-    const t = hot && panelTip(hot);
+    const p = pointer();
+    if (resting && p) { if (Math.hypot(p.x - resting.x, p.y - resting.y) > 6) resting = null; }
+    const t = !resting && hot && panelTip(hot);
     if (t) {
       // beside the thing itself, but clear of the card it sits in
       const r = hits(L).find((h) => h.id === hot).rect, card = hot.startsWith('miracle') ? L.miracles : hot.startsWith('build') ? L.tray : null;
       return { ...t, near: card ? { ...withRibbon(card), x: r.x, w: r.w } : r };
     }
-    if (news && time < news.until) return { title: news.title, text: news.text, bad: news.bad, near: null };
+    if (news && time < news.until && !(banner && !news.bad)) return { title: news.title, text: news.text, bad: news.bad, near: null };
     if (build.kind) return null; // the ghost says it all
-    const w = playing() && !overPanel() ? worldTip() : null;
+    const w = playing() && !resting && !overPanel() ? worldTip() : null;
     return w && { ...w, near: null };
   }
   function paintLayer(ctx) {
@@ -884,11 +894,12 @@ export function create(game) {
     const inHand = game.world.get(game.systems.hand?.state?.heldId), ptr = input.pointer;
     if (inHand?.kind === 'orb' && !st.won && ptr.hit && !overPanel()) {
       const kindly = MIRACLE_LIST.find((m) => m.id === inHand.miracle)?.kind, reach = areaOf(inHand.miracle) + 6;
+      const worn = (game.systems.alignment?.worth?.(inHand.miracle) ?? 1) < 0.6; // they have seen it often: small ones
       let n = 0;
       for (const v of game.world.query({ kind: 'villager', x: ptr.x, y: ptr.y, r: reach })) {
         if (v.owner !== 'rival' || v.hp <= 0 || v.dying > 0 || n >= 40) continue;
         const q = game.motion?.enabled ? game.motion.at(v) : v, c = ctx.toView(q.x, q.y, q.z ?? game.world.heightAt(q.x, q.y));
-        icon(ctx, kindly ? 'heart' : 'skull', c.vx - 3, c.vy - (v.sprite?.ay ?? 14) - 9 + (Math.floor(time * 4 + n) % 2));
+        icon(ctx, worn ? (kindly ? 'heartlet' : 'skullet') : kindly ? 'heart' : 'skull', c.vx - (worn ? 2 : 3), c.vy - (v.sprite?.ay ?? 14) - 9 + (Math.floor(time * 4 + n) % 2));
         n++;
       }
       world.reached = n;

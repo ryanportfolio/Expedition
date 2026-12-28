@@ -250,17 +250,21 @@ export function create(game) {
       events.emit('belief-gain', { x, y, amount: add, how });
     },
     /** Their god wins a little back: at most `amount`, and never past the last quarter of the way that was
-     * reached. Announced as `belief-lost { x, y, amount }`. Returns what was lost. */
-    yield(amount, x, y) {
+     * reached. Announced as `belief-lost { x, y, amount, why, count }`. Returns what was lost. */
+    yield(amount, x, y, why = null, count = 0) {
       syncBelief();
       const lost = Math.min(amount, known - Math.floor(known * 4 + 1e-9) / 4);
       if (converted || !(lost > 1e-6) || !ring()) return 0;
       const m = mix(), k = (known - lost) / known;
       m.impress *= k; m.scare *= k;
       setBelief(known - lost);
-      events.emit('belief-lost', { x, y, amount: lost });
+      events.emit('belief-lost', { x, y, amount: lost, why, count });
       return lost;
     },
+    /** What the deed would count for now, as a share of a fresh one. */
+    worth: (key) => freshness(tiredOf(key), tuning.tired, tuning.tiredLeast),
+    /** How much they fear the player just now, 0 to 1. */
+    get fear() { let n = 0; for (const o of Object.values(tired)) if (o.side === 'scare' && o.n > n) n = o.n; return Math.min(1, n / tuning.fearFull); },
     /** True when their people have had enough of this deed for now. */
     jaded: (key) => tiredOf(key) >= tuning.hardened,
     save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired }),

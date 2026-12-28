@@ -23,6 +23,8 @@ const WHIM = {
   bloom: 'feeling different', hide: 'hiding', mourn: 'saying goodbye', cheer: 'celebrating', guard: 'standing guard', flower: 'picking you a flower',
   ride: 'giving a ride', cairn: 'stacking stones', sit: 'having a sit', visit: 'seeing a friend', peekaboo: 'playing peekaboo', fetch: 'playing fetch',
 };
+/** The same while it is still on its way there. */
+const WHIM_GOING = { sit: 'off to a nice view', visit: 'off to see a friend', cairn: 'looking for a stone', flower: 'looking for a flower', mourn: 'off to say goodbye' };
 
 /** Words for something it can like or dislike, or null for what is not worth a lesson. */
 export const lessonWords = (key) => LESSONS[key] ?? null;
@@ -32,6 +34,7 @@ export function doingWords(act) {
   if (!act) return 'looking about';
   if (act.errand === 'ship') return act.phase === 'walk' ? 'off to help with the ship' : 'building the ship';
   if (act.errand === 'board') return act.phase === 'walk' ? 'running for the ship' : 'ready to sail';
+  if (act.whim && act.path?.length > act.pi && WHIM_GOING[act.whim.kind]) return WHIM_GOING[act.whim.kind];
   if (act.whim) return WHIM[act.whim.kind] ?? 'looking about';
   if (act.verb === 'haul' && act.stage === 1) return act.target === 'rock' ? 'carrying ore to the store' : 'carrying wood home';
   if (act.phase === 'think') return 'having a think';

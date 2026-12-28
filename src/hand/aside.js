@@ -3,7 +3,7 @@
 // the other side instead (its own side is the right), and where both sides are taken it goes thin as breath. Looks only.
 import { mix } from '../miracles/paint.js';
 
-const THIN = 92; // of 256: how much of the hand is left where nothing helps
+const THIN = 132; // of 256: how much of the hand is left where nothing helps
 const TOUCH = 18; // px^2 of a rectangle the hand may cover before it moves
 const RATE = 14, BACK = 0.5; // 1/s; seconds its usual side has to be clear before it goes back
 
@@ -48,7 +48,10 @@ export function blitThin(ctx, sprite, x, y, lut, flipX, k) {
     if (Y < 0 || Y >= ctx.h) continue;
     for (let c = 0; c < w; c++) {
       const v = data[r * w + c], X = base + dir * c;
-      if (v && X >= 0 && X < ctx.w && lut[v] >>> 24) mix(ctx.buf, Y * ctx.w + X, lut[v], k);
+      if (!(v && X >= 0 && X < ctx.w && lut[v] >>> 24)) continue;
+      // its rim stays bright, so the hand is never lost against leaves or stone
+      const rim = c === 0 || c === w - 1 || r === 0 || r === h - 1 || !data[r * w + c - 1] || !data[r * w + c + 1] || !data[(r - 1) * w + c] || !data[(r + 1) * w + c];
+      mix(ctx.buf, Y * ctx.w + X, lut[v], rim ? Math.min(256, k * 1.8) | 0 : k);
     }
   }
 }

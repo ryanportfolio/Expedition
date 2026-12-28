@@ -1,5 +1,5 @@
-// Whose fault was it? Saving people from what the player's own miracle did to them earns nothing: they
-// fold their arms. What the other god, nature or bad luck did counts in full.
+// Whose fault was it? Saving people from what the player's own miracle did to them earns only half
+// (TUNING.amends): they fold their arms, then wave after all. What the other god, nature or bad luck did counts in full.
 //
 // Every place the player's fire, lightning or meteor hurt something of theirs is remembered for MEMORY
 // seconds, with the thing itself. A rain or a heal is only making amends when it falls on such a place and

@@ -495,13 +495,13 @@ function fireRun(seed, { rainAt = null } = {}) {
     if (byPlayer) M.cast('fire', house.x, house.y, { free: true }); else M.ignite(house, 1);
     t.step(wait);
     const burning = house.burning > 0;
-    game.events.on('belief-gain', (p) => gains.push(p.how));
+    game.events.on('belief-gain', (p) => gains.push(p));
     M.cast('rain', house.x, house.y, { free: true });
     for (let i = 0; i < 90; i++) { t.step(1 / 30); for (const v of game.world.query({ kind: 'villager' })) if (v.owner === 'rival') poses.add(v.pose); }
-    return { burning, paid: gains.includes('impress'), folded: poses.has('folded') };
+    return { burning, paid: gains.filter((p) => p.how === 'impress').reduce((n, p) => n + p.amount, 0), folded: poses.has('folded') };
   };
   const mine = run(true), theirs = run(false), late = run(true, 125);
-  assert(mine.burning && !mine.paid && mine.folded, `rain on the player's own fire pays nothing and they fold their arms (${JSON.stringify(mine)})`);
+  assert(mine.burning && mine.paid > 0 && mine.paid < theirs.paid * 0.75 && mine.folded, `rain on the player's own fire pays about half and they fold their arms (${JSON.stringify(mine)})`);
   assert(theirs.burning && theirs.paid && !theirs.folded, `rain on a fire somebody else lit pays (${JSON.stringify(theirs)})`);
   assert(late.paid && !late.folded, `two minutes later all is forgotten (${JSON.stringify(late)})`);
 }

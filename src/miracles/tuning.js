@@ -25,6 +25,8 @@ export const TUNING = {
   /** Worship power spent per cast. */
   costs: { rain: 15, heal: 20, bounty: 35, fire: 20, lightning: 30, meteor: 60 },
   /** Alignment weight of the `act` each cast emits (good positive). */
+  /** Making good what the player did to them counts for this share of the weight (amends.js). */
+  amends: 0.5,
   weights: { rain: 0.3, heal: 0.4, bounty: 0.6, fire: -0.4, lightning: -0.6, meteor: -1 },
 
   orbs: {

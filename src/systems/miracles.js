@@ -69,9 +69,9 @@ export function create(game) {
     if (joke) effects.later(at, () => home.play(joke, mighty));
     game.events.emit('miracle-cast', { miracle, x, y, force, mighty, joke: joke?.what ?? null, amends: due });
     // Belief and alignment answer when the thing lands, not when the orb breaks.
-    // Making good what the player did to them is worth nothing (amends.js); a joke does no harm (home.js).
+    // Making good what the player did to them is worth half (amends.js); a joke does no harm (home.js).
     effects.later(at, () => game.events.emit('act', {
-      actor: 'player', verb: 'cast', target: miracle, weight: due ? 0 : joke ? home.weight(joke) : TUNING.weights[miracle], x, y,
+      actor: 'player', verb: 'cast', target: miracle, weight: due ? TUNING.weights[miracle] * TUNING.amends : joke ? home.weight(joke) : TUNING.weights[miracle], x, y,
       awe: Math.min(mighty ? TUNING.awe.most : TUNING.awe.max, (awe() + TUNING.awe.thrown * force) * (mighty ? TUNING.mighty.awe : 1)),
     }));
     return true;

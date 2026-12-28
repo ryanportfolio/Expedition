@@ -126,6 +126,11 @@ export const ADVICE = [
     point: (s) => s.rival,
   },
   {
+    id: 'lamb-feared', who: 'lamb', priority: 49, once: true, when: (s) => settled(s) && s.feared >= 0.9, done: (s) => s.won || s.feared < 0.4,
+    text: 'They fear you. Kindness mends it.',
+    point: (s) => s.rival,
+  },
+  {
     id: 'lamb-outshine', who: 'lamb', priority: 48, once: true, when: (s) => settled(s) && s.outshines, done: (s) => s.won || !s.outshines,
     text: 'Our town is finer. They noticed.',
     point: () => null,

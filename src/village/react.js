@@ -97,13 +97,13 @@ export function createReactions(game, { scare, hurry = () => true }) {
     tell(x, y, 'fear', n);
   }
 
-  /** Theirs who are saved from what the player did to them turn their backs and fold their arms. */
+  /** Theirs who are saved from what the player did to them turn their backs, arms folded, then come round. */
   function sulk(x, y, r) {
     turn++;
     for (const v of world.query({ kind: 'villager', x, y, r: r + SEE })) {
       if (v.owner !== 'rival' || !free(v)) continue;
       const k = pick(v.id, turn);
-      feel(v, 2 * v.x - x, 2 * v.y - y, [['folded', 3 + k * 1.4, k < 0.6 ? 'anger' : null]], 0.4 + Math.hypot(v.x - x, v.y - y) * RIPPLE);
+      feel(v, 2 * v.x - x, 2 * v.y - y, [['folded', 1.8 + k, k < 0.6 ? 'anger' : null], ['wave', 1.4, 'heart']], 0.4 + Math.hypot(v.x - x, v.y - y) * RIPPLE);
     }
   }
   /** One of the jokes of src/miracles/home.js: everybody near is delighted. */
