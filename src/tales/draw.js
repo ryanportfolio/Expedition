@@ -215,7 +215,10 @@ export function createTaleDraw(game, director) {
       const p = layer.fromView(display, v.sx, v.sy), mx = L.W / 2, my = L.H / 2, dx = p.x - mx, dy = p.y - my;
       const k = Math.min(dx > 0 ? (box.x1 - mx) / dx : dx < 0 ? (box.x0 - mx) / dx : Infinity, dy > 0 ? (box.y1 - my) / dy : dy < 0 ? (box.y0 - my) / dy : Infinity);
       const r = { x: Math.round(mx + dx * k) - R, y: Math.round(my + dy * k) - R, w: 2 * R + 1, h: 2 * R + 1 };
-      for (let n = 0; n < 60 && taken.some((o) => overlaps(o, r)); n++) r.y += my > r.y ? 4 : -4;
+      // slides clear of whatever is there already: down while there is room, else up
+      const y0 = r.y, hit = () => taken.some((o) => overlaps(o, r));
+      while (hit() && r.y < box.y1) r.y += 3;
+      if (hit()) for (r.y = y0; hit() && r.y > box.y0 - R;) r.y -= 3;
       taken.push(r);
       const len = Math.hypot(dx, dy) || 1;
       out.push({ id: t.id, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.on ? t.def.mark : ['tale-scroll', {}], share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });

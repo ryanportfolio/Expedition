@@ -101,6 +101,8 @@ export default async function tales(t, game) {
   t.assert(done.at(-1)?.id === 'wedding' && done.at(-1).kind === 'kind', `rain for luck (${JSON.stringify(done.at(-1))})`);
   await t.shot('wedding-end');
 
+  // ---- several markers on one side keep clear of each other
+  const clear = (list) => list.every((a, i) => list.every((b, j) => i >= j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
   // ---- the rest, as they show what they want
   for (const id of ['goose', 'stones', 'hut', 'friend', 'boat']) {
     const run = T.live.find((o) => o.id === id) ?? T.start(id);
@@ -110,6 +112,8 @@ export default async function tales(t, game) {
     look(run.x + (run.d?.x ?? 0) * k, run.y + (run.d?.y ?? 0) * k);
     t.step(6);
     const shown = run.def.show(T.director.stage, run);
+    const L = ui.layout();
+    t.assert(clear([...L.tales, ...L.edges].map((b) => b.rect)), `${L.tales.length} markers stand apart`);
     t.assert(!run.ended && shown.bubbles?.length > 0, `${id} shows what it wants`);
     await t.shot(id);
   }
