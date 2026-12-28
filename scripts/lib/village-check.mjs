@@ -41,14 +41,14 @@ export const buildings = (game, owner, type) => game.world.query({ kind: 'buildi
 
 /** Call tick() after every sim tick: counts villager tile changes and flags any step from walkable
  * ground onto water or rock, over more than 1 height, or skipping a tile. Villagers that are held,
- * dying or for which skip(v) is true (a test moving them itself) are not sampled. */
+ * dying, up on a roof (needs.js) or for which skip(v) is true (a test moving them itself) are not sampled. */
 export function stepSampler(game, skip = () => false) {
   const { world } = game;
   const last = new Map();
   const s = { steps: 0, bad: 0, first: '' };
   s.tick = () => {
     for (const v of villagers(game)) {
-      if (v.held || v.dying > 0 || skip(v)) { last.delete(v.id); continue; }
+      if (v.held || v.dying > 0 || v.perch || skip(v)) { last.delete(v.id); continue; }
       const t = Math.floor(v.y) * world.w + Math.floor(v.x);
       const p = last.get(v.id);
       last.set(v.id, t);

@@ -43,6 +43,7 @@
 // both are in. Streets (streets.js) run between finished buildings, and villagers keep to them. When
 // belief crosses a step the alignment system calls migrate(): a group of the rival's people pack up and
 // walk to the player's town, where they join it (migrants-leave, migrants-arrive).
+import { createNeeds } from './needs.js';
 import { VILLAGE as T, KINDS, PLACEABLE, START_LAYOUT, STOCK_KINDS, TOWN, MIGRATION, HOMES, DECOR, LOOK_COUNT, NICE, WONDER, FESTIVAL, BOATS, woodIn, oreIn } from './config.js';
 import { createPaths } from './path.js';
 import { createReactions } from './react.js';
@@ -119,7 +120,7 @@ export function createVillageSim(game) {
     treeRoom: () => world.query({ kind: 'tree' }).length < treeCap,
     raise: (...a) => raise(...a), chooseWreck: (v) => chooseWreck(v), clearWreck: (v, w) => clearWreck(v, w),
     turn: (v, x, y) => setFacing(v, x - v.x, y - v.y), gate: (vill) => (vill.gate ??= gateOf(vill)),
-    tileOf: (e) => tileOf(e), tileAt: (x, y) => tileAt(x, y), own: (...a) => own(...a), homesOf: (o) => homesOf(o), grainOf: (o) => grainOf(o), takeGrain: (o, n) => takeGrain(o, n),
+    tileOf: (e) => tileOf(e), tileAt: (x, y) => tileAt(x, y), need: (v, task) => needs.turn(v, task), own: (...a) => own(...a), homesOf: (o) => homesOf(o), grainOf: (o) => grainOf(o), takeGrain: (o, n) => takeGrain(o, n),
     goto: (...a) => goto(...a), walk: (v, dt) => walk(v, dt), moveToward: (...a) => moveToward(...a), speed: (v) => speed(v), scare: (v, x, y) => scare(v, x, y),
     carried: (v) => carried(v), dropCarry: (v) => dropCarry(v), pickUp: (v, it) => pickUp(v, it), deliver: (v, it) => deliver(v, it), canTake: (o, k) => canTake(o, k), grounded, bad: (v, id) => bad(v, id),
     setJob: (v, job) => setJob(v, job), spawnVillager: (...a) => spawnVillager(...a), doorstep: (b, v) => doorstep(b, v), campSite: (vill) => campSite(vill), holdsTemple: (vill) => holdsTemple(vill),
@@ -132,8 +133,9 @@ export function createVillageSim(game) {
     buildingOn: (x, y) => buildingOn(x, y), inRange: (...a) => inRange(...a), spawnVillager: (...a) => spawnVillager(...a), plantSapling: (...a) => plantSapling(...a), relay: () => layStreets(true),
     feel: (...a) => feelings.feel(...a), give: (v, task) => lives.give(v, task), wake: (v, s) => api.wake(v, s), visit: (n) => migrate({ count: n, visit: true }), join: (v) => join(v), goBack: (v) => goBack(v),
     putTrim: (...a) => trims.put(...a), wonderOf: (god) => wonders.of(god),
+    gate: (vill) => (vill.gate ??= gateOf(vill)), removeTree: (t) => removeTree(world, t), busy: () => !!game.state.scene,
   };
-  const wonders = createWonders(game, shared), festival = createFestival(game, shared), boats = createBoats(game, shared), trims = createTrims(game, shared);
+  const wonders = createWonders(game, shared), festival = createFestival(game, shared), boats = createBoats(game, shared), trims = createTrims(game, shared), needs = createNeeds(game, shared);
   /** Seconds on the clock of the sky (src/render/daylight.js) since the first day began. */
   const dayTime = () => time + OPENS + dayShift;
   let dayShift = 0;
@@ -534,7 +536,7 @@ export function createVillageSim(game) {
     time = 0;
     laid = ''; layT = townT = 0; groups = []; streets.clear();
     lives.clear(); dayShift = 0;
-    wonders.clear(); festival.clear(); boats.clear();
+    wonders.clear(); festival.clear(); boats.clear(); needs.clear();
     air.clear(); keepJob.clear(); badUntil.clear(); strikes = []; growing.clear(); spreadT = 0; sproutAcc = 0;
     game.state ??= {};
     game.state.power ??= T.startPower;
@@ -1508,7 +1510,7 @@ export function createVillageSim(game) {
   function migrate({ how = 'awe', steps = 1, all = false, count = null, visit = false } = {}) {
     if (!mapRef || !villages.rival) return 0;
     const { cx, cy } = villages.rival;
-    const list = world.query({ kind: 'villager' }).filter((v) => v.job !== undefined && !v.dying && !(v.hp <= 0) && !v.migrant && !v.guest && !v.held && !air.has(v.id) &&
+    const list = world.query({ kind: 'villager' }).filter((v) => v.job !== undefined && !v.dying && !(v.hp <= 0) && !v.migrant && !v.guest && !v.held && !v.perch && !air.has(v.id) &&
       (v.owner === 'rival' || (all && d2(v, cx, cy) < d2(v, villages.player.cx, villages.player.cy))));
     const M = MIGRATION;
     const n = all ? list.length : Math.min(list.length - M.keep, count ?? Math.max(M.least, Math.min(M.most, Math.round(list.length * M.share))) * Math.min(2, steps));
@@ -1618,7 +1620,7 @@ export function createVillageSim(game) {
       if (b.burning > 0) burning.push(b);
       if (b.type === 'field') {
         b.rainBoost = Math.max(0, b.rainBoost - dt);
-        if (usable(b) && b.growth < 1) {
+        if (usable(b) && b.growth < 1 && !b.dry) {
           const rate = (time - b.tendAt < 0.2 ? T.tendFactor : 1) * (b.rainBoost > 0 ? T.rainFactor : 1) * (blessed && b.owner === 'player' ? WONDER.growth : 1);
           b.growth = Math.min(1, b.growth + (dt / T.fieldGrowTime) * rate);
         }
@@ -1656,7 +1658,8 @@ export function createVillageSim(game) {
       v.anim += dt;
       if (v.job === 'child' && (v.age += dt) >= T.childhood) lives.growUp(v);
       if (!(v.flee > 0) && v.task?.kind !== 'fire') for (const b of burning) if (rectDist(b, v.x, v.y) <= T.fireFearR) { scare(v, b.x, b.y); break; }
-      if (!feelings.step(v, dt)) act(v, dt);
+      if (v.perch) { world.move(v, v.perch.x, v.perch.y, v.perch.z); v.pose = 'wave'; v.flee = 0; } // up on a roof or a tower (needs.js)
+      else if (!feelings.step(v, dt)) act(v, dt);
       if (v.work?.praying && v.owner === 'player' && usable(villages.player.temple)) praying++;
       const it = carried(v);
       if (it) world.move(it, v.x, v.y, v.z + 1.2);
@@ -1670,6 +1673,7 @@ export function createVillageSim(game) {
     lives.update();
     festival.update(dt);
     boats.update(dt);
+    needs.update(dt);
     grow(dt);
     spread(dt);
 
@@ -1963,7 +1967,7 @@ export function createVillageSim(game) {
   /** Everything the sim keeps between ticks (src/save/save.js). load() takes it back once the map and the
    * entities are in place. */
   function save() {
-    return { time, villages, air, keepJob, badUntil, strikes, growing, treeCap, spreadT, sproutAcc, laid, layT, townT, groups, dayShift, wonders: wonders.save(), festival: festival.save(), boats: boats.save(), streets: streets.save(), feelings: feelings.save(), lives: lives.save() };
+    return { time, villages, air, keepJob, badUntil, strikes, growing, treeCap, spreadT, sproutAcc, laid, layT, townT, groups, dayShift, wonders: wonders.save(), festival: festival.save(), boats: boats.save(), streets: streets.save(), feelings: feelings.save(), lives: lives.save(), needs: needs.save() };
   }
   function load(s) {
     if (!s) { mapRef = null; return; }
@@ -1976,12 +1980,12 @@ export function createVillageSim(game) {
     paths.weigh(streets.factors());
     feelings.load(s.feelings);
     lives.load(s.lives);
-    wonders.load(s.wonders); festival.load(s.festival); boats.load(s.boats);
+    wonders.load(s.wonders); festival.load(s.festival); boats.load(s.boats); needs.load(s.needs);
   }
 
   const api = {
     setup, update, save, load, placeBlueprint, validate, stats, lastReason: null,
-    migrate, streets, reaches, wonders, festival, boats, trims, touches,
+    migrate, streets, reaches, wonders, festival, boats, trims, needs, touches,
     /** For a scene (src/voyage/): what a villager is made to feel (react.js), and send(v, tile), which
      * walks v to a tile; the job waits as long as v.wait is kept above 0. False when there is no way. */
     feel: feelings.feel,

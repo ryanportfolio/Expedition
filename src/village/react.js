@@ -12,6 +12,7 @@
 // Emits `reaction { x, y, mood: 'awe' | 'fear', count }` when CROWD or more react to one thing.
 import { MIRACLE_LIST } from '../miracles/tuning.js';
 import { pick } from './day.js';
+import { NEEDS } from './needs.js';
 
 const SEE = 7; // tiles past a miracle's own radius from which people react to it
 const RIPPLE = 0.07; // seconds later for each tile farther away: it runs through a crowd
@@ -30,7 +31,7 @@ export function createReactions(game, { scare, hurry = () => true }) {
   const { world, events } = game;
   let time = 0, look = 0, turn = 0;
 
-  const free = (v) => v.job !== undefined && v.hp > 0 && !v.inside && v.task?.kind !== 'fire' && !(v.dying > 0) && !v.held && !v.airborne && !v.sinking;
+  const free = (v) => v.job !== undefined && v.hp > 0 && !v.inside && v.task?.kind !== 'fire' && !(v.dying > 0) && !v.held && !v.airborne && !v.sinking && !v.perch;
   const sign = (v, name, opts) => { if (name) game.systems.miracles?.show?.motes.sign(v, name, opts); };
 
   /** Villager v plays `steps` ([pose, seconds, sign]) turned to (x, y), after `wait` seconds. The pose
@@ -134,6 +135,26 @@ export function createReactions(game, { scare, hurry = () => true }) {
       const list = crowd(x, y, m.radius + SEE, 0);
       for (const v of list) feel(v, x, y, [['point', 0.4 + pick(v.id, turn) * 0.3, 'shouts'], ['run', 0]], 0.2 + pick(v.id, turn + 9) * 0.25);
     }
+  });
+  /** Just what they needed: everybody near drops everything, runs in and dances round the spot. The other way
+   * about when it was the moment for a scare. However often they have seen the miracle itself. */
+  events.on('need-met', ({ side, x, y } = {}) => {
+    turn++;
+    rouse(x, y, NEEDS.crowd);
+    const list = world.query({ kind: 'villager', x, y, r: NEEDS.crowd }).filter((v) => v.owner === 'rival' && free(v) && !v.migrant);
+    list.forEach((v, i) => {
+      const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn);
+      if (side === 'cruel') {
+        v.react = null;
+        if (d < 8) { scare(v, x, y); sign(v, k < 0.6 ? 'shouts' : 'shout', { life: 1.8, wait: k * 0.4 }); } else feel(v, x, y, [['point', 0.5, 'shouts'], ['cower', 2.6 + k, null]], d * RIPPLE);
+        return;
+      }
+      v.flee = 0;
+      const a = (i / list.length) * Math.PI * 2, at = 1.7 + (i % 3) * 0.5;
+      feel(v, x, y, [['cheer', 0.7 + k * 0.4, 'heart'], ['come', 3.2], ['dance', 3.4 + k, k < 0.6 ? 'heart' : 'note'], ['kneel', 2.2, k > 0.4 ? 'heart' : 'spark']], d * RIPPLE * 0.6);
+      v.react.tx = x + Math.cos(a) * at; v.react.ty = y + Math.sin(a) * at;
+    });
+    tell(x, y, side === 'cruel' ? 'fear' : 'awe', list.length);
   });
   events.on('strike', ({ x, y, r = 1, power = 1 } = {}) => dread(x, y, r, false, power > 1 ? 'meteor' : 'lightning'));
   events.on('act', (p) => { if (p?.verb === 'gift') awe(p.x, p.y, 1.5, 'gift'); });

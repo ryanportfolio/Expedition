@@ -1500,6 +1500,7 @@ function field(opts) {
   apron(s, fw, fh, (wx, wy, x, y, edge) => {
     if (wy > tilledTo) return edge < 0.05 ? 0 : C('dirt', 5);
     if (edge < 0.05) return C('dirt', 2);
+    if (opts.dry) return parched(x, y);
     const t = ((wy + H) / rowW) % 1;
     return C('dirt', t < 0.5 ? 4 : 3);
   }, 0.0);
@@ -1527,7 +1528,8 @@ function field(opts) {
     if (owner === 'rival') { stoneRun([-B, -B], [B, -B]); stoneRun([-B, -B], [-B, B]); }
     else { rail([-B, -B], [B, -B], 3); rail([-B, -B], [-B, B], 3); edgePosts([-B, -B], [B, -B], 4); edgePosts([-B, -B], [-B, B], 4); }
   }
-  if (stage === 'done' && growth > 0) for (let r = 0; r < ROWS; r++) cropRow(s, -H + (r + 0.3) * rowW, H - 0.08, growth, r, opts.golden);
+  if (stage === 'done' && opts.dry) wither(s, H);
+  else if (stage === 'done' && growth > 0) for (let r = 0; r < ROWS; r++) cropRow(s, -H + (r + 0.3) * rowW, H - 0.08, growth, r, opts.golden);
   if (fence) {
     if (owner === 'rival') { stoneRun([B, -B], [B, B]); stoneRun([-B, B], [B, B]); }
     else { rail([B, -B], [B, B], 3); rail([-B, B], [B, B], 3); edgePosts([B, -B], [B, B], 4); edgePosts([-B, B], [B, B], 4); }
@@ -1564,6 +1566,25 @@ function field(opts) {
     return trim(ghost(s, plot, fw, fh));
   }
   return trim(s);
+}
+
+/** Earth that has not seen rain: pale plates curling up at the edges, dark cracks between them. */
+function parched(x, y) {
+  let a = 1e9, b = 1e9, id = 0;
+  const gx = Math.floor(x / 13), gy = Math.floor(y / 7);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const n = hash(gx + i, gy + j, 57), px0 = (gx + i + 0.15 + ((n & 255) / 255) * 0.7) * 13, py0 = (gy + j + 0.15 + (((n >>> 8) & 255) / 255) * 0.7) * 7;
+    const d = Math.hypot(x - px0, (y - py0) * 2);
+    if (d < a) { b = a; a = d; id = n; } else if (d < b) b = d;
+  }
+  return b - a < 1.5 ? C('dirt', 1) : b - a < 3 ? C('dirt', 4) : C('sand', 5 + ((id >>> 16) & 1));
+}
+/** What is left of the crop: bent brown stalks, far apart. */
+function wither(s, H) {
+  for (let r = 0; r < 5; r++) for (let k = 0; k < 6; k++) {
+    const n = hash(r, k, 91), [x, y] = P(s, -H + 0.25 + k * 0.5 + (r & 1) * 0.2, -H + 0.3 + r * 0.58, 0), way = n & 1 ? 1 : -1;
+    px(s, x, y, C('bark', 2)); px(s, x, y - 1, C('bark', 3)); px(s, x, y - 2, C('bark', 4)); px(s, x + way, y - 3, C('thatch', 4)); px(s, x + 2 * way, y - 3, C('thatch', 5)); px(s, x + 3 * way, y - 2, C('thatch', 3));
+  }
 }
 
 /**
@@ -1657,6 +1678,7 @@ function normalize(opts = {}) {
     stage: STAGES.includes(opts.stage) ? opts.stage : 'done',
     growth: opts.growth,
     golden: opts.golden ? true : undefined,
+    dry: opts.dry ? true : undefined,
     empty: opts.empty ? true : undefined,
     hurt: opts.hurt === 1 || opts.hurt === 2 ? opts.hurt : 0,
     ruin: opts.ruin === 'rubble' ? 'rubble' : 'shell',
@@ -1705,6 +1727,7 @@ const fieldPv = [];
 for (const owner of ['player', 'rival']) {
   for (const growth of [0, 0.25, 0.5, 0.75, 1]) fieldPv.push({ owner, stage: 'done', growth });
   for (const stage of ['blueprint', 'building', 'wrecked']) fieldPv.push({ owner, stage, growth: 0 });
+  fieldPv.push({ owner, stage: 'done', dry: true });
 }
 export const previews = {
   house: [...allStages, ...[1, 2, 3, 4, 5, 6].flatMap((look) => STAGES.map((stage) => ({ owner: 'player', stage, look }))), ...[1, 2, 3].map((look) => ({ owner: 'rival', stage: 'done', look }))],

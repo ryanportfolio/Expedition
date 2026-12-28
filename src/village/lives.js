@@ -574,6 +574,13 @@ export function createLives(game, S) {
       if (!v.task) vill.staking = null;
       return true;
     }
+    if (t.kind === 'need') { // in trouble, or making merry (needs.js)
+      const p = S.need(v, t);
+      if (!p) { v.task = null; return true; }
+      send(v, p);
+      if (!v.path && !v.work) { v.plan = null; v.wait = 1.5; }
+      return true;
+    }
     if (t.kind === 'feast') { // at the festival until it ends (festival.js)
       const s = t.seat, r = rng.next();
       return send(v, { tile: s.tile, x: s.x, y: s.y, fx: s.fx, fy: s.fy, pose: s.pose === 'sip' ? (r < 0.7 ? 'sip' : 'chat') : r < 0.8 ? 'dance' : 'cheer', t: 4 + rng.next() * 5, sign: r < 0.12 ? 'heart' : r > 0.86 ? 'note' : null });

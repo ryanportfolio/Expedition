@@ -62,7 +62,8 @@ export function create(game) {
     show.sync();
     if (game.systems.rival?.parry(miracle, x, y, mighty)) return true; // their god has caught it (src/rival/shield.js)
     const { radius } = MIRACLE_LIST.find((m) => m.id === miracle);
-    const joke = home.find(miracle, x, y, radius), due = !joke && KIND[miracle] && amends.due(x, y, radius);
+    const needs = game.systems.village?.sim?.needs, need = needs?.match(miracle, x, y, radius * (mighty ? TUNING.mighty.reach : 1));
+    const joke = home.find(miracle, x, y, radius, need), due = !joke && !need && KIND[miracle] && amends.due(x, y, radius);
     const { at, awe } = effects.apply[miracle](x, y, { big: mighty, joke: !!joke, due });
     if (force > 0.15) show.flare(miracle, x, y, force);
     if (mighty) show.might(miracle, x, y);
@@ -70,8 +71,9 @@ export function create(game) {
     game.events.emit('miracle-cast', { miracle, x, y, force, mighty, joke: joke?.what ?? null, amends: due });
     // Belief and alignment answer when the thing lands, not when the orb breaks.
     // Making good what the player did to them is worth half (amends.js); a joke does no harm (home.js).
+    // What their village needed just now (src/village/needs.js) counts for far more.
     effects.later(at, () => game.events.emit('act', {
-      actor: 'player', verb: 'cast', target: miracle, weight: due ? TUNING.weights[miracle] * TUNING.amends : joke ? home.weight(joke) : TUNING.weights[miracle], x, y,
+      actor: 'player', verb: 'cast', target: miracle, need: (need && needs.meet(need.id, miracle)) ?? undefined, weight: due ? TUNING.weights[miracle] * TUNING.amends : joke ? home.weight(joke) : TUNING.weights[miracle], x, y,
       awe: Math.min(mighty ? TUNING.awe.most : TUNING.awe.max, (awe() + TUNING.awe.thrown * force) * (mighty ? TUNING.mighty.awe : 1)),
     }));
     return true;

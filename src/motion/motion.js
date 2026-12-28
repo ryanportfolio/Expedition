@@ -49,7 +49,7 @@ const STANDING = new Set(['idle', 'work', 'pray']);
 const FEELING = { cheer: 5.5, kneel: 2.2, point: 3, wave: 7, cower: 9, dizzy: 5, angry: 8, folded: 3 }; // reactions (src/village/react.js): frames a second
 
 /** Poses people take when they are not at work (src/village/lives.js): frames a second. */
-const LEISURE = { sit: 0.7, sip: 1.1, dance: 4.5, chat: 1.5, fish: 0, sweep: 3.2, water: 5, plant: 3, douse: 0, mourn: 0.5, stretch: 2.6, reach: 4, doze: 0.6 };
+const LEISURE = { sit: 0.7, sip: 1.1, dance: 4.5, chat: 1.5, fish: 0, sweep: 3.2, water: 5, plant: 3, douse: 0, mourn: 0.5, stretch: 2.6, reach: 4, doze: 0.6, cough: 3.4, beg: 1.2, shiver: 10, heave: 2.4 };
 const mix = (a, b, k) => a + (b - a) * k;
 /** 0..1 from an entity id, so neighbours never move in step. */
 function unit(id, salt = 0) {

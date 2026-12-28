@@ -198,7 +198,7 @@ export function createSigns(game, sim) {
           }
         }
         // ---- the evening fire
-        if (vill.hearth >= 0 && (day > 0.02 && day < 0.36) && t.pop > 4) {
+        if (vill.hearth >= 0 && !(owner === 'rival' && sim.needs.coldHearth) && (day > 0.02 && day < 0.36) && t.pop > 4) {
           const cx = (vill.hearth % world.w) + 0.5, cy = Math.floor(vill.hearth / world.w) + 0.5, z = world.heightAt(cx, cy);
           if (inView(ctx, cx, cy, z)) {
             if (lamps > 0.05) push(ctx, cx, cy, z, cx + cy - 1.6, pool, 58 + (Math.floor(time * 6) & 1), 1.1 * lamps);

@@ -26,14 +26,17 @@ export const TUNING = {
   // ---- rival influence ring and belief (game.state.belief, 0 .. 1)
   /** Ring radius around the rival village center (sites.rival tile center). The rival plateau is 7. */
   ringRadius: 10,
-  /** Belief added per unit of |weight| for an act inside the ring: 28 full-weight acts fill it
+  /** Belief added per unit of |weight| for an act inside the ring: 38 full-weight acts fill it
    * (fewer with a crowd watching: TUNING.awe in src/miracles/tuning.js). Good acts impress, evil acts scare; both count. The fast road. */
-  beliefGain: 0.036,
+  beliefGain: 0.026,
   /** The same deed again soon counts for less, and the others of its kind a little less too: each deed adds 1
    * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
    * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds,
    * and never for less than `tiredLeast`. */
-  tired: 0.4, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.3,
+  tired: 1, tiredSide: 0.35, tiredHalf: 80, tiredLeast: 0.15,
+  /** The right answer to what their village needs just now (src/village/needs.js) wins this much, or a quarter more
+   * than the deed would fresh when that is better. It never tires them. Two to three plain deeds. */
+  needGain: 0.038, needMore: 1.25,
   /** Tiredness from which their people shake their fists at a scare, and wave at a gift instead of kneeling. */
   hardened: 1.2,
   /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
@@ -41,8 +44,8 @@ export const TUNING = {
   /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */
   gift: { any: 0.22, unit: 0.0022, max: 0.6 },
   /** The slow road: belief a second while the player's town is the more splendid one, at its most once
-   * it is better by the share splendourLead (from nothing to full in about 8 minutes). */
-  splendourPull: 0.0018,
+   * it is better by the share splendourLead (from nothing to full in about 10 minutes). */
+  splendourPull: 0.0016,
   splendourLead: 0.55,
   /** With no miracles there for a while (their tiredness of deeds near 0) people have eyes only for the town:
    * the slow road is quicker by this share. */

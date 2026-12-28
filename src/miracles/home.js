@@ -7,6 +7,7 @@
 //   fire       on the town's hearth, or a festival      lanterns rise
 //   bounty     by a harbour                             the bay jumps, and lands on the quay by the basket
 //   meteor     into the sea                             a great wave, fish on the beach, both villages gasp
+//   fire       on the other village's cold hearth       it only lights the fire they sit round (village/needs.js)
 //
 // find(miracle, x, y) says which one a cast would be, or null; play(joke) does it when the thing lands.
 // What it changes is sim (random only from game.rng); the pictures are show.js and what already draws the
@@ -21,7 +22,7 @@ const WHIRL = 60; // seconds the mill races
 const QUAY_R = 4.5; // tiles from a harbour that count as in it
 const FISH = 70, FISH_MIGHTY = 1.6; // food in a basket or heap of fish
 const WAVE_R = 16; // tiles a wave carries
-const LIFTS = { golden: 0.3, song: 0.4, whirl: 0.25, lanterns: 0.3, catch: 0.4, wave: 0.15 }; // the good each does the player's name
+const LIFTS = { golden: 0.3, song: 0.4, whirl: 0.25, lanterns: 0.3, catch: 0.4, wave: 0.15, hearth: 0.4 }; // the good each does the player's name
 
 export function createHome(game, { later, getShow }) {
   const { world, events } = game;
@@ -40,7 +41,8 @@ export function createHome(game, { later, getShow }) {
     return milled;
   }
 
-  function find(miracle, x, y, r = 4) {
+  function find(miracle, x, y, r = 4, need = null) {
+    if (miracle === 'fire' && need?.kind === 'cold') return { what: 'hearth', x: need.x, y: need.y, r: 9 };
     if (miracle === 'meteor') return sea(x, y) ? { what: 'wave', x, y, r: 18 } : null; // the sea is everybody's
     const S = sim();
     if (!S?.ready) return null;
@@ -85,6 +87,7 @@ export function createHome(game, { later, getShow }) {
       if (b) b.whirl = game.clock.time + WHIRL * (big ? 2 : 1);
       getShow().whirl(j.x, j.y);
     },
+    hearth(j) { getShow().bless(j.x, j.y, 2); },
     lanterns(j, big) { getShow().lanterns(j.x, j.y, big ? 34 : 18); },
     catch(j, big) {
       const b = world.get(j.on[0]), quay = beach(b.x, b.y, 7);
