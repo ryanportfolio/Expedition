@@ -89,6 +89,7 @@ export const VILLAGE = {
   staking: 5, // seconds they take to pace the plot out
   birthCost: 60, // grain per new villager
   birthReserve: 120, // grain kept back before births
+  birthPlenty: 6, // and this much more for every head of the town: nobody starts a family on an empty store
   rivalPlanInterval: 70, // rival places a new blueprint at most this often
   influenceR: 10, // village influence (where blueprints go, and loose ore miners fetch): within this of the own temple centre
   buildingInfluenceR: 5, // or within this of a finished own building centre (blueprints and the mine do not count)

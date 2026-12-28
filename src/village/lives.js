@@ -211,7 +211,7 @@ export function createLives(game, S) {
   // ---- children --------------------------------------------------------------------------------------
 
   function families(vill, dt) {
-    if (S.grainOf(vill.owner) < T.birthReserve + T.birthCost) return;
+    if (S.grainOf(vill.owner) < T.birthReserve + T.birthCost + T.birthPlenty * (vill.town?.pop ?? 0)) return; // a big town wants a fuller store first
     for (const h of vill.roofs) {
       if (!h.couples || h.b.burning > 0 || h.cap - h.all.length < 1 || coming.some((c) => c.home === h.b)) continue;
       if (rng.next() >= (dt * Math.min(h.couples, h.cap - h.all.length) * S.familyPace(vill)) / T.familyEvery[vill.owner]) continue;

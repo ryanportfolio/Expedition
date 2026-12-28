@@ -17,7 +17,7 @@ export const DEFAULTS = Object.freeze({
   hungerRate: 1 / 180,
   fatigueRate: 1 / 240,
   boredomRate: 1 / 120,
-  // While asleep fatigue falls at this rate instead of rising; hunger and boredom keep rising.
+  // While asleep fatigue falls at this rate instead of rising; hunger rises at a quarter of its pace, boredom as ever.
   sleepFatigueRecovery: 1 / 30,
   // Situation level boundaries: below lowMax = low, below midMax = mid, else high.
   levelLowMax: 0.33,
@@ -152,7 +152,7 @@ export function createBrain({ rng, params, state } = {}) {
   function tickNeeds(dt, { asleep = false } = {}) {
     finite('dt', dt);
     if (dt < 0) throw new RangeError('dt must be >= 0');
-    needs.hunger = clamp(needs.hunger + P.hungerRate * dt, 0, 1);
+    needs.hunger = clamp(needs.hunger + P.hungerRate * (asleep ? 0.25 : 1) * dt, 0, 1); // it wakes ready for breakfast, not starving
     needs.boredom = clamp(needs.boredom + P.boredomRate * dt, 0, 1);
     needs.fatigue = clamp(needs.fatigue + (asleep ? -P.sleepFatigueRecovery : P.fatigueRate) * dt, 0, 1);
     updateWeak(dt);
