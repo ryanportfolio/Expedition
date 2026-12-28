@@ -14,15 +14,15 @@ Won't compromise on:
 - Deterministic sim: seeded RNG and a fixed 1/30 s tick, so a scenario with the same seed replays the same way.
 - Frame budget: p95 frame time at or under 16.7 ms in the worst-case scene (`node scripts/perf-check.mjs`).
 
-## Default prose mode: caveman ultra
+## Default prose mode: caveman
 
-Invoke the `caveman` skill at **ultra** at session start. Applies to all prose replies, this and every future session.
+Session replies use the `caveman` style. If its rules are not already in your context as the output style, invoke the `caveman` skill before your first reply. Applies to every session.
 
 - Code, commits, PRs, file contents, symbols, API names, error strings stay normal, never abbreviated.
 
 ## Always-on cleanup
 
-Caveman covers chat replies and files that only agents read: skill bodies and their references, `.claude/reference/` entries, and subagent or Codex briefs. Write those in caveman ultra, but keep safety, authorization and gating lines ("never", "only when", "unless the user asks") as full sentences with every qualifier. Anything written for a human reader (docs, READMEs, UI copy, emails, commit messages, PR text) uses the `writing` skill in normal prose. Preserve facts, caveats, exact quotations, code and identifiers. No jargon, in chat or in files: say what a thing does in plain words instead of coining labels, internal codes or shorthand the reader hasn't seen. If a new term is unavoidable, define it the first time.
+Caveman covers chat replies and files that only agents read: skill bodies and their references, `.claude/reference/` entries, and subagent or Codex briefs. Write those in caveman style, but keep safety, authorization and gating lines ("never", "only when", "unless the user asks") as full sentences with every qualifier. Anything written for a human reader (docs, READMEs, UI copy, emails, commit messages, PR text) uses the `writing` skill in normal prose. Preserve facts, caveats, exact quotations, code and identifiers. No jargon, in chat or in files: say what a thing does in plain words instead of coining labels, internal codes or shorthand the reader hasn't seen. If a new term is unavoidable, define it the first time.
 
 ## CRITICAL: Verification
 
