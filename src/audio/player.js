@@ -31,6 +31,7 @@ export function playRequest(mixer, r, at = mixer.ctx.currentTime) {
 
 export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
   let win = null, warned = false, uiSeed = 0;
+  let held = 2; // frames before build() begins: the first ones after the start press are the fullest of all
   const warn = (msg, err) => {
     if (warned) return;
     warned = true;
@@ -72,11 +73,12 @@ export function createPlayer({ volume = 1, music = 1, seed = 1 } = {}) {
 
     /** True when a context exists and is running. */
     get ready() { return !!player.ambience && player.ctx.state === 'running'; },
-    /** Makes the next part of what hangs on the context: the desk in one frame, the music in the one after. */
+    /** Makes the next part of what hangs on the context, one a frame: the desk, its two rooms, the music. */
     build() {
-      if (!player.ctx || player.ambience || player.unavailable) return;
+      if (!player.ctx || player.ambience || player.unavailable || held-- > 0) return;
       try {
-        if (!player.mixer) { player.mixer = createMixer(player.ctx, { volume: player.muted ? 0 : player.volume, music: player.musicVolume }); return; }
+        if (!player.mixer) { player.mixer = createMixer(player.ctx, { volume: player.muted ? 0 : player.volume, music: player.musicVolume, later: true }); return; }
+        if (player.mixer.openRoom()) return;
         player.music = createMusic(player.mixer, { seed });
         player.ambience = createAmbience(player.mixer, { seed: seed + 1 });
       } catch (err) {

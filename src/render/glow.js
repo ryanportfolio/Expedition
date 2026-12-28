@@ -89,7 +89,34 @@ function blendPx(sx, sy, c, a) {
     | ((c & 255) * k + (d & 255) * j & 255);
 }
 
+// And its filled discs, circle() (hard pixels) and disc() (translucent ones), when colour and alpha are
+// plain numbers, as they are for the hundred puffs of a blast: the original asks two functions and an
+// arctangent for each pixel to arrive at the same two numbers.
+const circleOf = Painter.prototype.circle, discOf = Painter.prototype.disc;
+const plain = (p, r, c, a) => p.cs === 1 && p.sn === 0 && typeof c === 'number' && typeof a === 'number' && r >= 0.6;
+function fill(p, cx, cy, r, c, a, soft) {
+  const { tx, ty, fx, ox, oy, w } = p, at = tx + cx * fx, C = p.C, solid = !soft && a * p.fade >= 1;
+  const sx0 = Math.max(Math.floor(at - r) - 1, ox), sx1 = Math.min(Math.ceil(at + r) + 1, ox + w - 1);
+  const sy0 = Math.max(Math.floor(ty + cy - r) - 1, oy), sy1 = Math.min(Math.ceil(ty + cy + r) + 1, oy + p.h - 1);
+  for (let sy = sy0; sy <= sy1; sy++) {
+    const dy = sy + 0.5 - ty - cy, row = (sy - oy) * w - ox;
+    for (let sx = sx0; sx <= sx1; sx++) {
+      const dx = (sx + 0.5 - tx) * fx - cx;
+      if (dx * dx + dy * dy > r * r) continue;
+      if (solid) C[row + sx] = c; else if (soft) p.blendPx(sx, sy, c, a); else p.put(sx, sy, c, a);
+    }
+  }
+}
+function circle(cx, cy, r, c, a = 1) {
+  if (!plain(this, r, c, a)) return circleOf.call(this, cx, cy, r, c, a);
+  if (c) fill(this, cx, cy, r, c, a, false);
+}
+function disc(cx, cy, r, c, a) {
+  if (!plain(this, r, c, a)) return discOf.call(this, cx, cy, r, c, a);
+  if (c) fill(this, cx, cy, r, c, a, true);
+}
+
 /** Puts these on pixelfx's Painter, for every effect. */
 export function installGlow() {
-  Object.assign(Painter.prototype, { glow, each, blendPx, add });
+  Object.assign(Painter.prototype, { glow, each, blendPx, add, circle, disc });
 }

@@ -17,7 +17,10 @@ function topCurve() {
   return c;
 }
 
-export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
+/** With `later`, the two rooms stay silent until openRoom() has been called twice: working out the echo of
+ * one takes some 9 ms, which the player spreads over frames. */
+export function createMixer(ctx, { volume = 1, music = 1, later = false } = {}) {
+  const rooms = [];
   const master = ctx.createGain();
   master.gain.value = volume;
   const node = (dest, value = 1) => { const g = ctx.createGain(); g.gain.value = value; g.connect(dest); return g; };
@@ -52,7 +55,7 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
     low.type = 'highpass';
     low.frequency.value = 160;
     conv.normalize = false;
-    conv.buffer = bankOf(ctx).get('room');
+    if (later) rooms.push(conv); else conv.buffer = bankOf(ctx).get('room');
     send.connect(low);
     low.connect(conv);
     conv.connect(node(dest, level));
@@ -62,6 +65,12 @@ export function createMixer(ctx, { volume = 1, music = 1 } = {}) {
   let paused = false;
 
   return {
+    /** Opens the next silent room. False when there is none left. */
+    openRoom() {
+      const conv = rooms.shift();
+      if (conv) conv.buffer = bankOf(ctx).get('room');
+      return !!conv;
+    },
     ctx, master, out, sfx, ambience, ui, song, songRoom, worldRoom,
     setMusic(v) { song.gain.setTargetAtTime(v * MIX.music, ctx.currentTime, 0.05); },
     /** The world goes quiet and dull while the game stands still; the music steps back. */
