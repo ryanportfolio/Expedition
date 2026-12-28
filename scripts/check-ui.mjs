@@ -166,6 +166,18 @@ section('what just happened', () => {
   ok(t?.bad && /fire/.test(t.title) && /20/.test(t.text) && /3/.test(t.text), `a failed miracle says why ("${t?.title}. ${t?.text}")`);
   run(game, 6);
   ok(show(game).tip?.title !== t.title, 'and the line goes away');
+  // set down gently by the temple: the line names the job the villager took
+  const v = game.world.query({ kind: 'villager' }).find((e) => e.owner === 'player' && e.job !== 'worshipper');
+  const temple = game.world.query({ kind: 'building' }).find((b) => b.type === 'temple' && b.owner === 'player');
+  const drop = (extra) => {
+    game.world.move(v, temple.tx + temple.fw + 0.3, temple.ty + 1.5);
+    game.events.emit('grab', { entityId: v.id });
+    game.events.emit('release', { entityId: v.id, x: v.x, y: v.y, ...extra });
+    run(game, DT * 2);
+    return show(game).tip;
+  };
+  ok(drop({ thrown: true })?.title !== 'A new worshipper', 'a throw sets no job, so nothing is said');
+  ok(drop({ thrown: false })?.title === 'A new worshipper' && v.job === 'worshipper', `a villager set down at the temple: "${ui.last.tip?.title}"`);
 });
 
 section('advisors', () => {

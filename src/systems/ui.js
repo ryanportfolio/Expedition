@@ -60,6 +60,15 @@ const BUILD_TIP = { house: 'A home. More beds, more people.', field: 'Grows the 
 const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
+/** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
+const NEW_JOB = {
+  farmer: ['A new farmer', 'They will work the fields from now on.'],
+  forester: ['A new forester', 'They will cut and plant trees from now on.'],
+  miner: ['A new miner', 'They will dig ore from now on.'],
+  builder: ['A new builder', 'They will build from now on.'],
+  worshipper: ['A new worshipper', 'They will pray at the temple and earn you worship.'],
+  breeder: ['A new parent', 'Set down by a home, they will raise children there.'],
+};
 /** A brain action key ('eat:grain') in words. */
 export function actionText(key) {
   const [verb, target] = String(key).split(':');
@@ -249,6 +258,26 @@ export function create(game) {
   let judge = null;
   events.on('stroke', () => { judge = 'stroke'; });
   events.on('slap', () => { judge = 'slap'; });
+  // a slow drop sets a villager's job for good (dropAssign in src/village/sim.js): say which one, or a
+  // miss by a few px turns a worshipper into a parent and nobody knows
+  let dropped = null;
+  const lifted = new Map(); // villager id -> the job the player had given them when the hand took them
+  events.on('grab', (p) => {
+    const e = game.world.get(p?.entityId);
+    if (e?.kind === 'villager' && e.owner === 'player') lifted.set(e.id, e.byHand ? e.job : null);
+  });
+  events.on('release', (p) => {
+    const e = game.world.get(p?.entityId);
+    if (!e || !lifted.has(e.id)) return;
+    if (!p.thrown && !p.shaken) dropped = { id: e.id, job: lifted.get(e.id) };
+    lifted.delete(e.id);
+  });
+  function tellJob() {
+    const e = game.world.get(dropped.id);
+    if (e?.airborne) return; // the job may still change where they land
+    if (e?.byHand && e.job !== dropped.job && NEW_JOB[e.job]) tell(...NEW_JOB[e.job]);
+    dropped = null;
+  }
   events.on('building-complete', ({ kind, owner }) => { if (owner === 'player') tell('Built', `Your new ${kind} is ready.`); });
   events.on('building-destroyed', ({ kind, buildingId }) => {
     const b = game.world.get(buildingId);
@@ -539,6 +568,7 @@ export function create(game) {
         else tell('Bad giant', `It will do less of that: ${judged()}.`);
         judge = null;
       }
+      if (dropped) tellJob();
       if (playing()) guide.update(dt);
       checkWon();
     },

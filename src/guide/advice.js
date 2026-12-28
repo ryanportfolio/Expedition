@@ -124,12 +124,6 @@ export const ADVICE = [
     point: (s) => at(s.temple),
   },
   {
-    id: 'crow-fizzle', who: 'crow', priority: 95, stamp: (s) => s.fizzle?.at,
-    when: (s) => !!s.fizzle && !justWon(s), done: (s) => !s.fizzle || s.power >= s.fizzle.cost,
-    text: (s) => `${cap(s.fizzle.miracle)} costs ${s.fizzle.cost} worship. Set more of them down at the temple.`,
-    point: (s) => at(s.temple),
-  },
-  {
     id: 'lamb-won', who: 'lamb', priority: 92, when: (s) => s.won && s.wonFor < 30, done: (s) => !s.won || s.wonFor >= 30,
     text: (s) => (s.wonHow === 'scare'
       ? 'Both villages are yours now. Be gentle with them, if you can.'

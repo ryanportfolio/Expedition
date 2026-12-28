@@ -225,7 +225,7 @@ function settle(game) {
   fail();
   const { lamb, crow } = guide.current();
   check(lamb?.id === 'lamb-fizzle' && lamb.text.includes(cost) && lamb.text.includes('12'), `a failed miracle cuts in: what it cost, what you had (${lamb?.text})`);
-  check(crow?.id === 'crow-fizzle' && crow.text.includes(cost), 'the crow says it too');
+  check(!crow || !crow.text.includes('costs'), 'the crow does not repeat it');
   game.state.power = 100;
   think(guide, 1.1);
   check(ids(guide).lamb === 'lamb-lift', 'with enough worship the line leaves and the step returns');
