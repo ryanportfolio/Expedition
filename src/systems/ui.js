@@ -225,7 +225,7 @@ export function create(game) {
       const rows = { left: 0, right: 0 };
       for (const who of [st.won ? (shipView() ? 'ship' : null) : 'rival', 'home'].filter(Boolean)) {
         const side = sideOf(who);
-        if (side) L.edges.push({ who, side, rect: P.edgeRect(L, side, who, rows[side]++) });
+        if (side) L.edges.push({ who, side, rect: P.edgeRect(side === 'left' ? { ...L, edgeY: Math.round(L.H * 0.47) } : L, side, who, rows[side]++) });
       }
     }
     L.tales = [];
@@ -756,12 +756,21 @@ export function create(game) {
   }
 
   // ---------------------------------------------------------------- draw
+  /** Would the grain be gone in three minutes, at the pace of the last forty seconds? */
+  const larder = [];
+  function dwindling(grain) {
+    if (larder.length && (time < larder.at(-1)[0] || time - larder.at(-1)[0] > 20)) larder.length = 0;
+    if (!larder.length || time - larder.at(-1)[0] >= 5) larder.push([time, grain]);
+    if (larder.length > 9) larder.shift();
+    const [t0, g0] = larder[0], per = (g0 - grain) / Math.max(1, time - t0);
+    return time - t0 >= 20 && per > 0 && grain < per * 180;
+  }
   /** The view model: every value the layer shows, already as rough as it is drawn. */
   function model(L) {
     const n = counts(), info = creatureInfo(), al = game.systems.alignment?.state?.() ?? {};
     const r2 = (v) => Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
     return {
-      people: n.population, beds: n.cap, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind, tray, kinds: tray ? onOffer(tray) : [], fresh: offered().fresh.slice(),
+      people: n.population, beds: n.cap, grain: n.grain, dwindling: dwindling(n.grain), wood: n.wood, ore: n.ore, kind: build.kind, tray, kinds: tray ? onOffer(tray) : [], fresh: offered().fresh.slice(),
       mighty: game.systems.miracles?.mighty ? 1 + (Math.floor(time * 6) % 8) : 0, want: want(), wants: want()?.build ?? null, miracles: miracles(),
       splendour: Number.isFinite(st.town?.splendour) ? [Math.round(st.town.splendour), Math.round(st.town.rivalSplendour ?? 0)] : null,
       alignment: r2(st.alignment),

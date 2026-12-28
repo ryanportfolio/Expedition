@@ -25,6 +25,7 @@ const DEED = 8;
 const FIZZLE = 12; // seconds a failed miracle is worth talking about
 const NEARLY_FULL = 0.95 * VILLAGE.storeCap;
 const LEARNED = 300; // seconds after which nobody is shown the first steps any more
+const NO_WOOD = 30; // wood in store under which the advisors call it none
 const TOUCHED = 0.03; // belief that counts as having done something at the rival village
 
 const WHO = ['lamb', 'crow'];
@@ -122,7 +123,7 @@ export function createGuide(game) {
     const stores = done('store');
     // One store at its cap is no trouble while another has room: nothing is left lying about.
     const fullOf = stores.length ? ['grain', 'wood', 'ore'].find((k) => stores.every((b) => b[k] >= NEARLY_FULL)) ?? null : null;
-    const waiting = mine.filter((b) => b.stage === 'blueprint' && b.woodHave < b.woodCost);
+    const waiting = mine.filter((b) => b.stage === 'blueprint' && b.type !== 'wonder' && b.woodHave < b.woodCost);
     const lacking = waiting.reduce((n, b) => n + b.woodCost - b.woodHave, 0);
     return {
       pop: p.population, cap: p.cap, grain: p.grain,
@@ -130,7 +131,7 @@ export function createGuide(game) {
       store: stores.length > 0, storeSite: site('store'), fullOf, fullStore: fullOf ? stores[0].id : null,
       grainStore: stores.find((b) => b.grain >= 1)?.id ?? null,
       field: done('field')[0]?.id ?? null, fieldSite: site('field'), houseSite: site('house'),
-      woodSite: lacking > p.wood ? waiting[0].id : null,
+      woodSite: lacking > p.wood && p.wood < NO_WOOD ? waiting[0].id : null,
     };
   }
 

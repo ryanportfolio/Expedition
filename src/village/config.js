@@ -177,7 +177,7 @@ export const KINDS = {
   windmill: { fw: 2, fh: 2, cost: 450, ore: 120, buildTime: 30, cap: 0, splendour: 18, beauty: 0, reach: 6, name: 'Windmill', blurb: 'Fields near it give twice as much.' },
   bathhouse: { fw: 3, fh: 3, cost: 500, ore: 300, buildTime: 36, cap: 0, splendour: 30, beauty: 1, name: 'Bathhouse', blurb: 'Hot water. Nobody has ever left it cross.' },
   harbour: { fw: 2, fh: 2, cost: 500, ore: 100, buildTime: 30, cap: 0, splendour: 22, beauty: 0, name: 'Harbour', blurb: 'Goes on the shore. Boats bring odd things.' },
-  wonder: { fw: 5, fh: 5, cost: 3000, ore: 1000, buildTime: 1300, cap: 0, splendour: 150, beauty: 6, tab: 'wonder', name: 'Wonder', blurb: 'One for each island. It turns out like you.' },
+  wonder: { fw: 5, fh: 5, cost: 2400, ore: 800, buildTime: 1000, cap: 0, splendour: 150, beauty: 6, tab: 'wonder', name: 'Wonder', blurb: 'One for each island. It turns out like you.' },
   // Trims (trims.js): set down by hand at once, for nothing, one tile each.
   path: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Path', blurb: 'Hold and draw. Again to take it up.' },
   flowers: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Flowers', blurb: 'For no reason at all.' },
@@ -196,7 +196,7 @@ export const NICE = { kinds: ['garden', 'statue', 'bathhouse', 'tavern', 'shrine
 
 export const WONDER = {
   outside: 5, // tiles past the town's land it may stand
-  people: 40, // a smaller town than this has not the hands for it
+  people: 34, // a smaller town than this has not the hands for it
   belief: 0.14, // won in the other village the moment it is done
   crew: 12, crewShare: 0.4, // people at most who build at it, and the share of adults that may
   growth: 1.7, // how much faster fields grow under a kind one

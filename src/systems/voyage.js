@@ -26,7 +26,7 @@ import { createWeather } from '../voyage/weather.js';
 import { paintCrossing, CROSSING } from '../voyage/crossing.js';
 import { islandInfo } from '../world/islands.js';
 
-const REST = 14; // seconds between the end of the feast and the first plank
+const REST = 3; // seconds between the end of the feast and the first plank
 const MORNING = 0.5; // hour of the landing, as a share of a day
 const DARK = 1.3; // seconds the view takes to go black, and to come back
 

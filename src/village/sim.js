@@ -248,6 +248,7 @@ export function createVillageSim(game) {
     // the entities alone, so a rock the hand carried off frees its old tile (src/systems/terrain.js).
     if (liveRocks(world).some(inside)) return { ok: false, reason: 'a rock is in the way' };
     if (!setup && !great && !fell && world.query({ kind: 'tree' }).some((t) => !t.held && inside(t))) return { ok: false, reason: 'trees are in the way' };
+    if (!setup && !auto && ['relic', 'keepsake'].some((kind) => world.query({ kind }).some((e) => !e.held && !e.airborne && inside(e)))) return { ok: false, reason: 'something from a tale stands here' };
     if (type === 'harbour' && !boats.shoreOf(ox, oy, k.fw, k.fh)) return { ok: false, reason: 'needs the shore' };
     return { ok: true, reason: null, ox, oy };
   }

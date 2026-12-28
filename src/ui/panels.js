@@ -25,7 +25,7 @@ export function drawVillage(c, r, v) {
   let x = r.x + 7;
   for (const [n, s] of items) {
     if (n === 'person') icon(c, n, x, r.y + 5); else picture(c, getSprite(n), x, r.y + 6);
-    text(c, s, x + 10, r.y + 6, n === 'person' && v.beds && v.people >= v.beds ? RED[1] : INK[1]);
+    text(c, s, x + 10, r.y + 6, (n === 'person' && v.beds && v.people >= v.beds) || (n === 'grain' && v.dwindling) ? RED[1] : INK[1]);
     x += 10 + textWidth(s) + gap;
   }
   rect(c, r.x + r.w - bw - 5, r.y + 4, 1, r.h - 9, PAPER[3]);
@@ -279,7 +279,7 @@ export function tipRect(L, tip, near) {
   if (near) {
     x = near.x + (near.w >> 1) - (w >> 1);
     y = near.y < L.H / 2 ? near.y + near.h + 5 : near.y - 4 - h;
-  } else { x = Math.round((L.W - w) / 2); y = L.miracles.y - 14 - h; }
+  } else { x = Math.round((L.W - w) / 2); y = L.miracles.y - 14 - h; if (L.tray && x + w > L.tray.x - 4) x = L.tray.x - 6 - w; }
   return { r: { x: Math.max(MARGIN, Math.min(L.W - MARGIN - w, x)), y, w, h }, lines };
 }
 export function drawTip(c, { r, lines }, tip) {

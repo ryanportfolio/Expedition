@@ -14,7 +14,7 @@ import { godLook } from '../village/wonder.js';
 
 /** People a town must once have had before a building is on offer; one its people ask for comes sooner.
  * A newcomer meets four, and the rest arrive one by one as the town grows. */
-export const FROM = Object.freeze({ tavern: 18, shrine: 20, villa: 24, windmill: 28, statue: 32, bathhouse: 36, harbour: 40, wonder: 45 });
+export const FROM = Object.freeze({ tavern: 18, shrine: 20, villa: 24, windmill: 27, statue: 30, bathhouse: 33, wonder: 36, harbour: 40 });
 /** The tray's two tabs: what is built, and what is set down for looks. */
 export const TABS = Object.freeze(['build', 'trim']);
 /** Tray order; the number keys pick them in this order. */
@@ -48,6 +48,7 @@ const REASON_TEXT = [
   [/^too steep/, 'ground too steep'],
   [/^out of range/, 'too far from your village'],
   [/^overlaps/, 'something already stands here'],
+  [/^something from a tale/, 'something already stands here'],
   [/^a rock/, 'a rock is in the way'],
   [/^trees/, 'trees are in the way'],
   [/^outside the map/, 'off the island'],

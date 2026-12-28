@@ -258,14 +258,14 @@ export function createTaleDraw(game, director) {
         const p = at(s.e), q = k.toView(p.x, p.y, p.z), t = director.live.find((o) => o.id === s.e.tale);
         if (!hidden(s.e, q, k)) words(k, q.vx, q.vy - top(s.e) + 1, s.line, { avoid: t ? scene(k, t, s.e) : [] });
       }
-      const rows = Math.max(0, ...director.floats.map((f) => f.row));
+      const k2 = zoom() === 2 ? 3 : 2, rows = Math.max(0, ...director.floats.map((f) => f.row));
       for (const f of director.floats) {
         if (f.lag > 0) continue;
-        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = Math.max(free.y0 + (rows - f.row) * 17 * z, q.vy - (58 + f.row * 17) * z - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2))), w = textWidth(f.text, 2 * z);
+        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = Math.max(free.y0 + (rows - f.row) * 9 * k2, q.vy - 58 * z - f.row * 9 * k2 - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2))), w = textWidth(f.text, k2);
         if (f.t > 2 && Math.floor(f.t * 16) & 1) continue; // blinks out
         const iw = f.icon ? 11 * z : 0, x = q.vx - ((w + iw) >> 1);
-        if (f.icon) onSheet(k, 12, 12, z, (o) => { if (f.icon === 'flame' || f.icon === 'person') icon(o, f.icon, 0, 0); else picture(o, getSprite(f.icon), 0, 0); }, x, y + 3 * z);
-        text(k, f.text, x + iw, y, f.icon ? GOLD[3] : PAPER[7], { k: 2 * z, outline: INK[0] });
+        if (f.icon) onSheet(k, 12, 12, z, (o) => { if (f.icon === 'flame' || f.icon === 'person') icon(o, f.icon, 0, 0); else picture(o, getSprite(f.icon), 0, 0); }, x, y + (k2 >> 1) * z);
+        text(k, f.text, x + iw, y, f.icon ? GOLD[3] : PAPER[7], { k: k2, outline: INK[0] });
       }
     });
   }
