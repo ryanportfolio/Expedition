@@ -35,3 +35,7 @@ Added ground 6 (bridge) + 7 (landmark). `debugTerrainPass` (`src/dev/test-art.js
 ## Parallel play sessions: one browser context per page (2026-12-28)
 
 Several pages in one Playwright context are tabs of one window: only the front tab gets rAF, the others stand still and pointer checks fail at random. `browser.newContext()` per page gives each its own window, and they run side by side.
+
+## Test throws near the view's edge pan the camera away (2026-12-28)
+
+A scripted mouse left within 2 view px of the edge (`EDGE` in `src/engine/camera.js`) keeps panning, so the next `take` aims at something far off screen and the run never recovers. End every scripted throw or drop well inside the view. Cost: four reruns of one tale ending.

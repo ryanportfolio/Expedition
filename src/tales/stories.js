@@ -8,7 +8,8 @@
 //   mark               its picture in the marker that points to it when it is off screen
 //   teller             the role that speaks, and carries the scroll and the bubble
 //   hello              what the teller says when the scroll is opened
-//   show(c, t)         what to draw while it runs: { bubbles: [[entity, pictures]], ring, arc, trail, glow }
+//   show(c, t)         what to draw while it runs: { bubbles: [[entity, pictures, over]] (over: a point the bubble
+//                      stays above, so a moving speaker does not drag it across the scene), ring, arc, trail, glow }
 //   focus(c, t)        where the eye should go when that is off screen (default: the teller)
 //   update(c, t, dt)   once a tick
 //   landed(c, t, e, p) something came down (e of this tale, or anything else); true = dealt with
@@ -20,7 +21,7 @@
 // A picture is a sprite [name, options]. `give`: { worship, grain, wood, ore, people }.
 // c is the stage (src/tales/stage.js); c.end(t, name) ends the tale, c.say(e, line) speaks.
 const pic = (what) => ['tale-pic', { what }];
-const SHEEP = ['tale-sheep', {}], CHILD = ['tale-child', {}], GOOSE = ['tale-goose', {}], RAIN = ['orb', { miracle: 'rain' }];
+const SHEEP = ['tale-sheep', {}], CHILD = ['tale-child', {}], RAIN = ['orb', { miracle: 'rain' }];
 const HALF = Math.SQRT1_2;
 const near = (a, b, r) => Math.hypot(a.x - b.x, a.y - b.y) <= r;
 /** Straight across the screen, to the left or the right. */
@@ -29,19 +30,37 @@ const at = (o, d, k, side = 0) => ({ x: o.x + d.x * k - d.y * side, y: o.y + d.y
 const along = (o, d, p) => (p.x - o.x) * d.x + (p.y - o.y) * d.y;
 
 // ---- 1. A farmer bets you cannot throw his sheep past the flag ----------------------------------
-const FAR = 7;
+/** From (x, y) along d over water to dry ground: tiles to a step past the far bank, or 0. */
+function crossing(c, x, y, d) {
+  let wet = 0, k = 1;
+  for (; k <= 9; k++) { if (c.isWater(x + d.x * k, y + d.y * k)) wet++; else if (wet) break; else if (k > 3) return 0; }
+  if (wet < 2 || k > 8) return 0;
+  const z = c.ground(x, y);
+  for (const q of [k + 0.6, k + 1.6, k + 2.6]) {
+    const p = { x: x + d.x * q, y: y + d.y * q };
+    if (!c.walkable(p.x, p.y) || Math.abs(c.ground(p.x, p.y) - z) > 1.2 || !c.inView(p.x, p.y) || c.toBuilding(p.x, p.y, 2) < 1.5) return 0;
+  }
+  return k + 0.8;
+}
+const WAYS = [[1, -1], [-1, 1], [1, -0.4], [0.4, -1], [-1, 0.4], [-0.4, 1], [0, -1], [1, 0], [-1, 0], [0, 1]].map(([x, y]) => ({ x: x / Math.hypot(x, y), y: y / Math.hypot(x, y) }));
 const sheep = {
-  id: 'sheep', title: 'The long throw', mark: ['tale-sheep', {}], time: 100, teller: 'farmer', hello: 'Bet you can\'t throw her past my flag.',
+  id: 'sheep', title: 'The long throw', mark: ['tale-sheep', {}], time: 100, teller: 'farmer', hello: 'Bet you can\'t throw her over the river.',
   begin(c, t) {
-    const d = t.d = across(c);
-    // in the middle of the view a new player has of the town, clear of the panels, if there is room
-    const h = c.home, seen = (x, y) => Math.abs(x + d.x * 4 - y - d.y * 4 - (h.x - h.y)) < 8 && Math.abs(x + y - h.x - h.y) < 13;
-    const s = c.spot({ near: 4, far: 14, build: 2, room: 1.5, fits: (x, y) => seen(x, y) && c.lane(x, y, d, -1, FAR + 3, { build: 1.5, room: 0.9 }) }) ??
-      c.spot({ near: 7, far: 14, build: 2.5, room: 1.5, fits: (x, y) => c.lane(x, y, d, -1, FAR + 3, { build: 2, room: 0.9 }) }) ??
-      c.spot({ near: 8, far: 24, build: 2, room: 1, fits: (x, y) => c.lane(x, y, d, 0, FAR + 1, { build: 1.5, room: 0.6 }) });
+    // across the river, both banks in the picture the game opens with; else anywhere there is water or room
+    let best = null;
+    const over = (x, y) => { best = null; for (const d of WAYS) { const far = crossing(c, x, y, d); if (far && c.inView(x + d.x * 1.2, y + d.y * 1.2) && c.open(x + d.x * 1.2, y + d.y * 1.2, { build: 1, room: 0.5 })) { best = { d, far }; if (c.opening(x, y) && c.opening(x + d.x * far, y + d.y * far, 19)) return true; } } return false; };
+    const wet = (x, y) => [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [2, -2], [-2, 2]].some(([a, b]) => c.isWater(x + a, y + b));
+    let s = c.nearest({ is: wet, near: 3, far: 24, build: 1.6, room: 0.9, few: 1, fits: over });
+    if (s) { over(s.x, s.y); }
+    else {
+      const d = across(c);
+      s = c.spot({ near: 5, far: 24, build: 2, room: 1.2, fits: (x, y) => c.lane(x, y, d, -1, 10, { build: 1.5, room: 0.8 }) });
+      best = { d, far: 7 };
+    }
     if (!s) return false;
+    const { d } = Object.assign(t, best);
     Object.assign(t, s);
-    const f = at(t, d, FAR), e = at(t, d, 1.3);
+    const f = at(t, d, t.far), e = at(t, d, 1.3);
     c.add(t, 'farmer', 'guest', t.x, t.y, { look: 'farmer' });
     c.add(t, 'sheep', 'beast', e.x, e.y, { beast: 'tale-sheep' });
     c.add(t, 'flag', 'relic', f.x, f.y, { art: ['tale-flag', {}], flutter: 3, grabbable: false });
@@ -50,23 +69,23 @@ const sheep = {
   show(c, t) {
     const { farmer, sheep: s } = t.cast, held = s.held;
     return { bubbles: [[farmer, t.no > 0 ? [SHEEP, pic('no')] : [SHEEP, pic('up'), pic('flag')]]], glow: held ? [] : [s],
-      ring: { ...at(t, t.d, FAR + 1.9), r: 1.5 }, arc: s.path || s.airborne || s.dizzy > 0 ? null : { from: held ? at(t, t.d, 1.3) : s, to: at(t, t.d, FAR + 1.9) } };
+      ring: { ...at(t, t.d, t.far + 1.2), r: 1.3 }, arc: s.path || s.airborne || s.dizzy > 0 ? null : { from: held ? at(t, t.d, 1.3) : s, to: at(t, t.d, t.far + 1.2) } };
   },
   update(c, t, dt) { t.no = Math.max(0, (t.no ?? 0) - dt); },
   landed(c, t, e, p) {
     const k = along(t, t.d, e), { farmer } = t.cast;
     if (e.role === 'farmer' && p.thrown && Math.hypot(e.x - p.fromX, e.y - p.fromY) > 5) { c.comeBack(t, e, p); c.end(t, 'farmer'); return true; }
     if (e.role !== 'sheep') return false;
-    if (!p.water && k >= FAR) {
+    if (!p.water && k >= t.far - 1.2) {
       if (!p.thrown) { c.end(t, 'carried'); return true; }
-      if (along(t, t.d, { x: p.fromX, y: p.fromY }) < FAR - 2) { c.end(t, 'win'); return true; }
+      if (along(t, t.d, { x: p.fromX, y: p.fromY }) < t.far - 2) { c.end(t, 'win'); return true; }
       t.no = 3; // thrown from beside the flag: the farmer shakes his head
     } else if (p.thrown) { farmer.mood = 'cheer'; t.laugh = 1.6; }
     return false;
   },
   magic(c, t, m, p) { if (m.harm && near(t.cast.sheep, p, p.r)) { t.cast.sheep.soot = true; c.end(t, 'soot'); } },
   ends: {
-    win: { kind: 'kind', line: 'Past the flag! She wants to go again.', give: { grain: 200, worship: 10 }, keep: 'sheep' },
+    win: { kind: 'kind', line: 'Over the river! She wants to go again.', give: { grain: 200, worship: 10 }, keep: 'sheep' },
     carried: { kind: 'odd', line: 'You carried her. That is a taxi, not a throw.', give: { grain: 80 } },
     farmer: { kind: 'cruel', line: 'Baa.', by: 'sheep', memory: 'The farmer flew further than the sheep.', give: { worship: 20, grain: 100 }, keep: 'farmer' },
     soot: { kind: 'cruel', line: 'She was white this morning.', give: { worship: 15 } },
@@ -80,7 +99,8 @@ const child = {
   begin(c, t) {
     const m = c.spot({ near: 3.5, far: 8, build: 1.3, room: 1.2 });
     const trees = (n) => (x, y) => c.world.query({ kind: 'tree', x, y, r: 3.2 }).length >= n;
-    const k = m && (c.spot({ near: 13, far: 21, build: 4, room: 1.1, fits: trees(4) }) ?? c.spot({ near: 13, far: 24, build: 3, room: 1, fits: trees(1) }) ?? c.spot({ near: 12, far: 24, build: 3 }));
+    const birches = (x, y) => c.world.query({ kind: 'tree', x, y, r: 3.4 }).filter((o) => o.species === 'birch').length >= 3;
+    const k = m && (c.nearest({ from: m, near: 9, far: 30, is: birches, build: 3.5, room: 1 }) ?? c.spot({ near: 13, far: 21, build: 4, room: 1.1, fits: trees(4) }) ?? c.spot({ near: 13, far: 24, build: 3, room: 1, fits: trees(1) }) ?? c.spot({ near: 12, far: 24, build: 3 }));
     if (!k) return false;
     Object.assign(t, m);
     c.add(t, 'mother', 'guest', m.x, m.y, { look: 'mother', mood: 'wave' });
@@ -161,7 +181,7 @@ const boat = {
       return true; // set back down on the sea: still leaking
     }
     if (p.thrown && p.speed > 8) c.end(t, 'crash');
-    else c.end(t, near(e, c.home, 10) ? 'town' : 'saved');
+    else c.end(t, !near(e, t.sand, 5) && c.toBuilding(e.x, e.y, 4) < 3 ? 'town' : 'saved');
     return true;
   },
   magic(c, t, m, p) { if (m.harm && near(t.cast.boat, p, p.r + 0.6)) c.end(t, 'burnt'); },
@@ -179,7 +199,7 @@ const boat = {
     const lost = name === 'sunk' || name === 'gone' || name === 'burnt';
     b.crew = 0; b.sink = 0;
     for (const [i, look] of ['fisher', 'green'].entries()) {
-      const g = c.add(t, `crew${i}`, 'guest', land.x + 0.9 - i * 0.6, land.y + 0.9 + i * 0.5, { look });
+      const g = c.add(t, `crew${i}`, 'guest', land.x + 1.9 - i * 0.7, land.y - 0.5 + i * 0.6, { look });
       if (t.gives.people) { g.mood = 'cheer'; g.joins = true; } else { g.dizzy = 3; g.soot = name === 'burnt'; }
     }
     if (lost) { c.fx('smoke', b.x, b.y); c.remove(b); return; }
@@ -193,10 +213,10 @@ const boat = {
 const PINS = [[0, 0], [1, -0.7], [1, 0.7], [2, -1.4], [2, 0], [2, 1.4], [3, -0.7], [3, 0.7], [4, 0]].map(([k, s]) => [k * 0.55, s * 0.62]);
 const LANE = 6.2;
 const stones = {
-  id: 'stones', title: 'Nine stones', mark: ['tale-pin', {}], time: 150, teller: 'keeper', hello: 'Grandad got six. He used his brother.',
+  id: 'stones', title: 'Nine stones', mark: ['tale-pic', { what: 'pins' }], time: 150, teller: 'keeper', hello: 'Grandad got six. He used his brother.',
   begin(c, t) {
     const d = t.d = across(c), fits = (b, r, n) => (x, y) => c.lane(x, y, d, -1, LANE + n, { build: b, room: r });
-    const s = c.spot({ near: 9, far: 17, build: 3, room: 2, fits: fits(2.5, 1.6, 4) }) ?? c.spot({ near: 9, far: 28, build: 2, room: 1.2, fits: fits(1.6, 1, 3) });
+    const s = c.nearest({ near: 9, far: 58, is: (x, y) => c.covered(x, y, 'HEATH', 1) > 0.9 && c.covered(x + d.x * LANE, y + d.y * LANE, 'HEATH', 1) > 0.6, build: 3, room: 1.8, fits: fits(2.5, 1.5, 3) }) ?? c.spot({ near: 9, far: 17, build: 3, room: 2, fits: fits(2.5, 1.6, 4) }) ?? c.spot({ near: 9, far: 28, build: 2, room: 1.2, fits: fits(1.6, 1, 3) });
     if (!s) return false;
     Object.assign(t, s);
     const k = at(t, d, -0.6, d.x > 0 ? -1.5 : 1.5), b = at(t, d, LANE + 1, d.x > 0 ? -2.6 : 2.6);
@@ -220,7 +240,7 @@ const stones = {
       for (let k = 0; k <= 2.4; k += 0.2) for (const pin of t.pins) if (!pin.down && Math.hypot(pin.x - e.x - (p.vx / v) * k, pin.y - e.y - (p.vy / v) * k) < 0.6) knock(c, t, pin, p.vx + (pin.x - e.x) * 4, p.vy + (pin.y - e.y) * 4, true);
       return false;
     }
-    if (p.water) { const b = c.again(t, e, t.x, t.y); b.roll = null; return true; }
+    if (p.water) { const b = c.again(t, e, t.x, t.y); b.roll = null; if (p.thrown) t.rolling = true; return true; }
     if (p.thrown) { const v = Math.hypot(p.vx, p.vy); e.roll = { x: p.vx * 0.8, y: p.vy * 0.8 }; if (v > 0) t.rolling = true; } else if (!near(e, t, 2.5)) t.again = 1.2; // set down: it rolls back to its mark
     return true;
   },
@@ -261,13 +281,16 @@ function bowl(c, t, dt) {
     sweep(e, f.vx, f.vy, 0.65, e.kind === 'villager' || e.kind === 'guest' ? 'person' : e.kind);
   }
   if (ball.roll && c.free(ball)) {
-    const r = ball.roll, k = Math.exp(-0.75 * dt), v = Math.hypot(r.x, r.y);
+    // once past the stones, or wide of them, it soon stops: nobody waits for a lost ball
+    const k0 = along(t, t.d, ball), wide = Math.abs((ball.x - t.x) * -t.d.y + (ball.y - t.y) * t.d.x);
+    const lost = k0 > LANE + 3.4 || k0 < -1.5 || wide > 2.4;
+    const r = ball.roll, k = Math.exp((lost ? -5 : -0.75) * dt), v = Math.hypot(r.x, r.y);
     const x = ball.x + r.x * dt, y = ball.y + r.y * dt;
     if (c.walkable(x, y) && c.toBuilding(x, y, 1) > 0.3) world.move(ball, x, y, c.ground(x, y)); else r.x = r.y = 0;
     ball.turn = (ball.turn + v * dt * 2.2) % 8;
     sweep(ball, r.x, r.y, 0.46, 'ball');
     r.x *= k; r.y *= k;
-    if (v < 0.7) { ball.roll = null; t.again = 1.6; }
+    if (v < 0.7) { ball.roll = null; t.again = 1.4; }
     t.quiet = 0;
   }
   for (const pin of t.pins) {
@@ -322,7 +345,10 @@ function move(c, t) {
 const goose = {
   id: 'goose', title: 'A very bad goose', mark: ['tale-goose', {}], time: 130, teller: 'lady', hello: 'That goose ate my lunch. And my other goose.',
   begin(c, t) {
-    const s = c.spot({ near: 7, far: 14, build: 3, room: 3 }) ?? c.spot({ near: 7, far: 24, build: 2.5, room: 2.2 });
+    // by the duck pond nearest home
+    const h = c.home, pond = (c.world.landmarks ?? []).filter((m) => m.kind === 'ducks').sort((a, b) => c.dist(a, h) - c.dist(b, h))[0];
+    const round = (x, y) => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => c.walkable(x + Math.cos(k * 0.785) * 2.2, y + Math.sin(k * 0.785) * 2.2));
+    const s = (pond && c.nearest({ from: pond, near: 0, far: 12, is: (x, y) => c.onGrass(x, y, 2) && round(x, y), build: 2.8, room: 2.3, few: 3 })) ?? c.spot({ near: 7, far: 24, build: 2.8, room: 2.3, fits: round });
     if (!s) return false;
     Object.assign(t, s, { a: 0 });
     c.add(t, 'cloth', 'relic', t.x, t.y, { art: ['tale-table', { kind: 'picnic' }], grabbable: false, flat: true });
@@ -331,8 +357,8 @@ const goose = {
     goose.update(c, t, 0);
   },
   show(c, t) {
-    const { lady, goose: g } = t.cast;
-    return { bubbles: g.held ? [] : [[g, [['grain', {}], pic('heart')]], [lady, [GOOSE, pic('no')]]], glow: g.held ? [] : [g] };
+    const { goose: g } = t.cast;
+    return { bubbles: g.held ? [] : [[g, [['grain', {}], pic('heart')], { x: t.x - 2.4, y: t.y - 2.4 }]], glow: g.held ? [] : [g] };
   },
   focus: (c, t) => t.cast.goose,
   /** Round and round the picnic they run, the goose behind them. */
@@ -386,9 +412,10 @@ const goose = {
 
 // ---- 6. A wedding that wants rain --------------------------------------------------------------------
 const wedding = {
-  id: 'wedding', title: 'Rain for luck', mark: ['tale-pic', { what: 'heart' }], time: 160, teller: 'bride', hello: 'Rain on a wedding is lucky. Go on. A little.',
+  id: 'wedding', title: 'Rain for luck', mark: ['tale-pic', { what: 'ring' }], time: 160, teller: 'bride', hello: 'Rain on a wedding is lucky. Go on. A little.',
   begin(c, t) {
-    const s = c.spot({ near: 8, far: 15, build: 5, room: 3 }) ?? c.spot({ near: 8, far: 26, build: 4, room: 2.2 });
+    const s = c.nearest({ near: 8, far: 40, is: (x, y) => c.covered(x, y, 'FLOWERS', 3) > 0.75 && c.onGrass(x, y, 2) && c.inView(x - 1.7, y + 1.5), build: 4.5, room: 2.4 }) ??
+      c.spot({ near: 8, far: 15, build: 5, room: 3 }) ?? c.spot({ near: 8, far: 26, build: 4, room: 2.2 });
     if (!s) return false;
     Object.assign(t, s);
     c.add(t, 'arch', 'relic', t.x, t.y, { art: ['tale-arch', {}], grabbable: false });
@@ -428,14 +455,31 @@ const wedding = {
 // ---- 7. A stubborn old man, a hut and a boulder --------------------------------------------------------
 const ROLL = 9.5, DOOR = 2.7;
 const hut = {
-  id: 'hut', title: 'Only a rock', mark: ['tale-pic', { what: 'home' }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.',
+  id: 'hut', title: 'Only a rock', mark: ['tale-pic', { what: 'hut' }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.',
   begin(c, t) {
-    const d = t.d = across(c);
-    const s = c.spot({ near: 9, far: 18, build: 4, room: 2.6, fits: (x, y) => c.lane(x, y, d, 1, ROLL, { build: 2.5, room: 1 }) }) ??
-      c.spot({ near: 9, far: 30, build: 3, room: 2, fits: (x, y) => c.lane(x, y, d, 1, ROLL, { build: 2, room: 0.6 }) });
+    // the rock comes off the foot of a cliff: somewhere under one with a clear roll to a place for the hut
+    let d = null;
+    const under = (x, y) => { const z = c.ground(x, y); return [[-1.6, 0], [0, -1.6], [-1.6, -1.6]].some(([a, b]) => c.ground(x + a, y + b) - z >= 1.8); };
+    const roll = (x, y) => {
+      d = null;
+      for (const way of WAYS.slice(0, 6).concat([{ x: HALF, y: HALF }])) {
+        const hx = x + way.x * ROLL, hy = y + way.y * ROLL, back = { x: -way.x, y: -way.y };
+        if (!c.open(hx, hy, { build: 3.4, room: 2.2 }) || Math.abs(c.ground(hx, hy) - c.ground(x, y)) > 1.2 || !c.inView(hx, hy) || !c.lane(hx, hy, back, 1, ROLL - 1, { build: 2, room: 0.8 })) continue;
+        d = back;
+        return true;
+      }
+      return false;
+    };
+    let s = c.nearest({ near: 5, far: 40, is: under, build: 2, room: 0.9, fits: roll, few: 1 });
+    if (s && roll(s.x, s.y)) s = { x: s.x - d.x * ROLL, y: s.y - d.y * ROLL };
+    else {
+      d = across(c);
+      s = c.spot({ near: 9, far: 30, build: 3, room: 2, fits: (x, y) => c.lane(x, y, d, 1, ROLL, { build: 2, room: 0.7 }) });
+    }
+    t.d = d;
     if (!s) return false;
     Object.assign(t, s);
-    const b = at(t, d, ROLL), o = at(t, d, 2.1, d.x > 0 ? -1.6 : 1.6);
+    const b = at(t, d, ROLL), o = c.beside(t, [2.4, 3.2, 1.6].flatMap((k) => [2, -2, 2.8, -2.8].map((side) => { const q = at({ x: 0, y: 0 }, d, k, side); return [q.x, q.y]; })));
     c.add(t, 'hut', 'relic', t.x, t.y, { art: ['tale-hut', {}], heft: 0.85 });
     c.add(t, 'rock', 'relic', b.x, b.y, { art: ['tale-ball', { r: 13 }], heft: 0.85, turn: 0 });
     c.add(t, 'old', 'guest', o.x, o.y, { look: 'old' });
@@ -452,7 +496,7 @@ const hut = {
     if (!c.free(rock) || !c.free(h)) return;
     const d = c.dist(rock, h);
     if (d <= DOOR) { c.end(t, 'bump'); return; }
-    if (!(old.dizzy > 0) && !old.path && !old.held) { old.mood = d < 5.5 ? 'wave' : 'idle'; c.face(old, rock.x, rock.y); }
+    if (!(old.dizzy > 0) && !old.path && !old.held) { old.mood = d < 5.5 ? 'angry' : 'point'; c.face(old, rock.x, rock.y); }
     // it creeps until someone looks, then takes a bit over a minute, faster at the end
     const v = t.on ? 0.075 + 0.05 * Math.max(0, 1 - (d - DOOR) / 4) : d > ROLL - 1.5 ? 0.012 : 0, k = (v * dt) / d;
     const x = rock.x + (h.x - rock.x) * k, y = rock.y + (h.y - rock.y) * k;
@@ -498,15 +542,17 @@ const friend = {
   id: 'friend', title: 'Someone his size', mark: ['tale-pic', { what: 'giant' }], time: 170, teller: 'kid', hello: 'He talks to trees. The trees never answer.',
   when: (c) => !!c.giant,
   begin(c, t) {
-    const s = c.spot({ near: 8, far: 15, build: 3.5, room: 3 }) ?? c.spot({ near: 8, far: 26, build: 3, room: 2 });
+    const s = c.nearest({ near: 8, far: 30, is: (x, y) => c.isWater(x + 7, y) && !c.isWater(x + 3.5, y - 2) && !c.isWater(x + 3, y + 1), build: 3.5, room: 2.4 }) ??
+      c.spot({ near: 8, far: 15, build: 3.5, room: 3 }) ?? c.spot({ near: 8, far: 26, build: 3, room: 2 });
     if (!s) return false;
     Object.assign(t, s, { n: 0 });
     c.add(t, 'friend', 'relic', t.x, t.y, { grabbable: false, stones: 0 });
-    c.add(t, 'kid', 'guest', t.x + 1.9, t.y + 0.6, { look: 'child', facing: 'sw' });
+    const by = c.beside(t, [[2, -1.8], [-1.8, 2], [2.4, -0.6], [-0.6, 2.4], [2.2, 2.2], [1.6, -2.4]]);
+    c.add(t, 'kid', 'guest', by.x, by.y, { look: 'child', facing: by.x > t.x ? 'sw' : 'se' });
     const turn = c.rng.next() * 6;
     for (let i = 0; i < 3; i++) {
       let q = null;
-      for (let k = 0; k < 24 && !q; k++) { const a = turn + i * 2.1 + k * 0.26, r = 4 + (k % 3); const x = t.x + Math.cos(a) * r, y = t.y + Math.sin(a) * r; if (c.open(x, y, { build: 1.2, room: 0.8 })) q = { x, y }; }
+      for (let k = 0; k < 24 && !q; k++) { const a = turn + i * 2.1 + k * 0.26, r = 4 + (k % 3); const x = t.x + Math.cos(a) * r, y = t.y + Math.sin(a) * r; if (c.open(x, y, { build: 1.2, room: 0.8 }) && c.inView(x, y) && Math.abs(c.ground(x, y) - c.ground(t.x, t.y)) <= 1) q = { x, y }; }
       q ??= { x: t.x + 2, y: t.y - 1 + i };
       c.add(t, `stone${i}`, 'relic', q.x, q.y, { art: ['rock', { size: 2 + (i < 2) }], stone: true, heft: 0.7 });
     }

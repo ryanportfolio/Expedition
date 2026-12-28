@@ -8,9 +8,11 @@ import { rgba } from '../render/buffer.js';
 import { createCircle, drawArc } from '../hand/aim.js';
 import { drawOutline } from '../hand/draw.js';
 import { HAND } from '../hand/tunables.js';
+import { freeView } from './frame.js';
 import { PAPER, INK, GOLD, CLAY, RED, LINE, rect, round, disc, px, text, textWidth, wrap, icon, iconSize, picture } from '../ui/theme.js';
-import { overlaps } from '../ui/layout.js';
 
+/** Where a bubble may move to uncover something: share of its width to a side, px up. */
+const ASIDE = [0, 14, 28, 42].flatMap((up) => [[0, up], [0.4, up], [-0.4, up]]);
 const TEXT_W = 118; // px a spoken line may be wide
 const BEAM = { w: 9, h: 96 };
 const WAX = rgba('#f3e6c8'), WAXD = rgba('#cdb48a'), FLAME = rgba('#ffd45c'), FLAMED = rgba('#ef7d22');
@@ -31,11 +33,12 @@ export function createTaleDraw(game, director) {
     }
     const o = { look: e.look, facing: e.facing, pose: 'idle', frame: 0, soot: e.soot };
     if (air) { o.pose = 'flee'; o.frame = Math.floor(T * 9 + e.id) & 3; }
-    else if (e.dizzy > 0) o.pose = 'dead';
+    else if (e.dizzy > 1.2) o.pose = 'dead';
+    else if (e.dizzy > 0) { o.pose = 'dizzy'; o.frame = beat & 3; }
     else if (e.running) { o.pose = 'flee'; o.frame = Math.floor(e.gait * 4) & 3; }
     else if (e.moving) { o.pose = 'walk'; o.frame = Math.floor(e.gait * 6) & 3; }
-    else if (e.mood === 'cheer') { o.pose = 'carry'; o.frame = 1; }
-    else if (e.mood === 'wave' && beat & 1) { o.pose = 'carry'; o.frame = 1; }
+    else if (e.mood === 'cheer') { o.pose = 'cheer'; o.frame = beat & 1; }
+    else if (e.mood === 'wave' || e.mood === 'point' || e.mood === 'angry') { o.pose = e.mood; o.frame = beat & 3; }
     return getSprite('tale-person', o);
   }
   function dress(e, T) {
@@ -75,29 +78,65 @@ export function createTaleDraw(game, director) {
       }
     }
   }
-  /** Paper bubble whose tail ends at (vx, vy); returns its inside's top left. */
-  function bubble(ctx, vx, vy, w, h) {
-    const x = Math.max(3, Math.min(ctx.w - w - 3, vx - (w >> 1))), y = Math.max(3, vy - h - 5);
-    round(ctx, x + 1, y + 2, w, h, 4, 0xff000000 | (INK[0] & 0xffffff));
-    round(ctx, x, y, w, h, 4, INK[1]);
-    round(ctx, x + 1, y + 1, w - 2, h - 2, 3, PAPER[7]);
-    rect(ctx, x + 3, y + h - 2, w - 6, 1, PAPER[5]);
-    const tx = Math.max(x + 6, Math.min(x + w - 7, vx));
-    for (let i = 0; i < 5; i++) { const k = 4 - i; rect(ctx, tx - k, y + h - 1 + i, k * 2 + 1, 1, INK[1]); if (k > 0) rect(ctx, tx - k + 1, y + h - 1 + i, k * 2 - 1, 1, PAPER[7]); }
-    return { x, y };
+  // Bubbles are drawn into a small sheet first and put on the view in whole steps, so letters and
+  // pictures keep their size on screen when the player zooms all the way out.
+  let sheet = { buf: new Uint32Array(0), w: 0, h: 0 };
+  function onSheet(ctx, w, h, k, paint, x0, y0) {
+    if (sheet.buf.length < w * h) sheet.buf = new Uint32Array(w * h);
+    sheet.buf.fill(0, 0, w * h);
+    sheet.w = w; sheet.h = h; sheet.lut = ctx.lut;
+    paint(sheet);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = sheet.buf[y * w + x]; if (v) rect(ctx, x0 + x * k, y0 + y * k, k, k, v); }
   }
-  function pictures(ctx, vx, vy, list) {
-    const sp = list.map(([n, o]) => getSprite(n, o)), w = sp.reduce((a, s) => a + s.w + 3, -3) + 12, h = Math.max(...sp.map((s) => s.h)) + 8;
-    const b = bubble(ctx, vx, vy, w, h);
-    let x = b.x + 6;
-    for (const s of sp) { picture(ctx, s, x, b.y + ((h - s.h) >> 1)); x += s.w + 3; }
-    return { ...b, w, h };
+  let free = { x0: 2, y0: 2, x1: 0, y1: 0 }; // the part of the view no panel covers, this frame
+  const zoom = () => (display.scale <= 2 ? 2 : 1);
+  const WICK = 14, OVER = 12, TAIL = 6; // room for the candle: beside and above the paper; and for the tail
+  /** A paper bubble w x h whose tail ends at (vx, vy), with `paint(c, x, y)` for its inside and the candle
+   * on its shoulder when `share` is given. It moves aside, tail in place, to uncover what `avoid` lists. */
+  function bubble(ctx, vx, vy, w, h, paint, { share = null, T = 0, avoid = [] } = {}) {
+    const k = zoom(), W = w + (share === null ? 2 : WICK), H = OVER + h + TAIL;
+    const place = (dx, up) => {
+      const tail = Math.max(7, Math.min(w - 8, Math.round(w / 2 - dx)));
+      const x = Math.max(free.x0, Math.min(free.x1 - W * k, vx - tail * k)), y = Math.max(free.y0 - OVER * k, Math.min(free.y1 - H * k, vy - H * k - up));
+      return { x, y, tail: Math.max(5, Math.min(w - 6, Math.round((vx - x) / k))), up: vy - H * k - y };
+    };
+    let best = null, bad = Infinity;
+    for (const [dx, up] of avoid.length ? ASIDE : [[0, 0]]) {
+      const p = place(dx * w, up * k);
+      let cost = up * 2 + Math.abs(dx) * 20;
+      for (const r of avoid) cost += Math.max(0, Math.min(p.x + W * k, r.x1) - Math.max(p.x, r.x0)) * Math.max(0, Math.min(p.y + (OVER + h) * k, r.y1) - Math.max(p.y + OVER * k, r.y0));
+      if (cost < bad) { bad = cost; best = p; }
+    }
+    const { x, y, tail } = best;
+    onSheet(ctx, W, H, k, (c) => {
+      const y0 = OVER;
+      round(c, 1, y0 + 2, w, h, 4, INK[0]);
+      round(c, 0, y0, w, h, 4, INK[1]);
+      round(c, 1, y0 + 1, w - 2, h - 2, 3, PAPER[7]);
+      rect(c, 3, y0 + h - 2, w - 6, 1, PAPER[5]);
+      for (let i = 0; i < 5; i++) { const q = 4 - i; rect(c, tail - q, y0 + h - 1 + i, q * 2 + 1, 1, INK[1]); if (q > 0) rect(c, tail - q + 1, y0 + h - 1 + i, q * 2 - 1, 1, PAPER[7]); }
+      paint(c, 0, y0);
+      if (share !== null) candle(c, w + 3, y0 + h - 2, share, T);
+    }, x, y);
+    if (best.up > 0) for (let q = 0; q < best.up; q += 4) rect(ctx, vx, vy - q - 2, k, 2, INK[1]); // a lifted bubble hangs on a dotted line
   }
-  function words(ctx, vx, vy, line) {
+  function pictures(ctx, vx, vy, list, o) {
+    const sp = list.map(([n, a]) => getSprite(n, a)), w = sp.reduce((a, s) => a + s.w + 3, -3) + 12, h = Math.max(...sp.map((s) => s.h)) + 8;
+    bubble(ctx, vx, vy, w, h, (c, x, y) => { let q = x + 6; for (const s of sp) { picture(c, s, q, y + ((h - s.h) >> 1)); q += s.w + 3; } }, o);
+  }
+  function words(ctx, vx, vy, line, o) {
     const lines = wrap(line, TEXT_W), w = Math.max(...lines.map((l) => textWidth(l))) + 13, h = lines.length * LINE + 6;
-    const b = bubble(ctx, vx, vy, w, h);
-    lines.forEach((l, i) => text(ctx, l, b.x + 7, b.y + 5 + i * LINE, INK[1]));
-    return { ...b, w, h };
+    bubble(ctx, vx, vy, w, h, (c, x, y) => lines.forEach((l, i) => text(c, l, x + 7, y + 5 + i * LINE, INK[1])), o);
+  }
+  /** View rects of what must stay in sight in tale t while `who` speaks. */
+  function scene(k, t, who) {
+    const out = [];
+    for (const e of Object.values(t.cast).concat(t.pins ?? [])) {
+      if (!c.live(e) || !e.sprite || e === who || e.flat) continue;
+      const p = at(e), q = k.toView(p.x, p.y, p.z ?? 0), s = e.sprite;
+      out.push({ x0: q.vx - s.ax, y0: q.vy - s.ay, x1: q.vx - s.ax + s.w, y1: q.vy - s.ay + s.h });
+    }
+    return out;
   }
   /** The time left, as a candle standing on the bubble's shoulder. */
   function candle(ctx, x, foot, share, T) {
@@ -148,6 +187,7 @@ export function createTaleDraw(game, director) {
       if (v.ring && ring < circles.length) circles[ring++].push(ctx.list, world, v.ring.x, v.ring.y, v.ring.r + Math.sin(T * 4) * 0.12, v.want === 'rain' ? 'water' : 'hand-glow', T * 0.6);
     }
     ctx.overlay((k) => {
+      if (director.live.length || director.speech.length) free = freeView(game);
       for (const t of director.live) if (t.scroll?.sprite) { // it keeps its own light, at night too
         const p = at(t.scroll), q = k.toView(p.x, p.y, p.z);
         k.blit(t.scroll.sprite, q.vx, q.vy, false, game.renderer.lut);
@@ -169,66 +209,63 @@ export function createTaleDraw(game, director) {
           if (!c.live(e) || !e.sprite) continue;
           const p = at(e), q = k.toView(p.x, p.y, p.z);
           if (!camera.zoomEase.active && (T * 0.9) % 1 < 0.7) drawOutline(k, e, 'hand-glow', 7, game.motion?.enabled ? game.motion.item(e) : e);
-          if (!busy.has(e) && !e.airborne) icon(k, 'down', q.vx - 3, q.vy - top(e) - 10 + Math.round(Math.sin(T * 5) * 1.5));
+          if (!busy.has(e) && !e.airborne) onSheet(k, 9, 9, zoom(), (o) => icon(o, 'down', 0, 0), q.vx - 3 * zoom(), q.vy - top(e) - 10 * zoom() + Math.round(Math.sin(T * 5) * 1.5));
         }
-        const said = (e) => director.speech.some((s) => s.e === e);
-        let first = null;
-        for (const [e, list] of v.bubbles ?? []) {
+        const said = (e) => director.speech.some((s) => s.e === e), who = director.teller(t);
+        let lit = !(t.on && Number.isFinite(t.total)); // the candle stands on the teller's bubble, else at their feet
+        const share = Math.max(0, t.left / t.total);
+        for (const [e, list, over] of v.bubbles ?? []) {
           if (!c.live(e) || said(e)) continue;
           const p = at(e), q = k.toView(p.x, p.y, p.z);
           if (q.vx < -20 || q.vx > k.w + 20 || q.vy < 0 || q.vy > k.h + 40) continue;
-          const b = pictures(k, q.vx, q.vy - top(e) + 1, list);
-          if (e === director.teller(t)) first = b;
+          const tip = q.vy - top(e) + 1, roof = over ? Math.min(tip, k.toView(over.x, over.y, world.heightAt(over.x, over.y)).vy - 4) : tip;
+          for (let y = roof; y < tip - 2; y += 4) rect(k, q.vx, y, zoom(), 2, INK[1]);
+          pictures(k, q.vx, roof, list, { share: lit ? null : share, T, avoid: e.kind === 'guest' && !e.running ? scene(k, t, e) : [] });
+          lit = true;
         }
-        const who = director.teller(t);
-        if (t.on && Number.isFinite(t.total) && who) {
-          const p = at(who), q = k.toView(p.x, p.y, p.z), line = director.speech.find((s) => s.e === who);
-          if (first) candle(k, first.x + first.w + 3, first.y + first.h - 2, Math.max(0, t.left / t.total), T);
-          else if (!line && q.vx > 0 && q.vx < k.w && q.vy > 0 && q.vy < k.h) candle(k, q.vx + 9, q.vy, Math.max(0, t.left / t.total), T);
+        if (!lit && who) {
+          const p = at(who), q = k.toView(p.x, p.y, p.z);
+          if (q.vx > 0 && q.vx < k.w && q.vy > 0 && q.vy < k.h) onSheet(k, 12, 28, zoom(), (o) => candle(o, 1, 25, share, T), q.vx + 9, q.vy - 26 * zoom());
         }
       }
       for (const s of director.speech) {
-        const p = at(s.e), q = k.toView(p.x, p.y, p.z);
-        if (q.vx > -10 && q.vx < k.w + 10 && q.vy > 0 && q.vy < k.h + 40) words(k, q.vx, q.vy - top(s.e) + 1, s.line);
+        const p = at(s.e), q = k.toView(p.x, p.y, p.z), t = director.live.find((o) => o.id === s.e.tale);
+        if (q.vx > -10 && q.vx < k.w + 10 && q.vy > 0 && q.vy < k.h + 40) words(k, q.vx, q.vy - top(s.e) + 1, s.line, { avoid: t ? scene(k, t, s.e) : [] });
       }
       for (const f of director.floats) {
         if (f.lag > 0) continue;
-        const q = k.toView(f.x, f.y, f.z), y = q.vy - 58 - f.row * 17 - Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2)), w = textWidth(f.text, 2);
+        const q = k.toView(f.x, f.y, f.z), z = zoom(), y = q.vy - (58 + f.row * 17) * z - z * Math.round(20 * (1 - (1 - Math.min(1, f.t / 1.6)) ** 2)), w = textWidth(f.text, 2 * z);
         if (f.t > 2 && Math.floor(f.t * 16) & 1) continue; // blinks out
-        const iw = f.icon ? 11 : 0, x = q.vx - ((w + iw) >> 1);
-        if (f.icon === 'flame' || f.icon === 'person') icon(k, f.icon, x, y + 3); else if (f.icon) picture(k, getSprite(f.icon), x, y + 3);
-        text(k, f.text, x + iw, y, f.icon ? GOLD[3] : PAPER[7], { k: 2, outline: INK[0] });
+        const iw = f.icon ? 11 * z : 0, x = q.vx - ((w + iw) >> 1);
+        if (f.icon) onSheet(k, 12, 12, z, (o) => { if (f.icon === 'flame' || f.icon === 'person') icon(o, f.icon, 0, 0); else picture(o, getSprite(f.icon), 0, 0); }, x, y + 3 * z);
+        text(k, f.text, x + iw, y, f.icon ? GOLD[3] : PAPER[7], { k: 2 * z, outline: INK[0] });
       }
     });
   }
 
   // ---------------------------------------------------------------- markers on the interface layer
   const R = 12;
-  /** A round marker for each tale out of sight, on the line to it: [{ id, rect, dx, dy, pic, share }]. */
+  /** A round marker for each tale out of sight, all on one line beside the sign to the other village:
+   * [{ id, rect, dx, dy (the way to it), pic, share }]. */
   function badges(L, layer) {
-    const out = [], box = { x0: 24, x1: L.W - 24, y0: L.goal.y + L.goal.h + 20, y1: L.miracles.y - 26 };
-    const taken = [...L.edges.map((e) => e.rect), ...['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].face, L.advice[w].box] : [])), L.want, L.giant].filter(Boolean);
+    const out = [], sign = L.edges.find((e) => e.side === 'right')?.rect ?? { x: L.W - 6, y: L.edgeY, h: 20 };
+    let x = sign.x - 12 - (2 * R + 1);
     for (const t of director.live) {
       if (t.ended) continue;
       const f = director.focus(t), v = camera.worldToView(f.x, f.y, f.z ?? world.heightAt(f.x, f.y));
       if (v.sx > 6 && v.sx < display.w - 6 && v.sy > 10 && v.sy < display.h - 4) continue;
-      const p = layer.fromView(display, v.sx, v.sy), mx = L.W / 2, my = L.H / 2, dx = p.x - mx, dy = p.y - my;
-      const k = Math.min(dx > 0 ? (box.x1 - mx) / dx : dx < 0 ? (box.x0 - mx) / dx : Infinity, dy > 0 ? (box.y1 - my) / dy : dy < 0 ? (box.y0 - my) / dy : Infinity);
-      const r = { x: Math.round(mx + dx * k) - R, y: Math.round(my + dy * k) - R, w: 2 * R + 1, h: 2 * R + 1 };
-      // slides clear of whatever is there already: down while there is room, else up
-      const y0 = r.y, hit = () => taken.some((o) => overlaps(o, r));
-      while (hit() && r.y < box.y1) r.y += 3;
-      if (hit()) for (r.y = y0; hit() && r.y > box.y0 - R;) r.y -= 3;
-      taken.push(r);
-      const len = Math.hypot(dx, dy) || 1;
-      out.push({ id: t.id, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.on ? t.def.mark : ['tale-scroll', {}], share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });
+      const p = layer.fromView(display, v.sx, v.sy), r = { x, y: sign.y + (sign.h >> 1) - R, w: 2 * R + 1, h: 2 * R + 1 };
+      const dx = p.x - r.x - R, dy = p.y - r.y - R, len = Math.hypot(dx, dy) || 1;
+      out.push({ id: t.id, rect: r, dx: Math.round((dx / len) * 8) / 8, dy: Math.round((dy / len) * 8) / 8, pic: t.def.mark, share: t.on && Number.isFinite(t.total) ? Math.max(0, Math.round((t.left / t.total) * 16) / 16) : 1 });
+      x -= 2 * R + 14;
+      if (out.length >= 3 || x < L.W / 2) break;
     }
     return out;
   }
   function paintBadge(k, b, hot) {
     const cx = b.rect.x + R, cy = b.rect.y + R;
     // the point toward the tale
-    for (let i = 0; i < 7; i++) { const w = Math.max(0, 5 - i), x = cx + b.dx * (R + i - 1), y = cy + b.dy * (R + i - 1); disc(k, Math.round(x), Math.round(y), w >> 1, INK[1]); }
+    for (let i = 0; i < 6; i++) disc(k, Math.round(cx + b.dx * (R + i - 1)), Math.round(cy + b.dy * (R + i - 1)), (6 - i) >> 1, INK[1]);
     disc(k, cx + 1, cy + 2, R, 0x73000000);
     disc(k, cx, cy, R, INK[1]);
     // the ring round it is the candle: it burns down clockwise
@@ -239,8 +276,8 @@ export function createTaleDraw(game, director) {
       px(k, cx + x, cy + y, a <= b.share ? (b.share < 0.25 ? RED[2] : GOLD[2]) : PAPER[2]);
     }
     disc(k, cx, cy, R - 4, hot ? PAPER[4] : PAPER[7]);
-    const s = getSprite(...b.pic), w = Math.min(s.w, 15), h = Math.min(s.h, 15);
-    picture(k, s, cx - (w >> 1), cy - (h >> 1), [(s.w - w) >> 1, (s.h - h) >> 1, w, h]);
+    const s = getSprite(...b.pic), q = s.w <= 8 && s.h <= 9 ? 2 : 1, w = Math.min(s.w, 17), h = Math.min(s.h, 17);
+    picture(k, s, cx - ((w * q) >> 1), cy - ((h * q) >> 1), [(s.w - w) >> 1, (s.h - h) >> 1, w, h], { k: q });
   }
   return { draw, badges, paintBadge };
 }

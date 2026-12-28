@@ -7,6 +7,7 @@
 import { idx } from '../palette.js';
 import { clone, createSprite, ellipse, get, isoBox, line, mirror, outline, polygon, px, rect, sphereShade, stamp, trim } from '../sprite.js';
 import { sprites as folk } from './villagers.js';
+import { sprites as wild } from './nature.js';
 
 const INK = idx('ink', 0);
 const WHITE = idx('plaster', 7), CREAM = idx('plaster', 6), SHADE = idx('plaster', 4);
@@ -24,20 +25,20 @@ function fromMap(rows, key, ax) {
 
 // ---- people ------------------------------------------------------------------------------------
 const LOOKS = {
-  farmer: { job: 'farmer', cloth: 'tile' }, mother: { job: 'breeder', cloth: 'rose' }, fisher: { job: 'idle', cloth: 'fire' },
-  keeper: { job: 'idle', cloth: 'bark' }, lady: { job: 'breeder', cloth: 'heal' }, bride: { job: 'worshipper', cloth: 'plaster', up: 1 },
-  groom: { job: 'idle', cloth: 'ink' }, red: { job: 'idle', cloth: 'tile' }, green: { job: 'idle', cloth: 'copper' }, violet: { job: 'breeder', cloth: 'lightning' },
+  farmer: { job: 'farmer', cloth: 'tile' }, mother: { job: 'breeder' }, fisher: { job: 'idle', cloth: 'fire' },
+  keeper: { job: 'idle', cloth: 'bark', up: 1 }, lady: { job: 'idle', cloth: 'heal' }, bride: { job: 'worshipper' },
+  groom: { job: 'idle', cloth: 'ink', up: -3 }, red: { job: 'idle', cloth: 'tile', up: -1 }, green: { job: 'idle', cloth: 'copper' }, violet: { job: 'idle', cloth: 'lightning' },
   old: { job: 'idle', cloth: 'ui-parchment', white: true },
 };
 function person({ look = 'red', pose = 'idle', frame = 0, facing = 'se', soot = false } = {}) {
   const L = LOOKS[look] ?? LOOKS.red;
   const s = clone(folk.villager({ job: L.job, pose, frame, facing, owner: 'player' }));
-  const from = idx('cloth-player', 0), to = idx(soot ? 'ink' : L.cloth, 0);
+  const from = idx('cloth-player', 0), to = L.cloth || soot ? idx(soot ? 'ink' : L.cloth, 0) : from;
   for (let i = 0; i < s.data.length; i++) {
     const v = s.data[i];
-    if (v >= from && v < from + 8) s.data[i] = to + Math.min(7, v - from + (soot ? -1 : L.up ?? 0));
+    if (v >= from && v < from + 8) s.data[i] = to + Math.max(0, Math.min(7, v - from + (soot ? -3 : L.up ?? 0)));
     else if (L.white && i < s.w * 5 && (v === idx('ui-ink', 3) || v === idx('ui-ink', 4))) s.data[i] = CREAM;
-    else if (soot && v === idx('skin', 5)) s.data[i] = idx('skin', 2);
+    else if (soot && v >= idx('skin', 4) && v <= idx('skin', 7)) s.data[i] = v - 3;
   }
   return s;
 }
@@ -58,14 +59,13 @@ function child({ pose = 'idle', frame = 0, facing = 'se' } = {}) {
 const BEAST = {
   W: WHITE, w: CREAM, d: SHADE, k: idx('ink', 1), K: idx('ink', 2), e: WHITE, o: idx('fire', 5), O: idx('fire', 4), g: GOLD, G: GOLDL, b: GOLDD,
 };
-const SHEEP = [
-  ['...wWWWWw..../..wWWWWWWwKK./.wWWWWWWWwKeK/.wWWWWWWwwKKK/.dwWWWWwwd.K./..ddwwwwdd.../..k.k..k.k..', '...wWWWWw..../..wWWWWWWwKK./.wWWWWWWWwKeK/.wWWWWWWwwKKK/.dwWWWWwwd.K./..ddwwwwdd.../...kk..kk...'],
-  ['...wWWWWw..../..wWWWWWWwKK./.wWWWWWWWwKeK/.wWWWWWWwwKKK/kdwWWWWwwdkK./.kddwwwwddk../k.........k.'],
-];
+/** The sheep that graze on the island (nature.js), for a farmer to bet on. */
 function sheep({ pose = 'idle', frame = 0, facing = 'se', soot = false, gold = false } = {}) {
-  const set = pose === 'fly' ? SHEEP[1] : SHEEP[0];
-  const key = gold ? { ...BEAST, W: GOLDL, w: GOLD, d: GOLDD, K: GOLDD, k: GOLDD, e: GOLDL } : soot ? { ...BEAST, W: idx('ink', 3), w: idx('ink', 2), d: idx('ink', 1) } : BEAST;
-  const s = finish(fromMap(set[pose === 'walk' ? frame % 2 : 0], key, 5));
+  const s = clone(wild['life-sheep']({ pose: pose === 'idle' ? 0 : 1 + (frame & 1), black: soot }));
+  if (gold) for (let i = 0; i < s.data.length; i++) {
+    const v = s.data[i], n = v - idx('plaster', 0);
+    if (v && v !== s.data[0] && n >= 0 && n < 8) s.data[i] = idx('fire', n - 1); else if (v >= idx('ink', 1) && v <= idx('ink', 7)) s.data[i] = GOLDD;
+  }
   return facing.endsWith('w') ? mirror(s) : s;
 }
 const GOOSE = {
@@ -138,34 +138,28 @@ function board({ now = 0, best = 0 } = {}) {
   return finish(s);
 }
 
-/** A little fishing boat. `sink` rows are under water; `crew` 0-2 waves (frame); `state` 'wreck' is broken. */
-function boat({ sink = 0, crew = 0, frame = 0, state = 'sail' } = {}) {
-  const s = createSprite(40, 40, 20, 37), wreck = state === 'wreck';
-  // sail and mast
-  if (!wreck) {
-    rect(s, 20, 5, 2, 24, WOOD(5)); rect(s, 21, 5, 1, 24, WOOD(3));
-    polygon(s, [[23, 6], [34, 23], [23, 25]], idx('plaster', 6)); polygon(s, [[23, 16], [30, 17], [34, 23], [23, 25]], idx('plaster', 5));
-    rect(s, 25, 17, 3, 3, RED); polygon(s, [[18, 8], [18, 24], [9, 24]], idx('plaster', 5));
-  } else { line(s, 20, 28, 28, 14, WOOD(4)); line(s, 21, 28, 29, 14, WOOD(3)); polygon(s, [[28, 14], [36, 22], [27, 22]], idx('plaster', 4)); }
-  // crew, behind the side of the hull
+/** The rowing boat that lies at the jetty (nature.js), out at sea and full of holes: `sink` 0-9 is how deep
+ * it lies, `crew` 0-2 wave (frame), `state` 'wreck' is broken. */
+function boat({ sink = 0, crew = 0, frame = 0, state = 'fine' } = {}) {
+  const hull = wild['wild-boat'](), s = createSprite(48, 46, 24, 34), x0 = 24 - hull.ax, y0 = 34 - hull.ay;
+  stamp(s, hull, x0, y0);
+  // two of them on the benches, down to the waist in the boat, whose near side is drawn over them again
   for (let i = 0; i < crew; i++) {
-    const p = person({ look: i ? 'green' : 'fisher', pose: 'carry', frame: 1 + 2 * ((frame + i) % 2), facing: i ? 'sw' : 'se' });
-    stamp(s, p, (i ? 28 : 12) - (p.w >> 1), 31 - p.h - ((frame + i) % 2));
+    const p = person({ look: i ? 'green' : 'fisher', pose: 'cheer', frame: (frame + i) & 1, facing: i ? 'sw' : 'se' });
+    stamp(s, p, (i ? 28 : 18) - (p.w >> 1), (i ? 36 : 31) - p.h);
   }
-  // hull: a curved side of planks
-  for (let y = 0; y < 10; y++) {
-    const cut = Math.round((y * y) / 11), l = 3 + cut, w = 34 - 2 * cut, c = y < 2 ? idx('tile', 4) : y % 3 === 1 ? idx('dirt', 3) : idx('dirt', 4);
-    rect(s, l, 28 + y, w, 1, c); px(s, l, 28 + y, idx('dirt', 6)); rect(s, l + w - 5, 28 + y, 5, 1, idx('dirt', 2));
+  if (crew) for (let y = 0; y < hull.h; y++) for (let x = 0; x < hull.w; x++) { const c = get(hull, x, y); if (c && y > 9 + (x - 8) * 0.42) px(s, x0 + x, y0 + y, c); }
+  if (state === 'wreck') {
+    for (const [x, y] of [[19, 30], [20, 31], [19, 32], [21, 33], [22, 34], [28, 33], [29, 34], [28, 36], [30, 37]]) px(s, x, y, INK);
+    line(s, 14, 24, 9, 17, WOOD(5)); line(s, 33, 32, 40, 26, WOOD(4));
+    for (let y = 26; y < 44; y++) for (const x of [24, 25]) px(s, x + (y & 1), y, 0);
+    return trim(s);
   }
-  rect(s, 3, 28, 34, 1, idx('tile', 6)); px(s, 2, 27, idx('tile', 5)); px(s, 37, 27, idx('tile', 3)); px(s, 1, 26, idx('tile', 5)); px(s, 38, 26, idx('tile', 3));
-  if (wreck) for (const [x, y] of [[13, 30], [14, 31], [13, 32], [14, 33], [15, 34], [15, 31], [24, 29], [25, 30], [24, 31]]) px(s, x, y, INK);
-  if (!sink) return finish(s);
-  const cut = createSprite(40, 38 - sink, 20, 37 - sink);
-  cut.data.set(s.data.subarray(0, 40 * (38 - sink)));
-  const o = finish(cut);
-  // foam along the waterline
-  for (let x = 1; x < o.w - 1; x++) if (get(o, x, o.h - 2) && get(o, x, o.h - 2) !== INK) px(o, x, o.h - 1, idx('water', (x + frame * 2) % 5 < 3 ? 7 : 6));
-  return o;
+  if (sink) { // water over the low side, and in the boat
+    const line0 = 42 - sink;
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (get(s, x, y) && y > line0 - (Math.abs(x - 24) >> 2)) px(s, x, y, y === line0 - (Math.abs(x - 24) >> 2) + 1 ? idx('water', (x + frame * 2) % 5 < 3 ? 7 : 6) : 0);
+  }
+  return trim(s);
 }
 
 /** The old man's hut: one room, a thatch far too big for it, smoke hole and a crooked door. */
@@ -292,7 +286,7 @@ function onPole(top, dy = 0) {
   return trim(out);
 }
 function goldFarmer() {
-  const s = clone(folk.villager({ job: 'idle', pose: 'flee', frame: 1, facing: 'se', owner: 'player' }));
+  const s = clone(folk.villager({ job: 'idle', pose: 'cheer', frame: 1, facing: 'se', owner: 'player' }));
   for (let i = 0; i < s.data.length; i++) if (s.data[i] && s.data[i] !== INK) s.data[i] = idx('fire', 3 + Math.min(3, ((s.data[i] - 1) & 7) >> 1));
   return s;
 }
@@ -328,9 +322,12 @@ const PIC = {
   to: ['...k../...kk./kkkkkk/...kk./...k..', { k: idx('ui-ink', 3) }],
   up: ['..kkk..../.k...k.../k.....k../k.....k../k...kkkkk/.....kkk./......k..', { k: idx('ui-ink', 3) }],
   beach: ['......LLL.LL../.....L.LLL.L../....L..LWL..L./.......W....../.......W....../......WW....../ssssssWWsssss./sssssssssssssb/dddssssssssbbb/bbbbddddbbbbbb', { L: LEAF(4), W: WOOD(4), s: idx('sand', 6), d: idx('sand', 5), b: idx('water', 4) }],
-  boat: ['.....m...../.....mw..../.....mww.../.....mwww../.....m...../rrrrrrrrrrr/.ddddddddd./..ddddddd..', { m: WOOD(3), w: idx('plaster', 5), r: RED, d: idx('dirt', 3) }],
+  boat: ['..f.....g../..f.....g../..s.....s../..f.....g../rrrrrrrrrrr/rddddddddDr/.rddddddDr./..rrrrrrr..', { f: idx('fire', 4), g: idx('copper', 4), s: idx('skin', 5), r: RED, d: idx('dirt', 5), D: idx('dirt', 3) }],
   giant: ['...5554.../...5k5k.../...5554.../.65555443./6555aa5443/65.5aa4.43/65.5554.43/...54.43../..555.443.', { 6: ROCK(6), 5: ROCK(5), 4: ROCK(3), 3: ROCK(2), k: GOLD, a: GOLD }],
   flag: ['krrr..../krrrrrr./krrrrrrr/krrrrr../kr....../k......./k......./k.......', { k: WOOD(2), r: RED }],
+  ring: ['...ww.../..wWWw../...ww.../..gggg../.gg..gg./.g....g./.g....g./.gg..gg./..gggg..', { w: idx('water', 5), W: idx('water', 7), g: GOLD }],
+  hut: ['...t......./..ttt..rrr./.ttttt.rRrr/tttttttrrrr/.wwwww.rrrd/.wkkww..dd./.wkkww.....', { t: idx('thatch', 4), w: idx('plaster', 6), k: REDD, r: ROCK(4), R: ROCK(7), d: ROCK(2) }],
+  pins: ['.....s...../.s...s...s./.s..rrr..s./.s...s...s./rrr..s..rrr/.s..sss..s./sss.sss.sss/sss.sss.sss', { s: ROCK(4), r: RED }],
   home: ['....r..../...rrr.../..rrrrr../.rrrrrrr./rrrrrrrrr/.wwwwwww./.wwkkwww./.wwkkwww.', { r: RED, w: idx('plaster', 5), k: WOOD(2) }],
 };
 const pic = ({ what = 'q' } = {}) => { const [m, k] = PIC[what] ?? PIC.q; const s = fromMap(m, k, 0); return outline(s, idx('ui-parchment', 5)); };
