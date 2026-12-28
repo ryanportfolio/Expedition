@@ -7,12 +7,15 @@
 //   begin(c, t)        sets the scene, t.x/t.y and t.cast; false when there is no room for it
 //   mark               its picture in the marker that points to it when it is off screen
 //   teller             the role that speaks, and carries the scroll and the bubble
-//   hello              what the teller says when the scroll is opened
+//   hello, again       what the teller says when the scroll is opened, and when it is not the first time
+//   lost               what the teller says when the candle is out and nothing came of it
 //   show(c, t)         what to draw while it runs: { bubbles: [[entity, pictures, over]] (over: a point the bubble
 //                      stays above, so a moving speaker does not drag it across the scene), ring, arc, trail, glow }
 //   focus(c, t)        where the eye should go when that is off screen (default: the teller)
 //   update(c, t, dt)   once a tick
-//   landed(c, t, e, p) something came down (e of this tale, or anything else); true = dealt with
+//   landed(c, t, e, p) something came down (e of this tale, or anything else); true = dealt with. p.thrown:
+//                      it was moving when let go; p.hard: it was really flung. Aim is never perfect, so near
+//                      counts everywhere, and only what is meant (p.hard) is cruel
 //   magic(c, t, m, p)  a miracle took hold at p.x, p.y, p.r tiles wide
 //   late(c, t)         the candle is out: an ending's name, or nothing (they pack up)
 //   ends               name -> { kind: 'kind' | 'cruel' | 'odd', line, by (role), give, keep }
@@ -44,7 +47,7 @@ function crossing(c, x, y, d) {
 }
 const WAYS = [[1, -1], [-1, 1], [1, -0.4], [0.4, -1], [-1, 0.4], [-0.4, 1], [0, -1], [1, 0], [-1, 0], [0, 1]].map(([x, y]) => ({ x: x / Math.hypot(x, y), y: y / Math.hypot(x, y) }));
 const sheep = {
-  id: 'sheep', title: 'The long throw', mark: ['tale-sheep', {}], time: 100, teller: 'farmer', hello: 'Bet you can\'t throw her over the river.',
+  id: 'sheep', title: 'The long throw', mark: ['tale-sheep', {}], time: 100, teller: 'farmer', hello: 'Bet you can\'t throw her over the river.', again: 'Same sheep. Same river. Same bet.', lost: 'Told you.',
   begin(c, t) {
     // across the river, both banks in the picture the game opens with; else anywhere there is water or room
     let best = null;
@@ -74,11 +77,16 @@ const sheep = {
   update(c, t, dt) { t.no = Math.max(0, (t.no ?? 0) - dt); },
   landed(c, t, e, p) {
     const k = along(t, t.d, e), { farmer } = t.cast;
-    if (e.role === 'farmer' && p.thrown && Math.hypot(e.x - p.fromX, e.y - p.fromY) > 5) { c.comeBack(t, e, p); c.end(t, 'farmer'); return true; }
+    if (e.role === 'farmer' && p.hard && Math.hypot(e.x - p.fromX, e.y - p.fromY) > 4) { c.comeBack(t, e, p); c.end(t, 'farmer'); return true; }
     if (e.role !== 'sheep') return false;
-    if (!p.water && k >= t.far - 1.2) {
+    const fair = p.thrown && along(t, t.d, { x: p.fromX, y: p.fromY }) < t.far - 1.6;
+    if (p.water && fair && k >= t.far - 3) { // so nearly over: she paddles the last bit
+      const q = at(t, t.d, t.far + 0.4);
+      c.again(t, e, q.x, q.y); c.end(t, 'win'); return true;
+    }
+    if (!p.water && k >= t.far - 1.6) {
       if (!p.thrown) { c.end(t, 'carried'); return true; }
-      if (along(t, t.d, { x: p.fromX, y: p.fromY }) < t.far - 2) { c.end(t, 'win'); return true; }
+      if (fair) { c.end(t, 'win'); return true; }
       t.no = 3; // thrown from beside the flag: the farmer shakes his head
     } else if (p.thrown) { farmer.mood = 'cheer'; t.laugh = 1.6; }
     return false;
@@ -95,7 +103,7 @@ const sheep = {
 
 // ---- 2. A child lost in the wood ----------------------------------------------------------------
 const child = {
-  id: 'child', title: 'Lost in the wood', mark: ['tale-child', {}], time: 130, teller: 'mother', hello: 'Pip? PIP? It is nearly dark!',
+  id: 'child', title: 'Lost in the wood', mark: ['tale-child', {}], time: 130, teller: 'mother', hello: 'Pip? PIP? It is nearly dark!', again: 'Pip! He has done it AGAIN.',
   begin(c, t) {
     const m = c.spot({ near: 3.5, far: 8, build: 1.3, room: 1.2 });
     const trees = (n) => (x, y) => c.world.query({ kind: 'tree', x, y, r: 3.2 }).length >= n;
@@ -111,18 +119,38 @@ const child = {
   focus(c, t) { return t.cast.child.held ? t.cast.mother : t.cast.child; },
   show(c, t) {
     const { mother, child: k } = t.cast;
-    if (k.held) return { bubbles: [[mother, [pic('heart')]]], ring: { x: mother.x, y: mother.y, r: 2.2 }, glow: [mother] };
+    if (t.meet) return { bubbles: [[mother, [pic('heart')]]] };
+    if (k.held) return { bubbles: [[mother, [pic('heart')]]], ring: { x: mother.x, y: mother.y, r: 3 }, glow: [mother] };
     return { bubbles: [[mother, [CHILD, pic('q')]], [k, [pic('home')]]], trail: t.trail, glow: [k] };
   },
   landed(c, t, e, p) {
     if (e.role !== 'child') return false;
     const { mother } = t.cast;
-    if (!p.water && near(e, mother, 2.8)) { c.end(t, p.thrown ? 'catch' : 'home'); return true; }
+    if (!p.water && p.thrown && near(e, mother, 3.5)) { c.end(t, 'catch'); return true; }
+    if (!p.water && near(e, mother, 1.8)) { c.end(t, 'home'); return true; }
+    const v = Math.hypot(p.vx, p.vy), over = near({ x: p.fromX, y: p.fromY }, mother, 6) && near(e, mother, 15) && v < 13; // let go beside her in a hurry
+    if (over || (near(e, mother, 8) && !(p.hard && p.water))) { // in sight of each other: they run
+      if (p.water) { const l = c.nearestLand(e.x, e.y); e = c.again(t, e, l.x, l.y); }
+      e.post = { x: e.x, y: e.y };
+      t.meet = 11;
+      return true;
+    }
     if (!p.water && !p.thrown && c.giant && near(e, c.giant, 4)) { c.end(t, 'nanny'); return true; }
-    if (p.water || p.thrown) { c.comeBack(t, e, p); c.end(t, p.water ? 'swim' : 'air'); return true; }
+    if (p.water || p.hard) { c.comeBack(t, e, p); c.end(t, p.water ? 'swim' : 'air'); return true; }
     e.post = { x: e.x, y: e.y };
     t.trail = trail(c, mother, e);
     return true;
+  },
+  update(c, t, dt) {
+    if (!t.meet) return;
+    const { mother, child: k } = t.cast;
+    if (k.held || mother.held) { t.meet = 0; return; }
+    if (!c.free(k) || !c.free(mother)) return;
+    k.mood = 'cheer';
+    if (near(k, mother, 1.3) || (t.meet -= dt) <= 0) { t.meet = 0; k.path = mother.path = null; c.end(t, 'home'); return; }
+    const dx = k.x - mother.x, dy = k.y - mother.y, l = Math.hypot(dx, dy);
+    if (!mother.path) c.go(mother, k.x - (dx / l) * 0.8, k.y - (dy / l) * 0.8, { speed: 3.6 });
+    if (!k.path) c.go(k, mother.x + (dx / l) * 0.8, mother.y + (dy / l) * 0.8, { speed: 2.4 });
   },
   magic(c, t, m, p) { if (m.harm && near(t.cast.child, p, p.r)) { t.cast.child.soot = true; c.end(t, 'scared'); } },
   /** Nobody came: the child walks home, cross. */
@@ -155,7 +183,7 @@ function trail(c, a, b) {
 
 // ---- 3. A boat that is going down ----------------------------------------------------------------
 const boat = {
-  id: 'boat', title: 'A leaky boat', mark: ['tale-pic', { what: 'boat' }], time: 120, teller: 'boat', hello: 'Help! It has a small hole! And a big one!',
+  id: 'boat', title: 'A leaky boat', mark: ['tale-pic', { what: 'boat' }], time: 120, teller: 'boat', hello: 'Help! It has a small hole! And a big one!', again: 'We fixed the hole! We found another.',
   begin(c, t) {
     const s = c.shore();
     if (!s) return false;
@@ -177,29 +205,30 @@ const boat = {
     if (p.water) {
       const b = c.again(t, e, e.x, e.y, Math.max(c.ground(e.x, e.y), c.world.seaLevel));
       b.afloat = true;
-      if (p.thrown) { c.end(t, 'sunk'); return true; }
+      if (p.hard) { c.end(t, 'sunk'); return true; }
+      if (near(b, t.sand, 4.4) && Math.hypot(b.x - t.x, b.y - t.y) > 0.8) { c.world.move(b, t.sand.x, t.sand.y, c.ground(t.sand.x, t.sand.y)); c.end(t, 'saved'); return true; } // near enough: they row the last bit
       return true; // set back down on the sea: still leaking
     }
-    if (p.thrown && p.speed > 8) c.end(t, 'crash');
+    if (p.hard) c.end(t, 'crash');
     else c.end(t, !near(e, t.sand, 5) && c.toBuilding(e.x, e.y, 4) < 3 ? 'town' : 'saved');
     return true;
   },
   magic(c, t, m, p) { if (m.harm && near(t.cast.boat, p, p.r + 0.6)) c.end(t, 'burnt'); },
-  late: () => 'gone',
+  /** Down it goes, slowly, with everyone waving; they wade ashore. */
+  late(c, t) { ashore(c, t, t.sand); c.say(t.cast.crew0, 'Never mind. We will walk.'); c.poof(t.cast.boat); return null; },
   ends: {
     saved: { kind: 'kind', line: 'Dry land! We are never leaving it again.', give: { people: 2, grain: 150, worship: 15 } },
     town: { kind: 'odd', line: 'Nice harbour. Where do you keep the sea?', memory: 'There is a boat in the town. Nobody asks.', give: { people: 2, worship: 20 } },
     crash: { kind: 'cruel', line: 'Now it is ALL hole.', give: { worship: 20, wood: 150 } },
     sunk: { kind: 'cruel', line: 'Blub.', memory: 'The boat is under the sea. The crew can swim. Now.', give: { worship: 25 } },
     burnt: { kind: 'cruel', line: 'We had asked for LESS trouble.', memory: 'The leaky boat caught fire. At sea.', give: { worship: 20 } },
-    gone: { kind: 'odd', line: 'Never mind. We will walk.', memory: 'The leaky boat went down, slowly, with everyone waving.', quiet: true },
   },
   after(c, t, name) {
     const b = t.cast.boat, land = c.isWater(b.x, b.y) ? t.sand : b;
-    const lost = name === 'sunk' || name === 'gone' || name === 'burnt';
+    const lost = name === 'sunk' || name === 'burnt';
     b.crew = 0; b.sink = 0;
-    for (const [i, look] of ['fisher', 'green'].entries()) {
-      const g = c.add(t, `crew${i}`, 'guest', land.x + 1.9 - i * 0.7, land.y - 0.5 + i * 0.6, { look });
+    ashore(c, t, land);
+    for (const g of [t.cast.crew0, t.cast.crew1]) {
       if (t.gives.people) { g.mood = 'cheer'; g.joins = true; } else { g.dizzy = 3; g.soot = name === 'burnt'; }
     }
     if (lost) { c.fx('smoke', b.x, b.y); c.remove(b); return; }
@@ -209,11 +238,15 @@ const boat = {
   },
 };
 
+function ashore(c, t, land) {
+  for (const [i, look] of ['fisher', 'green'].entries()) c.add(t, `crew${i}`, 'guest', land.x + 1.9 - i * 0.7, land.y - 0.5 + i * 0.6, { look });
+}
+
 // ---- 4. Nine stones and a ball -------------------------------------------------------------------
 const PINS = [[0, 0], [1, -0.7], [1, 0.7], [2, -1.4], [2, 0], [2, 1.4], [3, -0.7], [3, 0.7], [4, 0]].map(([k, s]) => [k * 0.55, s * 0.62]);
 const LANE = 6.2;
 const stones = {
-  id: 'stones', title: 'Nine stones', mark: ['tale-pic', { what: 'pins' }], time: 150, teller: 'keeper', hello: 'Grandad got six. He used his brother.',
+  id: 'stones', title: 'Nine stones', mark: ['tale-pic', { what: 'pins' }], time: 150, teller: 'keeper', hello: 'Grandad got five. He used his brother.', again: 'Back for more? Mind the hen.', lost: 'The stones will wait. They are good at it.',
   begin(c, t) {
     const d = t.d = across(c), fits = (b, r, n) => (x, y) => c.lane(x, y, d, -1, LANE + n, { build: b, room: r });
     const s = c.nearest({ near: 9, far: 58, is: (x, y) => c.covered(x, y, 'HEATH', 1) > 0.9 && c.covered(x + d.x * LANE, y + d.y * LANE, 'HEATH', 1) > 0.6, build: 3, room: 1.8, fits: fits(2.5, 1.5, 3) }) ?? c.spot({ near: 9, far: 17, build: 3, room: 2, fits: fits(2.5, 1.6, 4) }) ?? c.spot({ near: 9, far: 28, build: 2, room: 1.2, fits: fits(1.6, 1, 3) });
@@ -241,12 +274,18 @@ const stones = {
       return false;
     }
     if (p.water) { const b = c.again(t, e, t.x, t.y); b.roll = null; if (p.thrown) t.rolling = true; return true; }
-    if (p.thrown) { const v = Math.hypot(p.vx, p.vy); e.roll = { x: p.vx * 0.8, y: p.vy * 0.8 }; if (v > 0) t.rolling = true; } else if (!near(e, t, 2.5)) t.again = 1.2; // set down: it rolls back to its mark
+    if (p.thrown) {
+      // it runs true: a throw that is a little off is drawn toward the middle of the stones
+      const v = Math.hypot(p.vx, p.vy), mid = at(t, t.d, LANE + 1.1), dx = mid.x - e.x, dy = mid.y - e.y, l = Math.hypot(dx, dy) || 1;
+      const pull = v > 0 && l > 1 && (p.vx * dx + p.vy * dy) / v / l > 0.8 ? 0.75 : 0, go = pull ? Math.max(0.8, 6.5 / v) : 0.8; // and rolls at least as far as the stones
+      e.roll = { x: go * (p.vx * (1 - pull) + (dx / l) * v * pull), y: go * (p.vy * (1 - pull) + (dy / l) * v * pull) };
+      if (v > 0) t.rolling = true;
+    } else if (!near(e, t, 2.5)) t.again = 1.2; // set down: it rolls back to its mark
     return true;
   },
   late: (c, t) => (t.tries ? 'few' : null),
   ends: {
-    seven: { kind: 'kind', line: 'Grandad would have cried. Come back any time.', give: { worship: 25, ore: 200 } },
+    many: { kind: 'kind', line: 'Grandad would have cried. Come back any time.', give: { worship: 25, ore: 200 } },
     few: { kind: 'odd', line: 'My hen got more. Keep practising.', give: { worship: 8 } },
     person: { kind: 'cruel', line: 'You bowled a PERSON. It still counts.', give: { worship: 25 } },
   },
@@ -329,8 +368,8 @@ function score(c, t) {
   }
   t.cast.keeper.mood = n >= 5 ? 'cheer' : 'idle';
   if (person && n) c.end(t, 'person');
-  else if (n >= 7) c.end(t, 'seven');
-  else if (t.tries >= 4) c.end(t, 'few');
+  else if (n >= 6) c.end(t, 'many');
+  else if (t.tries >= 5) c.end(t, 'few');
 }
 function move(c, t) {
   const s = c.spot({ near: 9, far: 30, build: 2, room: 1.2, fits: (x, y) => c.lane(x, y, t.d, -1, LANE + 3, { build: 1.6, room: 1 }) });
@@ -343,7 +382,7 @@ function move(c, t) {
 
 // ---- 5. A very bad goose ---------------------------------------------------------------------------
 const goose = {
-  id: 'goose', title: 'A very bad goose', mark: ['tale-goose', {}], time: 130, teller: 'lady', hello: 'That goose ate my lunch. And my other goose.',
+  id: 'goose', title: 'A very bad goose', mark: ['tale-goose', {}], time: 130, teller: 'lady', hello: 'That goose ate my lunch. And my other goose.', again: 'It is back. It remembers me.', lost: 'We will eat indoors. For ever.',
   begin(c, t) {
     // by the duck pond nearest home
     const h = c.home, pond = (c.world.landmarks ?? []).filter((m) => m.kind === 'ducks').sort((a, b) => c.dist(a, h) - c.dist(b, h))[0];
@@ -364,7 +403,10 @@ const goose = {
   /** Round and round the picnic they run, the goose behind them. */
   update(c, t, dt) {
     const g = t.cast.goose;
-    const chase = c.free(g) && !g.path && !(g.dizzy > 0) && !t.lunch;
+    // it stops and stares at grain, or an orb, held or thrown its way: a good aim always finds it there
+    const hand = c.game.systems.hand.state, up = [...hand.held, ...hand.flights.keys()].map((id) => c.world.get(id)).find((e) => (e?.kind === 'grain' || e?.kind === 'orb') && near(e, t, 9));
+    if (up && !g.path) c.face(g, up.x, up.y);
+    const chase = c.free(g) && !g.path && !(g.dizzy > 0) && !t.lunch && !up;
     if (chase) t.a += dt * 1.25;
     for (const role of ['lady', 'red', 'violet', 'goose']) {
       const e = t.cast[role];
@@ -378,7 +420,7 @@ const goose = {
     }
     if (chase && (t.honk = (t.honk ?? 0) - dt) <= 0) { t.honk = 2.2; c.emit('tale-honk', { x: g.x, y: g.y, z: g.z }); }
     if (t.lunch || !c.free(g)) return;
-    const food = c.world.query({ kind: 'grain', x: t.x, y: t.y, r: 4 }).find((f) => !f.held && !f.airborne && !f.sinking && !f.carriedBy);
+    const food = c.world.query({ kind: 'grain', x: t.x, y: t.y, r: 7 }).find((f) => !f.held && !f.airborne && !f.sinking && !f.carriedBy);
     if (!food) return;
     t.lunch = food.id;
     c.go(g, food.x, food.y, { speed: 3.4, direct: true, then: () => {
@@ -387,8 +429,11 @@ const goose = {
     } });
   },
   landed(c, t, e, p) {
-    if (e.role !== 'goose') return false;
-    if (p.thrown || p.water) { c.end(t, 'gone'); return true; }
+    if (e.role !== 'goose') {
+      if (p.thrown && ['rock', 'tree', 'wood', 'ore'].includes(e.kind) && near(e, t.cast.goose, 2)) { c.end(t, 'gone'); return true; }
+      return false;
+    }
+    if (p.hard || p.water) { c.end(t, 'gone'); return true; }
     if (c.rival && near(e, c.rival, 9)) { c.end(t, 'gift'); return true; }
     const a = t.a; // set down kindly, but hungry: straight back to work
     c.go(e, t.x + Math.cos(a) * 2.1, t.y + Math.sin(a) * 2.1, { speed: 4.2 });
@@ -412,7 +457,7 @@ const goose = {
 
 // ---- 6. A wedding that wants rain --------------------------------------------------------------------
 const wedding = {
-  id: 'wedding', title: 'Rain for luck', mark: ['tale-pic', { what: 'ring' }], time: 160, teller: 'bride', hello: 'Rain on a wedding is lucky. Go on. A little.',
+  id: 'wedding', title: 'Rain for luck', mark: ['tale-pic', { what: 'ring' }], time: 160, teller: 'bride', hello: 'Rain on a wedding is lucky. Go on. A little.', again: 'We waited. We really do like rain.', lost: 'Never mind. We will try a wetter day.',
   begin(c, t) {
     const s = c.nearest({ near: 8, far: 40, is: (x, y) => c.covered(x, y, 'FLOWERS', 3) > 0.75 && c.onGrass(x, y, 2) && c.inView(x - 1.7, y + 1.5), build: 4.5, room: 2.4 }) ??
       c.spot({ near: 8, far: 15, build: 5, room: 3 }) ?? c.spot({ near: 8, far: 26, build: 4, room: 2.2 });
@@ -426,8 +471,8 @@ const wedding = {
   },
   show(c, t) { return { bubbles: [[t.cast.bride, [RAIN, pic('heart')]]], ring: { x: t.x + 0.6, y: t.y + 0.6, r: 2.6 }, want: 'rain' }; },
   landed(c, t, e, p) {
-    if ((e.role === 'bride' || e.role === 'groom') && e.tale === t.id && (p.thrown || p.water)) { c.comeBack(t, e, p); t.gone = e.role; c.end(t, 'swap'); return true; }
-    if (e.kind === 'tree' && !p.thrown && near(e, t, 3)) { c.end(t, 'tree'); return true; }
+    if ((e.role === 'bride' || e.role === 'groom') && e.tale === t.id && (p.hard || p.water)) { c.comeBack(t, e, p); t.gone = e.role; c.end(t, 'swap'); return true; }
+    if (e.kind === 'tree' && !p.hard && near(e, t, 4)) { c.end(t, 'tree'); return true; }
     return false;
   },
   magic(c, t, m, p) {
@@ -455,7 +500,7 @@ const wedding = {
 // ---- 7. A stubborn old man, a hut and a boulder --------------------------------------------------------
 const ROLL = 9.5, DOOR = 2.7;
 const hut = {
-  id: 'hut', title: 'Only a rock', mark: ['tale-pic', { what: 'hut' }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.',
+  id: 'hut', title: 'Only a rock', mark: ['tale-pic', { what: 'hut' }], time: Infinity, teller: 'old', hello: 'I am not moving. The rock can move.', again: 'That rock again. Still not moving. Me, I mean.',
   begin(c, t) {
     // the rock comes off the foot of a cliff: somewhere under one with a clear roll to a place for the hut
     let d = null;
@@ -506,16 +551,15 @@ const hut = {
   landed(c, t, e, p) {
     const { hut: h } = t.cast;
     if (e.role === 'rock' || (e.kind === 'rock' && p.thrown)) {
-      if (!p.water && near(e, h, e.role === 'rock' ? 2.5 : 1.8)) { c.end(t, 'flat'); return true; }
+      if (!p.water && near(e, h, e.role === 'rock' ? 2.1 : 1.6)) { c.end(t, 'flat'); return true; }
       if (e.role !== 'rock') return false;
       if (p.water) t.rockGone = true;
-      else if (near(e, h, 4.5)) return true; // not far enough: on it comes
       c.end(t, 'moved');
       return true;
     }
     if (e.role !== 'hut') return false;
-    if (p.water || p.thrown) { if (p.water) { const l = c.nearestLand(e.x, e.y); c.again(t, e, l.x, l.y); } c.end(t, 'dropped'); }
-    else if (Math.hypot(e.x - t.x, e.y - t.y) > 2.5) c.end(t, 'view');
+    if (p.water || p.hard) { if (p.water) { const l = c.nearestLand(e.x, e.y); c.again(t, e, l.x, l.y); } c.end(t, 'dropped'); }
+    else if (Math.hypot(e.x - t.x, e.y - t.y) > 1.5) c.end(t, 'view');
     return true;
   },
   magic(c, t, m, p) { if (m.harm && near(t.cast.hut, p, p.r + 1)) c.end(t, 'burnt'); },
@@ -539,7 +583,7 @@ const hut = {
 
 // ---- 8. A friend the giant's size ------------------------------------------------------------------------
 const friend = {
-  id: 'friend', title: 'Someone his size', mark: ['tale-pic', { what: 'giant' }], time: 170, teller: 'kid', hello: 'He talks to trees. The trees never answer.',
+  id: 'friend', title: 'Someone his size', mark: ['tale-pic', { what: 'giant' }], time: 170, teller: 'kid', hello: 'He talks to trees. The trees never answer.', again: 'He is still talking to that tree.', lost: 'He says the tree is a good listener.',
   when: (c) => !!c.giant,
   begin(c, t) {
     const s = c.nearest({ near: 8, far: 30, is: (x, y) => c.isWater(x + 7, y) && !c.isWater(x + 3.5, y - 2) && !c.isWater(x + 3, y + 1), build: 3.5, room: 2.4 }) ??
@@ -566,8 +610,8 @@ const friend = {
     const stone = e.stone || e.kind === 'rock';
     if (!stone && e.kind !== 'tree') return false;
     if (p.water) { if (e.stone) c.again(t, e, e.post.x, e.post.y); return true; }
-    if (!near(e, t, 2.3)) return true;
-    if (p.thrown && p.speed > 9 && t.n > 0) { c.end(t, 'rubble'); return true; }
+    if (!near(e, t, 3.8) && !(near(e, t, 5.2) && e.stone && Math.hypot(e.x - t.x, e.y - t.y) < Math.hypot(e.post.x - t.x, e.post.y - t.y) - 0.6) && !(near({ x: p.fromX, y: p.fromY }, t, 3) && Math.hypot(p.vx, p.vy) < 10)) return true; // brought closer, or let go over the spot in a hurry, is near enough
+    if (p.hard && Math.hypot(p.vx, p.vy) > 9 && t.n > 0 && near(e, t, 1.4)) { c.end(t, 'rubble'); return true; }
     if (!stone) { // a tree: only a body can wear it
       if (t.n < 2) return true;
       c.world.remove(e.id); t.cast.friend.hair = true; t.cast.friend.stones = 3; c.end(t, 'hair'); return true;

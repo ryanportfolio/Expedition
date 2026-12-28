@@ -96,6 +96,23 @@ export default async function tales(t, game) {
   look(wed.x, wed.y);
   t.step(6);
   await t.shot('wedding');
+  // somebody slides under the miracles while the tale is on: the view eases just enough, and not at all otherwise
+  const bride = wed.cast.bride, low2 = ui.toView(0, ui.layout().miracles.y).sy;
+  look(wed.x, wed.y);
+  { const v = camera.worldToView(bride.x, bride.y, bride.z); camera.y -= low2 + 14 - v.sy; camera.x += v.sx - game.display.w / 2; tick(); }
+  const sunk = camera.worldToView(bride.x, bride.y, bride.z).sy;
+  t.assert(sunk > low2, `the bride stands under the miracles panel (${sunk} > ${low2})`);
+  await t.shot('covered');
+  t.step(2.5);
+  const risen = camera.worldToView(bride.x, bride.y, bride.z).sy;
+  t.assert(risen < low2 && risen > low2 - 90, `the view eased until she shows, and no further (${sunk} -> ${risen}, panel from ${low2})`);
+  await t.shot('uncovered');
+  // another tale ends elsewhere: the view stays where it is
+  const geese = T.live.find((o) => o.id === 'goose') ?? T.start('goose'), still = [camera.x, camera.y];
+  world.spawn('grain', { x: geese.x + 1, y: geese.y + 1, vx: 0, vy: 0, vz: 0, amount: 40, grabbable: true, carriedBy: null, madeBy: 'village' });
+  t.step(4);
+  t.assert(geese.ended === 'fed' && camera.x === still[0] && camera.y === still[1], `the goose is fed out of sight and the view does not move (${geese.ended})`);
+  look(wed.x, wed.y);
   game.state.power = 60;
   const slot = ui.hits().find((h) => h.id === 'miracle:rain').rect, c = ui.toView(slot.x + 10, slot.y + 8);
   s.move(c.sx, c.sy); s.down(0); tick();
@@ -109,7 +126,7 @@ export default async function tales(t, game) {
   // ---- several markers on one side keep clear of each other
   const clear = (list) => list.every((a, i) => list.every((b, j) => i >= j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
   // ---- the rest, as they show what they want
-  for (const id of ['goose', 'stones', 'hut', 'friend', 'boat']) {
+  for (const id of ['stones', 'hut', 'friend', 'boat']) {
     const run = T.live.find((o) => o.id === id) ?? T.start(id);
     if (!t.assert(run, `there is room for ${id}`)) continue;
     T.begin(id);
