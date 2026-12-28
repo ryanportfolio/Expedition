@@ -47,7 +47,10 @@ const samePairs = (list) => list.flatMap((a, i) => list.slice(i + 1).flatMap((b,
 function contractChecks(t) {
   // Buildings: every kind, owner and stage spans its footprint diamond ((fw + fh) * 16 px, up to 4 px
   // wider for eaves and rubble, up to 10 narrower where the yard's worn edge lets the grass in) with the anchor near the middle; owners look different.
+  // Trims are not buildings, and four of the finer kinds only the player ever puts up.
+  const OURS = new Set(['windmill', 'bathhouse', 'harbour', 'wonder']);
   for (const [kind, k] of Object.entries(KINDS)) {
+    if (k.tab === 'trim') continue;
     const want = (k.fw + k.fh) * 16, bad = [], shared = [];
     for (const stage of STAGES) {
       const byOwner = OWNERS.map((owner) => getSprite(kind, { owner, stage, growth: 1 }));
@@ -57,7 +60,7 @@ function contractChecks(t) {
         if (s === placeholderSprite() || x1 - x0 + 1 > want + 6 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > mid || s.ay < 0 || s.ay >= s.h)
           bad.push(`${OWNERS[i]} ${stage}: base ${x1 - x0 + 1} px, anchor ${s.ax},${s.ay} in ${s.w}x${s.h}`);
       });
-      if (same(...byOwner)) shared.push(stage);
+      if (same(...byOwner) && !OURS.has(kind)) shared.push(stage);
     }
     t.assert(bad.length === 0, `${kind}: every owner and stage spans its ${want} px footprint with the anchor centred${bad.length ? ` (${bad.join('; ')})` : ''}`);
     const unexpected = shared.filter((stage) => !SHARED_BY_OWNERS.has(`${kind}|${stage}`));

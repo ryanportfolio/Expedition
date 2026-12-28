@@ -132,7 +132,7 @@ export function createMarvels(game, sim) {
   // ---- the others
 
   /** The warmth round lit windows. */
-  function windows(ctx, vx, vy) { const k = game.renderer.light.now.lamps * this.a; glow(ctx, vx - 4, vy - 5, 26, 16, (52 * k) | 0, (30 * k) | 0, (8 * k) | 0); }
+  function windows(ctx, vx, vy) { const k = game.renderer.light.now.lamps * this.a; glow(ctx, vx - 4, vy - 5, 20, 12, (60 * k) | 0, (35 * k) | 0, (9 * k) | 0); }
 
   function sails(ctx, vx, vy) { ctx.blit(getSprite('mill-sails', { f: Math.floor(now() * (game.motion.reduced ? 1 : 7) + this.a) & 7 }), vx + HUB.dx, vy + HUB.dy); }
   const puffs = (n, w, up, seed) => function (ctx, vx, vy) {
@@ -209,7 +209,7 @@ export function createMarvels(game, sim) {
       for (const b of world.query({ kind: 'building' })) {
         if (b.hp <= 0) continue;
         if (b.type === 'harbour' && b.stage === 'done') { b.quay ??= sim.boats.shoreOf(b.tx, b.ty, b.fw, b.fh); piers(ctx, b); continue; }
-        if (night > 0.3 && !b.dark && b.stage === 'done' && HOMELY.has(b.type) && near(ctx, b.x, b.y, b.z, 40)) push(ctx, b.x, b.y, b.z, b.x + b.y + 0.015, windows, b.type === 'tavern' ? 1.5 : 1);
+        if (night > 0.3 && !b.dark && b.stage === 'done' && HOMELY.has(b.type) && near(ctx, b.x, b.y, b.z, 16)) push(ctx, b.x, b.y, b.z, b.x + b.y + 0.015, windows, b.type === 'tavern' ? 1.5 : 1);
         if (b.type !== 'wonder' && b.type !== 'windmill' && b.type !== 'bathhouse') continue;
         if (b.type === 'wonder') { if (b.stage === 'done' && b.god === 'kind') green = true; if (!near(ctx, b.x, b.y, b.z, 200)) continue; } else if (!near(ctx, b.x, b.y, b.z, 90)) continue;
         const D = b.x + b.y;
