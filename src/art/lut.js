@@ -10,7 +10,7 @@
 import { RAMPS, SHADES } from './palette.js';
 
 const STEPS = 8; // steps per unit of alignment: 2 * 8 + 1 = 17 quantized values
-const NEUTRAL = 0.86; // share of the good look at alignment 0
+export const NEUTRAL = 0.86; // share of the good look at alignment 0
 const cache = new Map();
 
 function parseHex(hex) {

@@ -109,6 +109,9 @@ export const RAMPS = Object.freeze([
     ['#050302', '#130e0b', '#241e1a', '#362f28', '#494138', '#5d5448', '#8b6144', '#b6753b']),
   // Rival roofs and trim: weathered copper, so the two towns never read as one. Never shifts.
   neutral('copper', ['#0c2b2c', '#144344', '#1f5f5c', '#307c74', '#4a998b', '#6db4a2', '#98cdbb', '#c6e4d6']),
+  // Window panes and lamp flames: dark glass by day. After dark the light pass (src/render/light.js)
+  // swaps this ramp for warm lamplight, so whatever is painted with it lights up at night.
+  neutral('glass', ['#0a0a11', '#1b2430', '#2b3b49', '#3f5663', '#5b7680', '#7f999e', '#a9bdbc', '#d6e0da']),
 ]);
 
 export const SHADES = 8;

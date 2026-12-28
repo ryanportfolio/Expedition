@@ -47,6 +47,7 @@ export function create(game) {
         } else if (e.kind === 'building' && e.madeBy === 'village') {
           if (!near(e)) continue;
           const opts = { owner: e.owner, stage: e.stage };
+          if (e.type === 'house' && e.owner === 'player') opts.look = (e.id * 7 + (e.id >> 2)) & 3; // four kinds of house
           if (e.type === 'mine') opts.empty = !(e.ore >= 1); // a worked-out mine is boarded up
           if (e.type === 'field') {
             opts.growth = Math.floor(e.growth * 4) / 4;
@@ -55,7 +56,7 @@ export function create(game) {
             // under the corner, so a villager standing exactly on it still draws on top.
             e.sortDepth = e.tx + e.ty - 1e-3;
           }
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}`)) continue;
           e.sprite = getSprite(e.type, opts);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
           // Saplings grow (step 3): the sprite follows the growth stage the painter draws (quarters).

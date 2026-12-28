@@ -299,9 +299,10 @@ function faceCounts(world, cache) {
   game.camera.centerOn(r0.x, r0.y, world.heightAt(r0.x, r0.y)); // a rock in view
   renderer.render(); // a draw alone, no tick
   ok(rocks() === N, `reload again, draw only: ${rocks()} rock entities`);
-  // the draw list holds the entities whose sprites overlap the view (spriteInView in renderer.js)
+  // the draw list holds the entities whose sprites or the shadows they throw may reach the view (spriteInView in renderer.js)
   const v = renderer.view, cam = { x: Math.round(game.camera.x), y: Math.round(game.camera.y) };
-  const inView = world.query({ kind: 'rock' }).filter((e) => spriteInView(e, cam.x, cam.y, v.w, v.h)).length;
+  const m = renderer.light.margin();
+  const inView = world.query({ kind: 'rock' }).filter((e) => spriteInView(e, cam.x - m.left, cam.y - m.top, v.w + m.left + m.right, v.h + m.top)).length;
   const drawn = renderer.list.items.filter((it) => it.kind === 'rock').length;
   ok(inView > 0 && drawn === inView, `that first frame after the reload already draws them (${drawn} rocks in the draw list, ${inView} in view)`);
   const r = world.query({ kind: 'rock' })[0];

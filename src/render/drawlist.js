@@ -17,7 +17,7 @@ export function createDrawList() {
         const p = worldToScreen(it.x, it.y, it.z ?? 0);
         const vx = Math.round(p.sx - ctx.camX), vy = Math.round(p.sy - ctx.camY);
         if (it.draw) it.draw(ctx, vx, vy);
-        else if (it.sprite) blit(ctx.buf, ctx.w, ctx.h, it.sprite, vx, vy, it.lut ?? ctx.lut, !!it.flipX);
+        else if (it.sprite) blit(ctx.buf, ctx.w, ctx.h, it.sprite, vx, vy, it.lut ? (ctx.tint?.(it.lut) ?? it.lut) : ctx.lut, !!it.flipX);
       }
     },
   };

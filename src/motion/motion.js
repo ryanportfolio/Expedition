@@ -53,6 +53,7 @@ export function createMotion(game) {
   let items = new WeakMap(); // entity -> reused draw-list item
   const moved = new Map(); // entity -> [x, y, z] before this tick's first move
   const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let dayShift = 0;
   let mapRef = null, alpha = 1, realDt = 0;
   let cam = { x: 0, y: 0 };
   let shakeAmp = 0, lift = null, drawnHand = null;
@@ -66,6 +67,10 @@ export function createMotion(game) {
     particles,
     felled,
     get alpha() { return alpha; },
+    /** Seconds into the first day, for the light (src/render/daylight.js). */
+    dayTime: () => motion.time + dayShift,
+    /** Moves the clock of the sky, not the game: dev and scenarios. */
+    setDayTime(s) { dayShift = s - motion.time; },
 
     enable(on = true) {
       motion.enabled = on;
@@ -93,6 +98,7 @@ export function createMotion(game) {
       chimneys(dt);
       particles.update(dt);
       felled.update(dt);
+      game.scenery.update();
     },
 
     /** Once per display frame, before the render. */
@@ -155,6 +161,7 @@ export function createMotion(game) {
     draw(ctx) {
       particles.draw(ctx, alpha);
       felled.draw(ctx, alpha);
+      game.scenery.draw(ctx);
     },
   };
 
@@ -276,10 +283,10 @@ export function createMotion(game) {
   }
 
   function drawWalker(ctx, vx, vy) {
-    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ?? ctx.lut);
+    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ? ctx.tint(this.lut) : ctx.lut);
   }
   function drawGiant(ctx, vx, vy) {
-    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ?? ctx.lut);
+    ctx.blit(this.sprite, vx, vy, !!this.flipX, this.lut ? ctx.tint(this.lut) : ctx.lut);
   }
 
   // ---- villagers

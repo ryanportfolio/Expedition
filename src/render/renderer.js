@@ -5,9 +5,9 @@
 //   4. world entities that carry a `sprite` and overlap the view are pushed into the draw list
 //      (spriteInView: on the island of step 2 most entities are off screen, and sorting and
 //      projecting them all cost more than drawing the visible ones)
-//   5. fx back layer
+//   5. shadows and pools of lamplight on the ground (light.js), then the fx back layer
 //   6. draw list, sorted by depth key (x + y, or an item's sortDepth; then z, then id)
-//   7. fx front layer
+//   7. fx front layer, darker view edges
 //   8. overlays (screen space, registration order), then present to the canvas
 import { createViewBuffer, rgba } from './buffer.js';
 import { createLight } from './light.js';
@@ -36,6 +36,7 @@ export function createRenderer(game) {
   let view = createViewBuffer(0, 0);
 
   const renderer = {
+    light,
     clearColor: rgba('#0b1730'),
     /** Default LUT (Uint32Array(256)); the alignment system swaps it. */
     lut: new Uint32Array(256),
@@ -57,9 +58,12 @@ export function createRenderer(game) {
       const at = motion ? motion.camera() : camera;
       const camX = Math.round(at.x), camY = Math.round(at.y);
       const pad = motion ? DRAWN_PAD : 0;
+      // The hours pass in the real-time loop only; scenarios and node checks stay at the opening evening.
+      light.set(motion ? motion.dayTime() : null);
+      const m = light.margin(); // what stands just outside, toward the sun, still throws its shadow in
       const ctx = {
-        buf: view.data, w: view.w, h: view.h, view, camX, camY, lut: renderer.lut, world, list, game, cull: renderer.cull,
-        blit: (sprite, vx, vy, flipX = false, lut = renderer.lut) => blit(view.data, view.w, view.h, sprite, vx, vy, lut, flipX),
+        buf: view.data, w: view.w, h: view.h, view, camX, camY, lut: light.tint(renderer.lut), tint: light.tint, world, list, game, cull: renderer.cull,
+        blit: (sprite, vx, vy, flipX = false, lut = ctx.lut) => blit(view.data, view.w, view.h, sprite, vx, vy, lut, flipX),
         toView: (x, y, z = 0) => { const p = worldToScreen(x, y, z); return { vx: Math.round(p.sx - camX), vy: Math.round(p.sy - camY) }; },
         overlay: (fn) => overlays.push(fn),
       };
@@ -68,13 +72,16 @@ export function createRenderer(game) {
       list.clear();
       overlays.length = 0;
       for (const name of game.systemOrder) systems[name].draw(ctx);
-      for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h, pad))) list.push(motion ? motion.item(e) : e);
+      ctx.lut = light.tint(renderer.lut); // the alignment system may just have set a new one
+      for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX - m.left, camY - m.top, view.w + m.left + m.right, view.h + m.top, pad))) list.push(motion ? motion.item(e) : e);
       motion?.draw(ctx);
       light.shadows(ctx, list.items);
+      light.pools(ctx, motion ? game.scenery.lamps() : []);
       fx.draw(view, camX, camY, 'back');
       list.draw(ctx);
       fx.draw(view, camX, camY, 'front');
       light.vignette(ctx);
+      ctx.lut = renderer.lut; // the hand and the interface keep their own colours
       for (const fn of overlays) fn(ctx);
       display.present(view.image);
       return ctx;
