@@ -25,7 +25,7 @@ function fromMap(rows, key, ax) {
 
 // ---- people ------------------------------------------------------------------------------------
 const LOOKS = {
-  farmer: { job: 'farmer', cloth: 'tile' }, mother: { job: 'breeder' }, fisher: { job: 'idle', cloth: 'fire' },
+  farmer: { job: 'farmer', cloth: 'tile' }, mother: { job: 'idle' }, fisher: { job: 'idle', cloth: 'fire' },
   keeper: { job: 'idle', cloth: 'bark', up: 1 }, lady: { job: 'idle', cloth: 'heal' }, bride: { job: 'worshipper' },
   groom: { job: 'idle', cloth: 'ink', up: -3 }, red: { job: 'idle', cloth: 'tile', up: -1 }, green: { job: 'idle', cloth: 'copper' }, violet: { job: 'idle', cloth: 'lightning' },
   old: { job: 'idle', cloth: 'ui-parchment', white: true },

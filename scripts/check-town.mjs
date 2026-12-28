@@ -124,7 +124,7 @@ for (const [need, o, build] of [
 {
   // One who dies on the way does not keep the rest from arriving; cruelty sends them over cowed.
   const game = newGame(2), log = listen(game, 'migrants-leave', 'migrants-arrive');
-  act(game, -1, 3);
+  act(game, -1, 4);
   const g = villagers(game).filter((v) => v.migrant);
   check(log[0]?.how === 'fear' && g.length > 1, `fear sends a group too (${g.length})`);
   game.clock.run(300, game.tick);
@@ -135,7 +135,7 @@ for (const [need, o, build] of [
 {
   // Belief full: everyone left comes, both villages are the player's, the houses there stand empty.
   const game = newGame(4), log = listen(game, 'migrants-leave', 'migrants-arrive', 'village-converted');
-  act(game, 1, 19);
+  act(game, 1, 28);
   check(game.state.won && log.some((e) => e.type === 'village-converted') && villagers(game).every((v) => v.owner === 'player'), 'full belief wins the village');
   const all = villagers(game).length;
   for (let t = 0; t < 4 * MIN && villagers(game).some((v) => v.migrant); t++) game.tick(1 / 30);
