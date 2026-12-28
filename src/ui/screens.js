@@ -6,7 +6,7 @@ import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, wrap, LINE, paper, ribbo
 import { MENU, menuLayout } from './layout.js';
 
 export const TITLE = 'Expedition';
-export const TITLE_LINES = ['Win over the village across the island.', 'Be kind or be cruel. Both work.'];
+export const TITLE_LINE = 'Be a kind god, or a terrible one.';
 export const WIN_HEAD = 'The village is yours';
 export const WIN_HOW = { impress: 'They kneel in awe of your kindness.', scare: 'They kneel in fear of your anger.' };
 const DIM = 0x8c000000;
@@ -34,14 +34,16 @@ const carvedWidth = (str, scale) => { const F = FONTS.big; let w = 0; for (const
 
 export function titleRects(W, H) {
   const scale = W >= 400 ? 5 : 4, tw = carvedWidth(TITLE, scale);
-  const y = Math.round(H * 0.3);
-  return { scale, title: { x: Math.round((W - tw) / 2), y, w: tw, h: 7 * scale }, play: { x: (W >> 1) - 50, y: y + 7 * scale + 58, w: 100, h: 24 } };
+  const y = Math.round(H * 0.045);
+  return { scale, title: { x: Math.round((W - tw) / 2), y, w: tw, h: 7 * scale }, play: { x: (W >> 1) - 50, y: H - 24 - Math.round(H * 0.1), w: 100, h: 24 } };
 }
 export function drawTitle(c, hot) {
-  rect(c, 0, 0, c.w, c.h, 0x66000000);
+  // the island is the picture: only the sky side is shaded, for the letters
+  const deep = Math.round(c.h * 0.5);
+  for (let y = 0; y < deep; y++) rect(c, 0, y, c.w, 1, (Math.round(0x78 * (1 - y / deep) ** 1.3) << 24) >>> 0);
   const T = titleRects(c.w, c.h), { title: t } = T;
   carved(c, TITLE, t.x, t.y, T.scale);
-  TITLE_LINES.forEach((l, i) => text(c, l, c.w >> 1, t.y + t.h + 16 + i * 13, i ? GOLD[3] : PAPER[7], { align: 'c', outline: INK[0] }));
+  text(c, TITLE_LINE, c.w >> 1, t.y + t.h + 9, GOLD[3], { align: 'c', outline: INK[0] });
   button(c, T.play, 'Play', hot === 'play');
   return T;
 }
