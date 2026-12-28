@@ -21,7 +21,7 @@ export const TUNING = {
   awe: { fallen: 0.4, hurt: 0.12, temple: 1.2, mended: 0.12, saved: 0.4, seen: 0.05, thrown: 0.3, max: 2, most: 3 }, // `most`: of a mighty one
   /** A kind miracle in the other village: this many leave for the player's town there and then, no more often
    * than every `rest` seconds. */
-  follow: { count: 2, rest: 25, crowd: 3 },
+  follow: { count: 2, rest: 40, crowd: 3 },
   /** Worship power spent per cast. */
   costs: { rain: 15, heal: 20, bounty: 35, fire: 20, lightning: 30, meteor: 60 },
   /** Alignment weight of the `act` each cast emits (good positive). */

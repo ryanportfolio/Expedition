@@ -465,12 +465,13 @@ for (const side of [1, -1]) {
     game.systems.village.sim.setDay(0.55);
     runClock(game, 25);
     let deaths = 0, rode = 0;
-    const poses = new Set(), stones = world.query({ kind: 'rock' }).length;
+    const rocks = () => world.query({ kind: 'rock' }).filter((r) => !game.systems.village.sim.needs.list.some((n) => n.rock === r.id)).length; // not the boulder at a door over there (needs.js)
+    const poses = new Set(), stones = rocks();
     game.events.on('villager-died', () => deaths++);
     order(game, kind);
     const took = runClock(game, 90, () => { const s = cs.state(); if (s.action?.whim !== kind) return false; poses.add(s.pose); if (s.extras.ride) rode++; return true; });
     const stuck = [...world.query({ kind: 'villager' }), ...world.query({ kind: 'rock' })].filter((o) => o.carriedBy === cs.entity.id || (o.held && o.carriedBy == null)).length;
-    const lost = stones - world.query({ kind: 'rock' }).length;
+    const lost = stones - rocks();
     check(took > 2 && took < 80 && poses.size > (kind === 'peekaboo' || kind === 'visit' ? 0 : 1) && deaths === 0 && stuck === 0 && lost === (kind === 'cairn' ? 1 : 0) && cs.soul.cairn === (kind === 'cairn' ? 1 : 0) && (kind !== 'ride' || rode > 150),
       `whim ${kind}: over in ${took.toFixed(0)} s (${[...poses].join(' ')}), nobody hurt, nothing left in its hands`);
   }

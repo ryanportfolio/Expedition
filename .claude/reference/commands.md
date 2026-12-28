@@ -18,6 +18,7 @@ Single checks:
 
 - `node scripts/check-<area>.mjs`: one node check (engine, art, island, brain, terrain, village, village-lives, town, creature, creature-art, hand, miracles, alignment, ui, audio, ip).
 - `node scripts/render-audio.mjs [--only music-day,effects] [--out <dir>] [--port n]`: every music mood, island scene and effect to WAV + spectrogram PNG, prints loudness, peak, clipping. Silent (offline render). Default out `D:/CoreWise/_artifacts/Expedition/happy-loop-audio/`.
+- `node scripts/check-needs.mjs`: every trouble and merry moment of the other village (`src/village/needs.js`): place, right and wrong answer, worth, settling, saves. About 10 s.
 - `node scripts/check-rival.mjs`: the other god's visits and every way to answer them, and what kind and cruel deeds are worth. About 30 s.
 - `node scripts/check-save.mjs`: a reloaded game against the one that kept running, feast and voyage included. `node scripts/check-isles.mjs [--only 2,7]`: thirteen islands after home over worker threads, about 10 s.
 - `node scripts/browser-check.mjs --scenario <name> [--out <dir>] [--window WxH] [--seed n] [--timeout s]`: one scenario in headed Chrome, off screen and muted. Screenshots and `result.json` go to `D:/screenshots/Expedition/<folder name>/<scenario>/`. Builds into `.tmp/browser-check/<pid>/`, serves on a free port, closes Chrome and the server itself.

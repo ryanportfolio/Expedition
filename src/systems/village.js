@@ -9,6 +9,7 @@
 // lastReason), validate(kind, tx, ty[, owner]) -> { ok, reason }, stats().
 import { createVillageSim } from '../village/sim.js';
 import { createSigns } from '../village/signs.js';
+import { createNeedsArt } from '../village/needs-draw.js';
 import { createMarvels } from '../village/marvels.js';
 import { godLook } from '../village/wonder.js';
 import { isDark, isLate, pick } from '../village/day.js';
@@ -34,6 +35,16 @@ function inOurColours(s) {
   let t = turned.get(s);
   if (!t) turned.set(s, (t = { ...s, data: s.data.map((v) => TURNS[v]) }));
   return t;
+}
+
+/** A house with something going round in it: walls and roof gone a queasy green. */
+const QUEASY = new Uint8Array(256).map((_, i) => i);
+for (const [from, down] of [['plaster', 2], ['clay', 0], ['copper', 0], ['sand', 1], ['stone', 2], ['thatch', 0], ['tile', 0]]) for (let s = 0; s < 8; s++) QUEASY[idx(from, s)] = idx(from === 'copper' ? 'moss' : 'heal', Math.max(0, Math.min(from === 'copper' ? 7 : 6, s - down)));
+const ill = new WeakMap();
+function sickly(s) {
+  let q = ill.get(s);
+  if (!q) ill.set(s, (q = { ...s, data: s.data.map((v) => QUEASY[v]) }));
+  return q;
 }
 
 /** A home's sprite with nobody up: its panes in plain dark glass, which lamplight does not touch. */
@@ -63,7 +74,7 @@ function moonlit(s) {
 
 export function create(game) {
   const sim = createVillageSim(game);
-  const signs = createSigns(game, sim), marvels = createMarvels(game, sim);
+  const signs = createSigns(game, sim), needs = createNeedsArt(game, sim), marvels = createMarvels(game, sim);
   const picked = new WeakMap(), worn = new WeakMap();
   // Streets lie on the ground: after the land, under everything that stands on it.
   game.renderer?.addTerrainPass((ctx) => { if (sim.ready) sim.streets.draw(ctx, sim.time); });
@@ -114,6 +125,7 @@ export function create(game) {
           // glow: a job the hand set shows its colour (step 4).
           const glow = !!e.byHand;
           if (!near(e)) continue;
+          e.sortDepth = e.perch ? e.perch.x + e.perch.y + 1.6 : undefined; // up on a roof (src/village/needs.js)
           if ((e.migrant || e.leaving || (e.shift && !e.task && e.path)) && ctx?.list) carryBundle(ctx, e);
           // In the real-time loop the motion layer picks the pose: steps follow the drawn path.
           const { pose, frame, facing, breath } = motion ? motion.villagerLook(e) : e;
@@ -138,6 +150,7 @@ export function create(game) {
           if (e.type === 'field') {
             opts.growth = Math.floor(e.growth * 4) / 4;
             if (e.golden) opts.golden = true; // blessed (src/miracles/home.js)
+            if (e.dry) opts.dry = true; // cracked in the sun (src/village/needs.js)
             // A field is a flat footprint, not an upright sprite: sort it by its back corner so the
             // villagers working on it draw over it (depthKey in src/world/iso.js has the why). Just
             // under the corner, so a villager standing exactly on it still draws on top.
@@ -145,9 +158,10 @@ export function create(game) {
           }
           // The windows light up as people come home, and some go out late at night.
           e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4) || game.systems.rival?.snuffed(e.x, e.y));
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.golden}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.golden}|${opts.dry}|${e.sick}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
           e.sprite = getSprite(e.type, opts);
           if (e.flagged) e.sprite = inOurColours(e.sprite);
+          if (e.sick) e.sprite = sickly(e.sprite);
           if (e.dark) e.sprite = darkened(e.sprite);
           if (night && e.stage === 'done' && e.type !== 'field') e.sprite = moonlit(e.sprite);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
@@ -163,7 +177,7 @@ export function create(game) {
           e.sprite = getSprite(e.kind);
         }
       }
-      if (ctx?.list && ctx.toView) { marvels.draw(ctx); signs.draw(ctx); } // last: they read the sprites just picked
+      if (ctx?.list && ctx.toView) { marvels.draw(ctx); needs.draw(ctx); signs.draw(ctx); } // last: they read the sprites just picked
     },
   };
 }

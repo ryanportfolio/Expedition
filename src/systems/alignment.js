@@ -178,6 +178,12 @@ export function create(game) {
     if (converted) return;
     const r = ring();
     if (!r || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+    if (p.need) { // the right thing at the right moment, wherever in their village that was
+      const how = weight > 0 ? 'impress' : 'scare', before = known;
+      gain(patience() * Math.max(tuning.needGain, tuning.needMore * Math.abs(weight) * tuning.beliefGain * (p.awe > 0 ? p.awe : 1)), how);
+      if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
+      return;
+    }
     const inside = insideRing(r, p.x, p.y);
     if (p.owner !== 'rival' && p.verb === 'cast' && !watched(p.x, p.y)) {
       if (Math.hypot(p.x - r.x, p.y - r.y) < r.r + 1.7 * tuning.sight) events.emit('unseen', { x: p.x, y: p.y, miracle: p.target });

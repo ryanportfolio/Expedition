@@ -23,6 +23,7 @@
 // Reactions (src/village/react.js): cheer (hops, arms up), kneel, point, wave, cower, dizzy, angry.
 // Off the job (src/village/lives.js): sit, sip, dance, chat, fish, sweep, water, plant, bucket (running with
 // one), douse (throwing it), mourn, stretch, reach (a hand up), doze.
+// In trouble (src/village/needs.js): cough, beg (an empty bowl held out), shiver, heave (at a boulder).
 //
 // `breath` (idle only): the shoulders and head sink a pixel, the low half of a breath.
 //
@@ -39,7 +40,7 @@ export const JOB_GLOW = Object.freeze({
   farmer: ['fire', 5], forester: ['heal', 4], miner: ['lightning', 3], builder: ['fire', 3], worshipper: ['lightning', 5],
 });
 const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry', 'folded',
-  'sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze'];
+  'sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze', 'cough', 'beg', 'shiver', 'heave'];
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
 
 // Canvas: body grid (0, 0) = top-left of the head row when standing; feet on row 9.
@@ -203,6 +204,14 @@ function frameSpec(job, pose, f, off = false) {
       return { legs: LEGS.stand, bow: 1, lean: 1, back: [4, 5], front: f === 3 ? [6, 1] : [5, 5] };
     case 'stretch':
       return { legs: LEGS.stand, lean: [0, -1, -1, 0][f], back: [[1, 1], [0, -1], [0, -2], [1, 1]][f], front: [[7, 1], [8, -1], [8, -2], [7, 1]][f] };
+    case 'cough': // doubled up, a hand to the mouth, then a breath
+      return { legs: LEGS.stand, dy: f < 2 ? 1 : 0, lean: [2, 1, 2, 0][f], bow: f === 3 ? 0 : 1, back: [5, 5], front: f === 3 ? [7, 5] : [7, 1] };
+    case 'beg':
+      return { legs: LEGS.stand, dy: f === 1 ? 1 : 0, back: [7, 4], front: f === 1 ? [8, 2] : [8, 3], bowl: true };
+    case 'shiver':
+      return { legs: LEGS.stand, dy: 1, lean: f % 2, bow: 1, back: [5, 4], front: [3, 4] };
+    case 'heave':
+      return { legs: f % 2 ? LEGS.walk[0] : LEGS.walk[2], dy: 1, lean: f < 2 ? 2 : 1, back: [7, 2], front: [8, 3] };
     case 'reach':
       return { legs: LEGS.walk[0], dy: 1, lean: 1, back: [2, 5], front: f % 2 ? [9, 5] : [9, 6] };
     default: {
@@ -369,6 +378,7 @@ function drawTool(s, tool, ox, oy, dy, c) {
 /** What is in the hands when it is no tool of a trade: a mug, a rod, a broom, a can, a pail. */
 function drawThing(s, spec, dy, c) {
   const at = (x, y, col) => px(s, x + OX, y + OY + dy, col), [hx, hy] = spec.front;
+  if (spec.bowl) { for (let k = 0; k <= 3; k++) at(hx + k, hy - 1, k % 3 ? c.woodS : c.malletHead); for (let k = 0; k <= 3; k++) at(hx + k, hy, c.malletHead); at(hx + 1, hy + 1, c.malletS); at(hx + 2, hy + 1, c.malletS); }
   if (spec.mug) { at(hx + 1, hy - 1, c.foam); at(hx + 2, hy - 1, c.foam); at(hx + 1, hy, c.ale); at(hx + 2, hy, c.wood); at(hx + 1, hy + 1, c.wood); at(hx + 2, hy + 1, c.woodS); }
   if (spec.rod !== undefined) {
     const up = spec.rod === 3; // a bite: the rod goes up
@@ -473,7 +483,7 @@ for (const job of JOBS) pv.push({ job, pose: 'idle', frame: 0, facing: 'se', own
 for (const facing of FACINGS) pv.push({ job: 'forester', pose: 'walk', frame: 1, facing, owner: 'rival' });
 for (let frame = 0; frame < 4; frame++) pv.push({ job: 'builder', pose: 'carry', frame, facing: 'sw', owner: 'player' });
 for (const pose of ['cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: frame & 1 ? 'rival' : 'player' });
-for (const pose of ['sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: 'player', off: true });
+for (const pose of ['sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze', 'cough', 'beg', 'shiver', 'heave']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose, frame, facing: 'se', owner: 'player', off: true });
 for (const pose of ['idle', 'walk', 'flee', 'cheer', 'sit', 'wave']) for (let frame = 0; frame < 4; frame++) pv.push({ job: 'child', pose, frame, facing: 'se', owner: frame === 3 ? 'rival' : 'player', hue: frame });
 for (let frame = 0; frame < 4; frame++) pv.push({ job: 'idle', pose: 'walk', frame, facing: 'se', owner: 'player', lamp: true });
 for (const job of Object.keys(JOB_GLOW)) pv.push({ job, pose: 'walk', frame: 1, facing: 'se', owner: 'player', glow: true });
