@@ -99,6 +99,23 @@ export function rotateSprite(sprite, step, pivot = 'anchor') {
   });
 }
 
+/** Sprite turned any number of whole steps about its middle, for things that somersault. Blitted at the same
+ * x, y its middle stays where it was. */
+export function turnSprite(sprite, step) {
+  const FULL = Math.round((Math.PI * 2) / ROT_STEP), n = ((Math.round(step) % FULL) + FULL) % FULL;
+  if (!n) return sprite;
+  return cached(sprite, `t${n}`, () => {
+    const s = trim(sprite), cos = Math.cos(n * ROT_STEP), sin = Math.sin(n * ROT_STEP);
+    const mx = (s.w - 1) / 2, my = (s.h - 1) / 2, r = Math.ceil(Math.hypot(s.w, s.h) / 2);
+    const out = createSprite(2 * r + 1, 2 * r + 1, r + Math.round(s.ax - mx), r + Math.round(s.ay - my));
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+      const sx = Math.round(x * cos + y * sin + mx), sy = Math.round(y * cos - x * sin + my);
+      if (sx >= 0 && sy >= 0 && sx < s.w && sy < s.h) out.data[(y + r) * out.w + x + r] = s.data[sy * s.w + sx];
+    }
+    return trim(out);
+  });
+}
+
 const SQUASH_W = [1, 1.09, 1.2], SQUASH_H = [1, 0.91, 0.8];
 
 /**

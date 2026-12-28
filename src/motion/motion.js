@@ -15,7 +15,10 @@ import { pickSurface } from '../world/iso.js';
 import { createParticles } from './particles.js';
 import { createFelled } from './felled.js';
 import { HAND, heftOf } from '../hand/tunables.js';
-import { handSprite } from '../hand/draw.js';
+import { bakedHand } from '../hand/draw.js';
+import { between as inBetween, resting, stroking, STEPS, RIPPLE } from '../hand/morph.js';
+import { createImpact } from './impact.js';
+import { createIdle } from '../hand/idle.js';
 import { ROT_STEP, rotateSprite, squashSprite, stretchSprite, swaySprite } from './sprite-fx.js';
 
 const FAST_FRAME = 1 / 75; // s: screens this fast draw three or more frames a tick, room to spread the effects over
@@ -29,8 +32,9 @@ const TURN_HOLD = { villager: 0.1, creature: 0.16 }; // s between two changes of
 const SWING = { gain: 0.0035, max: 0.75, stiff: 95, damp: 6 }; // load in the hand: rad per px/s, rad, 1/s^2, 1/s
 const HAND_LIFT_RATE = [24, 9]; // 1/s: how fast the hand closes on its new height after a grab or drop: empty or light, heavy
 const GRIP = [0.92, 0.62]; // share of the held load's lag behind the hand that is taken out, light and heavy; the swing shows the rest
-const POSE_RATE = 26; // 1/s: how fast the hand glides from where one pose sat to where the next one sits
-const REST = [-2, 1]; // view px: the open hand waits this far back, and reaches in when there is something to take
+const POSE_STEP = 0.017; // s each in-between frame of a change of pose shows
+const RIPPLE_STEP = 0.19; // s each frame of the resting fingers shows
+const REST = [-2, 1], REST_RATE = 20; // view px the open hand waits back, reaching in when there is something to take; 1/s
 const POP_TIME = 0.17; // s: a thing snatched up is squashed, then stretched
 const LET_GO = 0.08; // s: how fast a released thing closes on its real path
 const SQUASH_TIME = 0.26;
@@ -54,6 +58,8 @@ export function createMotion(game) {
   const { world, camera, display, events } = game;
   const particles = createParticles();
   const felled = createFelled(particles);
+  const impact = createImpact(game, { particles });
+  const idle = createIdle(game, { jolt: (t) => jolts.set(t, JOLT_TIME * 1.6), particles });
   let tracks = new WeakMap(); // villager or creature -> its drawn path
   let squashed = new Map(); // entity -> { t, level }
   let jolts = new Map(); // tree -> seconds left
@@ -68,7 +74,7 @@ export function createMotion(game) {
   let fist = new WeakMap(); // thing in the giant's fist -> the same, as last drawn
   const swing = { a: 0, a0: 0, v: 0 };
   let pops = new Map(); // thing just picked up -> seconds left of its pop
-  const pose = { sprite: null, dx: 0, dy: 0 }; // the hand's sprite last frame, and how far it is still from its place
+  const pose = { name: null, from: null, k: STEPS, t: 0, dx: 0, dy: 0, reach: 0 }; // the pose shown, the one it comes from, steps done
   let crumbs = 0;
 
   const clockOfDay = () => { const v = game.systems.village; return v?.ready ? v.sim.dayTime() : motion.time; };
@@ -77,9 +83,13 @@ export function createMotion(game) {
     time: 0,
     particles,
     felled,
+    impact,
+    idle,
     /** True when the player's system asks for less movement; also stops flashes and camera glides. */
     get reduced() { return !!reduced?.matches; },
     get alpha() { return alpha; },
+    /** Real seconds this frame took. */
+    get frameTime() { return realDt; },
     /** Seconds into the first day, for the light (src/render/daylight.js): the village keeps the time, so the
      * light and what people do agree. */
     dayTime: () => clockOfDay() + dayShift,
@@ -115,6 +125,8 @@ export function createMotion(game) {
       chimneys(dt);
       particles.update(dt);
       felled.update(dt);
+      impact.update(dt);
+      idle.update(dt);
       game.scenery.update();
     },
 
@@ -140,6 +152,8 @@ export function createMotion(game) {
 
     /** Where e is drawn: { x, y, z }. Things that stand still return themselves. */
     at(e) {
+      const roll = impact.at(e, alpha);
+      if (roll) return roll;
       const p = between(e), g = grip.size ? grip.get(e) : null;
       return g ? { x: p.x + g[0], y: p.y + g[1], z: p.z + g[2] } : p;
     },
@@ -152,7 +166,7 @@ export function createMotion(game) {
       if (p === e && !sq && !inHand) return e;
       const it = slot(e);
       it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-      it.sprite = inHand ? motion.heldSprite(e) : sq ? landedSprite(e.sprite, sq) : e.airborne ? flying(e) : e.sprite;
+      it.sprite = inHand ? motion.heldSprite(e) : e.airborne || impact.tumbling(e) ? impact.sprite(e, alpha) : sq ? landedSprite(e.sprite, sq) : e.sprite;
       return it;
     },
 
@@ -179,6 +193,8 @@ export function createMotion(game) {
     draw(ctx) {
       particles.draw(ctx, alpha);
       felled.draw(ctx, alpha);
+      impact.draw(ctx, alpha);
+      idle.draw(ctx, alpha);
       game.scenery.draw(ctx);
     },
   };
@@ -218,7 +234,7 @@ export function createMotion(game) {
     const hit = p.inside ? pickSurface(p.sx + cam.x + 0.5, p.sy + cam.y + 0.5, game.surface.get()) : null;
     const { x, y, z: ground } = hit ?? { x: hand.x, y: hand.y, z: hand.ground };
     settlePose(hand);
-    drawnHand = { pose: hand.pose, x, y, z: ground + lift, dx: Math.round(pose.dx), dy: Math.round(pose.dy) };
+    drawnHand = { pose: hand.pose, sprite: handNow(hand), x, y, z: ground + lift, dx: Math.round(pose.dx), dy: Math.round(pose.dy) };
     const close = Math.exp(-realDt / LET_GO);
     for (const [e, g] of grip) {
       if (world.get(e.id) !== e) { grip.delete(e); continue; } // removed while held: a cancelled orb, a poured-out pile
@@ -243,21 +259,37 @@ export function createMotion(game) {
     drawnHand.z = world.heightAt(drawnHand.x, drawnHand.y) + lift;
   }
 
-  /** Each pose is drawn round another point of the hand; glide between them, so the hand reaches in,
-   * closes and opens in one movement and never jumps. */
+  /** Moves the hand on from one pose to the next, and to its place by the pointer. */
   function settlePose(hand) {
-    const s = handSprite(hand.pose, display.scale), was = pose.sprite;
-    if (was && was !== s) {
-      pose.dx += was.w / 2 - was.ax - (s.w / 2 - s.ax);
-      pose.dy += was.h / 2 - was.ay - (s.h / 2 - s.ay);
-      const far = Math.hypot(pose.dx, pose.dy), cap = 40;
-      if (far > cap) { pose.dx *= cap / far; pose.dy *= cap / far; }
+    if (hand.pose !== pose.name) {
+      // turned round half way: go back by as many steps as were done
+      const back = pose.from === hand.pose && pose.k < STEPS;
+      pose.k = back ? STEPS - pose.k : pose.name ? 0 : STEPS;
+      pose.from = pose.k < STEPS ? pose.name : null; pose.name = hand.pose; pose.t = 0;
     }
-    pose.sprite = s;
-    const idle = hand.pose === 'hand-open' && hand.hoverId == null;
-    const k = 1 - Math.exp(-POSE_RATE * realDt);
-    pose.dx = mix(pose.dx, idle ? REST[0] : 0, k);
-    pose.dy = mix(pose.dy, idle ? REST[1] : 0, k);
+    if (pose.k < STEPS) {
+      pose.t += realDt;
+      while (pose.t >= POSE_STEP && pose.k < STEPS) { pose.t -= POSE_STEP; pose.k++; }
+    }
+    pose.reach = hand.pose === 'hand-open' && hand.hoverId != null ? Math.min(1, pose.reach + realDt / 0.07) : Math.max(0, pose.reach - realDt / 0.12);
+    const back = hand.pose === 'hand-open' && hand.hoverId == null ? 1 : 0, k = 1 - Math.exp(-REST_RATE * realDt);
+    let tx = REST[0] * back, ty = REST[1] * back;
+    const c = hand.pose === 'hand-stroke' && hand.petting != null ? world.get(hand.petting) : null, crown = c?.sprite?.crown;
+    if (crown) { // along the top of its head, wherever on the body the pointer rubs: the face stays free
+      const q = motion.at(c), at = camera.worldToView(q.x, q.y, q.z ?? 0), p = game.input.pointer;
+      const over = Math.max(-13, Math.min(13, (p.sx - at.sx - crown[0]) * 0.8));
+      tx = at.sx + crown[0] + over - p.sx; ty = at.sy + crown[1] - 3 + Math.round(over * over * 0.035) - p.sy;
+    }
+    pose.dx = mix(pose.dx, tx, k);
+    pose.dy = mix(pose.dy, ty, k);
+  }
+  /** The hand's sprite this frame: a baked pose, one in between, or the fingers at rest. */
+  function handNow(hand) {
+    const small = display.scale >= 4, get = (p) => bakedHand(p, small), time = motion.time + alpha / 30;
+    if (pose.k < STEPS && pose.from) return inBetween(pose.from, hand.pose, pose.k, small, get);
+    if (hand.pose === 'hand-open') return pose.reach > 0.5 ? resting(0, true, small, get) : reduced?.matches ? get('hand-open') : resting(Math.floor(time / RIPPLE_STEP) % RIPPLE, false, small, get);
+    if (hand.pose === 'hand-stroke') return stroking(Math.floor(time * 8) & 3, small, get);
+    return get(hand.pose);
   }
 
   /** Flat where it hits, then a small spring back up. */
@@ -265,13 +297,6 @@ export function createMotion(game) {
     if (sq.t > SQUASH_TIME * 0.62) return squashSprite(s, sq.level);
     if (sq.t > SQUASH_TIME * 0.35) return squashSprite(s, 1);
     return sq.level > 1 || sq.t > SQUASH_TIME * 0.15 ? stretchSprite(s) : s;
-  }
-
-  /** Something thrown leans back on the way up and tips forward on the way down. */
-  function flying(e) {
-    if (!e.sprite || e.kind === 'orb' || e.kind === 'rock' || !e.vx && !e.vy) return e.sprite;
-    const vx = (e.vx - e.vy) * 16, dir = Math.sign(vx) || 1;
-    return rotateSprite(e.sprite, Math.round(dir * Math.max(-7, Math.min(9, -(e.vz ?? 0) * 0.8))), 'anchor');
   }
 
   /** Bits that fly while the hand draws grain, wood or ore out of something. */
@@ -284,7 +309,7 @@ export function createMotion(game) {
   }
 
   function reset() {
-    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.sprite = null; pose.dx = pose.dy = 0;
+    grip = new Map(); fist = new WeakMap(); drawnHand = null; pops = new Map(); pose.name = pose.from = null; pose.k = STEPS; pose.dx = pose.dy = 0; impact.clear(); idle.clear();
     mapRef = world.height;
     tracks = new WeakMap(); items = new WeakMap(); squashed = new Map(); jolts = new Map();
     moved.clear(); particles.clear(); felled.clear(); game.scenery.clear();
@@ -356,7 +381,7 @@ export function createMotion(game) {
     const t = tracks.get(e), time = motion.time, u = unit(e.id, 1);
     if (!t || e.pose === 'dead') return e;
     const look = { pose: e.pose, frame: 0, facing: t.facing, breath: 0 };
-    if (e.held || e.airborne) { // kicking in the air
+    if (e.held || e.airborne || impact.tumbling(e)) { // kicking in the air, arms out
       look.pose = 'flee';
       look.frame = Math.floor(time * 9 + u * 4) % 4;
       return look;
@@ -416,11 +441,12 @@ export function createMotion(game) {
       const g = Math.sin(t * 0.8 - e.x * 0.22 - e.y * 0.1) + 0.6 * Math.sin(t * 1.9 + unit(e.id) * 6.28);
       k = g > 0.95 ? 1 : g < -1.25 ? -1 : 0;
     }
-    const inHand = e.held && e.carriedBy == null, air = e.airborne;
+    const inHand = e.held && e.carriedBy == null, air = e.airborne, lying = impact.lying(e);
+    if (lying && !air) { const it = slot(e); it.x = p.x; it.y = p.y; it.z = p.z ?? 0; it.sprite = lying; return it; }
     if (p === e && !k && !sq && !inHand) return e;
     const it = slot(e);
     it.x = p.x; it.y = p.y; it.z = p.z ?? 0;
-    it.sprite = inHand ? motion.heldSprite(e) : sq ? landedSprite(e.sprite, sq) : air ? flying(e) : k ? swaySprite(e.sprite, k) : e.sprite;
+    it.sprite = inHand ? motion.heldSprite(e) : air ? impact.sprite(e, alpha) : sq ? landedSprite(e.sprite, sq) : k ? swaySprite(e.sprite, k) : e.sprite;
     return it;
   }
 
@@ -482,7 +508,6 @@ export function createMotion(game) {
     const e = world.get(entityId);
     if (e && speed > 4) squashed.set(e, { t: SQUASH_TIME, level: speed > 11 ? 2 : 1 });
     if (speed > 3) motion.dust(x, y, z, { n: Math.min(14, 2 + Math.round(speed / 1.6)), power: Math.min(2, speed / 10) });
-    if ((kind === 'rock' || kind === 'tree') && speed > 13) motion.shake(2, x, y, z);
   });
   events.on('tree-felled', ({ tree: o, by }) => {
     if (!motion.enabled || !o.sprite || !seen(o.x, o.y, o.z ?? 0)) return;

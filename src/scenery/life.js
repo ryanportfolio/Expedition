@@ -12,6 +12,8 @@ import { COVER } from '../world/island.js';
 const FIRST_ID = -6000000;
 const SHY = 2.4; // tiles: animals run from the hand this close
 const BIRD_SHY = 3.6;
+const SUDDEN = 130; // view px/s: a hand faster than this frightens animals
+const PAT = 0.45, PAT_REST = 2.2; // s of slow stroking until an animal shows it likes it, and until it does so again
 const HERDS = { // kind of landmark -> its animals
   sheep: { sprite: 'life-sheep', shy: SHY, walk: 0.45, run: 2.6, swims: false },
   goats: { sprite: 'life-goat', shy: SHY, walk: 0.5, run: 3.2, swims: false },
@@ -76,7 +78,8 @@ export function createLife(game, motes, wild) {
   /** The nearest thing to flee from (x, y), within its reach, or null. */
   function threat(x, y, shy) {
     const h = game.systems.hand.state;
-    if (game.input.pointer.inside && Math.hypot(h.x - x, h.y - y) < shy) return h;
+    const p = game.input.pointer;
+    if (p.inside && Math.hypot(h.x - x, h.y - y) < shy && (h.held.length || Math.hypot(p.vsx, p.vsy) > SUDDEN)) return h; // a slow, empty hand frightens nobody
     for (const s of scares) if (Math.hypot(s.x - x, s.y - y) < s.r) return s;
     const c = game.systems.creature?.entity;
     return c && Math.hypot(c.x - x, c.y - y) < 2 ? c : null;
@@ -94,6 +97,13 @@ export function createLife(game, motes, wild) {
         a.fast = 1.2; a.wait = 0; a.graze = false;
       }
       a.fast -= dt;
+      a.hop = Math.max(0, (a.hop ?? 0) - dt);
+      const h = game.systems.hand.state, p = game.input.pointer;
+      if (!from && p.inside && !p.buttons && Math.hypot(h.x - a.x - 0.2, h.y - a.y - 0.2) < 0.8) { // it stands still to be patted
+        a.wait = Math.max(a.wait, 0.8); a.graze = false;
+        if (Math.hypot(p.vsx, p.vsy) > 8) a.pat = (a.pat ?? 0) + dt;
+        if (a.pat > PAT) { a.pat = -PAT_REST; a.hop = 0.28; game.systems.miracles?.show?.motes.sign(a, 'heart', { up: 14 }); pats++; }
+      } else if (a.pat > 0) a.pat = 0; else if (a.pat < 0) a.pat = Math.min(0, a.pat + dt);
       if (a.wait > 0) { a.wait -= dt; pose(herd, a, false); continue; }
       const dx = a.gx - a.x, dy = a.gy - a.y, d = Math.hypot(dx, dy), step = (a.fast > 0 ? herd.run : herd.walk) * dt;
       const nx = a.x + (dx / (d || 1)) * step, ny = a.y + (dy / (d || 1)) * step;
@@ -213,12 +223,17 @@ export function createLife(game, motes, wild) {
     if ((fishIn -= dt) > 0) return;
     fishIn = rnd(1.5, 5);
     const at = seaInView(mid);
-    if (!at) return;
-    const z = game.world.seaLevel, dir = rng.next() < 0.5 ? 1 : -1, ring = (u) => motes.add('ripple', at.x, at.y, z, { u, life: 1.1, size: 7, color: idx('water', 7) });
-    ring(0);
-    jumps.push({ x: at.x, y: at.y, z, t: 0, dir, ring, item: { x: 0, y: 0, z: 0, id: nextId--, sprite: null, flipX: dir < 0 } });
+    if (at) leap(at.x, at.y);
   }
   const jumps = [];
+  let pats = 0;
+  /** A fish jumps at (x, y), when that is water. */
+  function leap(x, y) {
+    if (!water(x, y)) return;
+    const z = floor(x, y), dir = rng.next() < 0.5 ? 1 : -1, ring = (u) => motes.add('ripple', x, y, z, { u, life: 1.1, size: 7, color: idx('water', 7) });
+    ring(0);
+    jumps.push({ x, y, z, t: 0, dir, ring, item: { x: 0, y: 0, z: 0, id: nextId--, sprite: null, flipX: dir < 0 } });
+  }
   function moveFish(dt) {
     for (const j of jumps) {
       j.t += dt / 0.75;
@@ -267,7 +282,9 @@ export function createLife(game, motes, wild) {
   }
 
   return {
-    herds, flocks, gulls,
+    herds, flocks, gulls, leap,
+    /** How many animals have been patted. */
+    get pats() { return pats; },
     clear() { herds.length = flocks.length = gulls.length = perches.length = shedders.length = jumps.length = scares.length = 0; mapHeight = null; sea = null; seaIn = 0; },
     update(dt) {
       const { world, camera, display } = game;
@@ -291,7 +308,7 @@ export function createLife(game, motes, wild) {
       if (game.world.height !== mapHeight) return;
       const put = (a) => {
         if (!a.sprite) return;
-        const x = a.px + (a.x - a.px) * alpha, y = a.py + (a.y - a.py) * alpha, z = a.pz + (a.z - a.pz) * alpha;
+        const x = a.px + (a.x - a.px) * alpha, y = a.py + (a.y - a.py) * alpha, z = a.pz + (a.z - a.pz) * alpha + (a.hop > 0 ? 0.6 * Math.sin((a.hop / 0.28) * Math.PI) : 0);
         const vx = (x - y) * 16 - ctx.camX, vy = (x + y - z) * 8 - ctx.camY;
         if (vx < -20 || vy < -20 || vx > ctx.w + 20 || vy > ctx.h + 20) return;
         const it = a.item ?? (a.item = { id: a.id, walks: a.walks });

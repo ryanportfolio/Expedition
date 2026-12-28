@@ -1001,6 +1001,10 @@ export function create(game) {
 
   /** What floats up over its head when it is taught something, each note once and a little apart. */
   function drawNotes(ctx) {
+    ctx.front?.push(paintNotes);
+    paintNotes(ctx);
+  }
+  function paintNotes(ctx) {
     const at = game.motion?.enabled ? game.motion.at(entity) : entity, p = ctx.toView(at.x, at.y, at.z), crown = entity.sprite?.crown ?? [0, -60];
     if (review) { // an empty heart beats there until a stroke fills it, or it gives up hoping
       const beat = Math.floor((time - lastDeed.at) * 4) % 2;
@@ -1011,6 +1015,7 @@ export function create(game) {
       const t = (time - n.t) / T.noteTime, y = Math.round(p.vy + crown[1] + 12 - 22 * (1 - (1 - t) ** 3)), x = p.vx + crown[0] - (n.key ? 46 : 24);
       if (t > 0.85 && Math.floor(t * 60) % 2) continue; // flickers out
       ctx.blit(getSprite('giant-note', { kind: n.kind }), x, y, false, ctx.lut);
+      ctx.keep?.push([x - 4, y - 12, x + (n.key ? 34 : 14), y + 12]);
       if (n.kind === 'heart') for (let i = 0; i < 4; i++) { // small ones rise off it
         const u = t * 1.5 - i * 0.12;
         if (u > 0 && u < 1) ctx.blit(getSprite('giant-note', { kind: 'spark' }), Math.round(p.vx + crown[0] - 21 + i * 14 + 3 * Math.sin(u * 7 + i)), Math.round(p.vy + crown[1] + 20 - 34 * u), false, ctx.lut);

@@ -6,13 +6,17 @@
 // accounts for terrain height because boxes come from projected positions. Pure: no DOM.
 import { compareDepth } from '../world/iso.js';
 import { HAND } from './tunables.js';
+import { rotateSprite } from '../motion/sprite-fx.js';
+
+/** The sprite e lies on the ground in: a thrown tree rests on its side. */
+const shapeOf = (e) => (e.lying && !e.held && e.sprite ? rotateSprite(e.sprite, e.lying * 11, 'anchor') : e.sprite);
 
 const PIXEL_TEST_AREA = 400; // sprites bigger than this (in px) use the opaque-pixel test
 
 /** View-pixel box { x0, y0, x1, y1 } (inclusive) of entity e drawn at `at`, before padding. */
 export function entityBox(e, camera, T = HAND, at = e) {
   const v = camera.worldToView(at.x, at.y, at.z ?? 0);
-  const s = e.sprite;
+  const s = shapeOf(e);
   if (s && s.w && s.h) {
     const left = e.flipX ? v.sx - (s.w - 1 - s.ax) : v.sx - s.ax;
     return { x0: left, y0: v.sy - s.ay, x1: left + s.w - 1, y1: v.sy - s.ay + s.h - 1, v };
@@ -34,7 +38,7 @@ export function hitsEntity(e, sx, sy, camera, T = HAND, at = e) {
   [y0, y1] = grow(y0, y1);
   const pad = T.pickPad;
   if (sx < x0 - pad || sx > x1 + pad || sy < y0 - pad || sy > y1 + pad) return false;
-  const s = e.sprite;
+  const s = shapeOf(e);
   if (!s || !s.data || s.w * s.h <= PIXEL_TEST_AREA) return true;
   // opaque pixel within pad of the pointer
   for (let dy = -pad; dy <= pad; dy++) {

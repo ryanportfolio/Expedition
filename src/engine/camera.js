@@ -110,6 +110,19 @@ export function createCamera({ display, input, world, events = null, settings = 
      * calls another of these, or follow(null). `leading` tells whether it still does. */
     follow(at, rate = 1.1) { glide = slide = null; lead = at ? { at, rate, speed: 0 } : null; },
     get leading() { return !!lead; },
+    /** Eases the view just far enough that world point (x, y, z) is well inside it, no more. Nothing moves when
+     * it already is, while a scene leads the view, or where the view may not glide. */
+    glimpse(x, y, z = 0) {
+      if (lead || dragLast || paused() || !smooth()) return;
+      const p = worldToScreen(x, y, z), mx = display.w * 0.24, my = display.h * 0.26, x0 = camera.x, y0 = camera.y;
+      const dx = Math.min(0, p.sx - x0 - mx) + Math.max(0, p.sx - x0 - display.w + mx), dy = Math.min(0, p.sy - y0 - my) + Math.max(0, p.sy - y0 - display.h + my);
+      if (Math.hypot(dx, dy) < 6) return;
+      camera.x += dx; camera.y += dy;
+      camera.clamp();
+      slide = null;
+      glide = { t: 0, x0, y0, x1: camera.x, y1: camera.y };
+      camera.x = x0; camera.y = y0;
+    },
     /** Ease the view to world point (x, y, z), or jump there when smooth() says no. */
     glideTo(x, y, z = 0) {
       const x0 = camera.x, y0 = camera.y;

@@ -22,6 +22,7 @@ import { createRng } from '../engine/rng.js';
 import { createMotes } from './motes.js';
 import { createWild } from './wild.js';
 import { createLife } from './life.js';
+import { turnSprite, dissolveSprite, ROT_STEP } from '../motion/sprite-fx.js';
 
 /** Sim ticks between looks at the set of buildings (one second). */
 const CHECK_TICKS = 30;
@@ -92,7 +93,13 @@ const LAMP_SPOTS = [['F', 1.12], ['F', -1.12], ['R', -1.12], ['B', -1.12]];
 const isDone = (b) => b.stage === 'done' && b.fw > 0;
 const S_ORDER = 11, S_COUNT = 23, S_FENCE = 37, S_LOOK = 41, S_LAMP = 53;
 
+const MENDED = 45; // seconds until a prop that was knocked away stands again
+const LOOSE = new Set(['prop-fence', 'prop-pots', 'prop-bench', 'prop-barrels', 'prop-lamp', 'prop-hay', 'prop-beehive', 'prop-laundry', 'prop-cart']);
+
 export function createScenery(game) {
+  let clock = 0, flung = [], flungId = -9000000;
+  const broken = new Map(); // spot of a prop knocked away -> when it stands again
+  const spotOf = (it) => Math.round(it.x * 16) * 8192 + Math.round(it.y * 16);
   const items = [], lampList = []; // what stands now
   const motes = createMotes();
   motes.rng = createRng(0x11fe);
@@ -325,10 +332,32 @@ export function createScenery(game) {
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
     lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps()] : []),
     wild, life, motes,
-    clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; wild.clear(); life.clear(); motes.clear(); },
+    /** Something heavy came by at (x, y) with speed (vx, vy): the loose props within r go flying. How many. */
+    knock(x, y, r, vx, vy) {
+      let n = 0;
+      for (const it of items) {
+        if (!LOOSE.has(it.name) || Math.abs(it.x - x) > r + 0.3 || Math.abs(it.y - y) > r + 0.3 || broken.has(spotOf(it))) continue;
+        broken.set(spotOf(it), clock + MENDED);
+        const k = 0.3 + ((n * 7) % 5) * 0.07, side = n & 1 ? 1.6 : -1.6;
+        flung.push({ x: it.x, y: it.y, z: it.z, z0: it.z, vx: vx * k + side, vy: vy * k - side, vz: 7 + ((n * 3) % 4), t: 0, a: 0, w: (n & 1 ? -1 : 1) * (9 + ((n * 5) % 6)), still: it.sprite ?? (it.sprite = getSprite(it.name, it.opts)), flipX: it.flipX, item: { id: flungId-- } });
+        n++;
+      }
+      return n;
+    },
+    clear() { broken.clear(); flung = []; items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; wild.clear(); life.clear(); motes.clear(); },
     /** Once per sim tick. Lays the props out afresh when the buildings changed, looked at once a
      * second: at once on a new map, else over a few ticks while the old layout stays up. */
     update(dt = 1 / 30) {
+      clock += dt;
+      for (const [k, t] of broken) if (clock > t) broken.delete(k);
+      for (const f of flung) {
+        f.t += dt;
+        if (f.rest) continue;
+        f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vz -= 34 * dt; f.a += f.w * dt;
+        const g = game.world.heightAt(f.x, f.y);
+        if (f.z <= g && f.vz < 0) { f.z = g; f.vx *= 0.5; f.vy *= 0.5; f.w *= 0.5; if (f.vz > -5) f.rest = f.t; else f.vz *= -0.35; }
+      }
+      flung = flung.filter((f) => !(f.rest && f.t > f.rest + 5));
       wild.update(dt);
       life.update(dt);
       motes.update(dt);
@@ -352,7 +381,13 @@ export function createScenery(game) {
       life.draw(ctx, alpha);
       motes.draw(ctx, alpha);
       const m = ctx.margin;
+      for (const f of flung) {
+        const s = turnSprite(f.still, Math.round(f.a / ROT_STEP)), gone = f.rest ? Math.max(0, Math.ceil((f.t - f.rest - 4) * 4)) : 0;
+        Object.assign(f.item, { x: f.x, y: f.y, z: f.z, flipX: f.flipX, sprite: gone ? dissolveSprite(s, gone) : s });
+        ctx.list.push(f.item);
+      }
       for (const it of items) {
+        if (broken.size && broken.has(spotOf(it))) continue;
         const vx = (it.x - it.y) * 16 - ctx.camX, vy = (it.x + it.y - it.z) * 8 - ctx.camY;
         if (vx < -VIEW_PAD - m.left || vx > ctx.w + VIEW_PAD + m.right || vy < -VIEW_PAD - m.top || vy > ctx.h + VIEW_PAD) continue;
         if (!it.sprite) it.sprite = getSprite(it.name, it.opts);
