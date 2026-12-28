@@ -267,6 +267,9 @@ async function parent() {
       const parts = Object.entries(stat).filter(([k, v]) => k !== 'frame' && v.mean > 0.03).sort((a, b) => b[1].mean - a[1].mean).map(([k, v]) => `${k} ${t(v.mean)}/${t(v.max)}`);
       console.log(`  ${name.padEnd(7)} median ${t(f.median)}  p95 ${t(f.p95)}  max ${t(f.max)} ms` + (s.sprites ? `; ${s.sprites} sprites, ${(s.area / 1000).toFixed(0)}k px, ${(s.alloc / 1024).toFixed(0)} KB a frame` : '') + `; ${s.people ?? '?'} people` + (differ === null ? '' : `; frames differ: ${differ} of ${s.pics.length}`) + (s.steady ? '' : '; NOT REPEATABLE'));
       console.log(`          mean/max by stage: ${parts.join(', ')}`);
+      const cost = (i, k) => Math.min(...s.runs.map((r) => r[i][k] ?? 0));
+      const worst = Array.from({ length: n }, (_, i) => i).sort((a, b) => cost(b, 'frame') - cost(a, 'frame')).slice(0, 3);
+      console.log(`          slowest frames: ${worst.map((i) => `#${i} ${t(cost(i, 'frame'))} (${[...keys].filter((k) => k !== 'frame').map((k) => [k, cost(i, k)]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${t(v)}`).join(', ')})`).join('; ')}`);
     }
   }
   if (o.json) { fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true }); fs.writeFileSync(o.json, JSON.stringify(report, null, 1)); }

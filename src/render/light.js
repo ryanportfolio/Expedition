@@ -86,7 +86,7 @@ const cloudShapes = CLOUD.shapes.map((c) => [cloudRows(c, 0), cloudRows(c, 9)]);
 
 export function createLight() {
   let mask = new Uint8Array(0); // 1: in the shadow of something still; 2: of something moving, this frame
-  let kept = [], keptFor = '', walked = []; // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
+  let kept = [], keptFor = '', walked = new Int32Array(1024); // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
   const still = [], moving = [];
   let glow = new Uint8Array(0), glowRuns = [], glowFor = '', added = null, addedFor = -1; // summed ring brightness per pixel, kept like the shadows
   let edge = null, edgeW = 0, edgeH = 0;
@@ -148,6 +148,10 @@ export function createLight() {
       const add = (it) => {
         const e = it.copyOf ?? it; // the motion layer draws some things through a copy
         if (!e.sprite) return;
+        if (e.kind === 'villager') { // the many first
+          if (!(e.held || e.airborne || e.sinking || e.dying > 0)) moving.push(it);
+          return;
+        }
         if (!e.casts) {
           if (e.held || e.airborne || e.sinking || e.dying > 0) return;
           if (e.walks || MOVING.has(e.kind)) { moving.push(it); return; }
@@ -174,11 +178,22 @@ export function createLight() {
         }
       }
       for (let r = 0; r < kept.length; r += 2) darken(kept[r], kept[r + 1]);
-      for (const it of moving) rows(ctx, it, it.sprite, (from, to) => {
-        for (let i = from; i < to; i++) if (!mask[i]) { mask[i] = 2; walked.push(i); darken(i, i + 1); }
-      });
-      for (const i of walked) mask[i] = 0;
-      walked.length = 0;
+      let n = 0;
+      for (const it of moving) { // as rows() and darken(), written out: these are hundreds of rows a few px long
+        const vx = Math.round((it.x - it.y) * 16 - ctx.camX), vy = Math.round((it.x + it.y) * 8 - (it.z ?? 0) * 8 - ctx.camY), list = shadowOf(it.sprite, now);
+        for (let k = 0; k < list.length; k += 3) {
+          const y = vy + list[k];
+          if (y < 0 || y >= h) continue;
+          const a = y * w + Math.max(0, vx + list[k + 1]), b = y * w + Math.min(w - 1, vx + list[k + 2]);
+          if (n + b - a >= walked.length) { const more = new Int32Array(walked.length * 2 + b - a); more.set(walked); walked = more; }
+          for (let i = a; i <= b; i++) if (!mask[i]) {
+            mask[i] = 2; walked[n++] = i;
+            const c = buf[i];
+            buf[i] = 0xff000000 | ((Math.imul((c >>> 8) & 0xff00, kb)) & 0xff0000) | (((c >>> 8) & 255) * kg & 0xff00) | (((c & 255) * kr) >> 8);
+          }
+        }
+      }
+      for (let k = 0; k < n; k++) mask[walked[k]] = 0;
     },
 
     /** Lamplight after dark: `lamps` ({ x, y, z }) and the doorstep of every finished house. */

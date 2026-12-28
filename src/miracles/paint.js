@@ -58,13 +58,20 @@ function glowTable(rx, ry) {
   glows.set(key, t);
   return t;
 }
+const AR = new Int32Array(8), AG = new Int32Array(8), AB = new Int32Array(8); // what each ring adds
 /** Adds a soft elliptical light at view pixel (cx, cy); r, g, b is what its middle adds. */
 export function glow(ctx, cx, cy, rx, ry, r, g, b) {
   const t = glowTable(rx, ry), W = 2 * rx + 1, { buf, w, h } = ctx;
+  for (let i = 0; i < 8; i++) { const k = i * 32 + 31; AR[i] = (r * k) >> 8; AG[i] = (g * k) >> 8; AB[i] = (b * k) >> 8; }
   const x0 = Math.max(0, rx - cx), x1 = Math.min(W, w - cx + rx);
   for (let y = Math.max(0, ry - cy), end = Math.min(2 * ry + 1, h - cy + ry); y < end; y++) {
     const row = y * W, out = (cy - ry + y) * w + cx - rx;
-    for (let x = x0; x < x1; x++) { const k = t[row + x]; if (k) add(buf, out + x, (r * k) >> 8, (g * k) >> 8, (b * k) >> 8); }
+    for (let x = x0; x < x1; x++) {
+      const k = t[row + x];
+      if (!k) continue;
+      const i = k >> 5, c = buf[out + x], R = (c & 255) + AR[i], G = ((c >>> 8) & 255) + AG[i], B = ((c >>> 16) & 255) + AB[i];
+      buf[out + x] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
+    }
   }
 }
 
