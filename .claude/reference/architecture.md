@@ -35,6 +35,13 @@ flowchart LR
 - Villager poses on screen: `villagerLook`; giant: `src/creature/look.js`; sprite bends: `src/motion/sprite-fx.js`.
 - Check: `src/dev/scenarios/motion.js` (also proves the sim is the same with the layer on or off).
 
+## Light and scenery (visual only)
+- `src/render/light.js`: shadows, lamplight (both kept as pixel runs between frames), vignette. Hours: `KEYS` in `src/render/daylight.js`; `game.motion.setDayTime(s)` moves the sky's clock.
+- World draws use `ctx.lut` (tinted by the hour); overlays (hand, UI) get the untinted one. An item with its own LUT goes through `ctx.tint(lut)`.
+- Paint windows and lamp flames with ramp `glass`: it lights up at night.
+- A draw-list item that stands for an entity names it in `copyOf` (`src` is taken: a tree's map record).
+- Props: `src/scenery/scenery.js`, art in `src/art/painters/props.js`. Check: `src/dev/scenarios/daylight.js`.
+
 ## State (doc: "The game object")
 - Game object: `createGame` in `src/game.js`.
 - `game.state`: not built by `createGame`; search `game.state ??=` for where it is created.

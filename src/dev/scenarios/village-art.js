@@ -10,6 +10,7 @@
 // repaints identical to the registry's cached sprites.
 import { buildIsland } from '../../world/island.js';
 import { debugTerrainPass } from '../test-art.js';
+import { houseLook } from '../../systems/village.js';
 import { lutFor, makeLut } from '../../art/lut.js';
 import { listSprites, placeholderSprite, getSprite } from '../../art/registry.js';
 import { worldToScreen } from '../../world/iso.js';
@@ -45,15 +46,15 @@ const samePairs = (list) => list.flatMap((a, i) => list.slice(i + 1).flatMap((b,
 
 /** Sprite contracts checked on the sprites themselves, before the sim runs. */
 function contractChecks(t) {
-  // Buildings: every kind, owner and stage spans its footprint diamond ((fw + fh) * 16 px, within
-  // 4 px for eaves and rubble) with the anchor near the middle; owners look different.
+  // Buildings: every kind, owner and stage spans its footprint diamond ((fw + fh) * 16 px, up to 4 px
+  // wider for eaves and rubble, up to 10 narrower where the yard's worn edge lets the grass in) with the anchor near the middle; owners look different.
   for (const [kind, k] of Object.entries(KINDS)) {
     const want = (k.fw + k.fh) * 16, bad = [], shared = [];
     for (const stage of STAGES) {
       const byOwner = OWNERS.map((owner) => getSprite(kind, { owner, stage, growth: 1 }));
       byOwner.forEach((s, i) => {
         const [x0, x1] = baseSpan(s);
-        if (s === placeholderSprite() || Math.abs(x1 - x0 + 1 - want) > 4 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > 2 || s.ay < 0 || s.ay >= s.h)
+        if (s === placeholderSprite() || x1 - x0 + 1 > want + 4 || x1 - x0 + 1 < want - 10 || Math.abs((x0 + x1 + 1) / 2 - s.ax) > 2 || s.ay < 0 || s.ay >= s.h)
           bad.push(`${OWNERS[i]} ${stage}: base ${x1 - x0 + 1} px, anchor ${s.ax},${s.ay} in ${s.w}x${s.h}`);
       });
       if (same(...byOwner)) shared.push(stage);
@@ -265,14 +266,14 @@ export default async function villageArt(t, game) {
   t.assert(id !== null, `house blueprint placed at ${at}`);
   const house = world.get(id);
   focus(house.x, house.y);
-  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint' }), 'fresh blueprint draws the house blueprint sprite');
+  t.assert(house.sprite && house.sprite === getSprite('house', { owner: 'player', stage: 'blueprint', look: houseLook(id) }), 'fresh blueprint draws the house blueprint sprite');
   await t.shot('blueprint');
   let waited = 0;
   while (house.stage !== 'building' && waited < 240) { t.step(1); waited++; }
   t.assert(house.stage === 'building', `house reached the building stage in ${waited} s`);
   t.step(4);
   focus(house.x, house.y);
-  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building' }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
+  t.assert(house.sprite === getSprite('house', { owner: 'player', stage: 'building', look: houseLook(id) }) && house.sprite !== placeholderSprite(), 'construction site draws the scaffolded house sprite');
   checkView('construction site');
   await t.shot('construction-site');
 

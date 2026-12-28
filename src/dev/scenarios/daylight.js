@@ -3,6 +3,7 @@
 // sim alone, that windows light up after dark, and that props stand round the houses.
 import { buildTown } from '../town.js';
 import { DAY } from '../../render/daylight.js';
+import { spriteInView } from '../../render/renderer.js';
 import { idx } from '../../art/palette.js';
 
 const HOURS = [['evening', 0], ['sunset', 0.12], ['night', 0.3], ['dawn', 0.47], ['noon', 0.76]];
@@ -20,6 +21,8 @@ export default async function daylight(t, game) {
   run(3);
   t.assert(game.scenery.items.length > 20, `props stand in the town (${game.scenery.items.length})`);
   t.assert(game.scenery.lamps().length > 2, `and lamps (${game.scenery.lamps().length})`);
+  const trees = world.query({ kind: 'tree' }).filter((e) => spriteInView(e, camera.x, camera.y, renderer.view.w, renderer.view.h)).length;
+  t.assert(trees > 20 && renderer.light.casting >= trees, `every tree in view throws a shadow (${trees} trees, ${renderer.light.casting} shadows)`);
   const base = renderer.lut, grass = idx('grass', 4), glass = idx('glass', 1), lum = (c) => (c & 255) + ((c >>> 8) & 255) + ((c >>> 16) & 255);
   for (const [name, p] of HOURS) {
     motion.setDayTime(p * DAY);

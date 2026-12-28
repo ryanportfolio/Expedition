@@ -231,7 +231,7 @@ export function createMotion(game) {
 
   function slot(e) {
     let it = items.get(e);
-    if (!it) items.set(e, (it = { id: e.id, src: e }));
+    if (!it) items.set(e, (it = { id: e.id, copyOf: e }));
     it.flipX = e.flipX; it.lut = e.lut; it.sortDepth = e.sortDepth;
     return it;
   }

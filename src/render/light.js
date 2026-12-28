@@ -67,6 +67,9 @@ export function createLight() {
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
 
   const light = {
+    /** Darken the view toward its edges. Off where a scenario compares sprite pixels near them. */
+    edges: true,
+
     /** Seconds into the first day, or null: the day stands still at the opening evening. */
     set(seconds) {
       const next = seconds === null ? EVENING : lightAt(seconds);
@@ -75,6 +78,8 @@ export function createLight() {
       tinted.clear();
     },
     get now() { return now; },
+    /** How many still things threw a shadow in the last frame. */
+    get casting() { return still.length; },
 
     /** Px past each view edge from which a shadow can still fall into the view. */
     margin() {
@@ -105,7 +110,7 @@ export function createLight() {
       still.length = moving.length = 0;
       let sum = 0; // changes when a still thing comes, goes, moves or gets another picture
       const add = (it) => {
-        const e = it.src ?? it; // the motion layer draws copies; src is the thing itself
+        const e = it.copyOf ?? it; // the motion layer draws some things through a copy
         if (!e.sprite) return;
         if (!e.casts) {
           if (e.held || e.airborne || e.sinking || e.dying > 0) return;
@@ -174,6 +179,7 @@ export function createLight() {
 
     /** Darkens the view toward its edges. */
     vignette({ buf, w, h }) {
+      if (!light.edges) return;
       if (!edge || edgeW !== w || edgeH !== h) {
         edgeW = w; edgeH = h;
         edge = { at: [], k: new Uint16Array(w * h) }; // runs of pixels to darken, and each pixel's factor of 256

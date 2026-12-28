@@ -147,6 +147,7 @@ export default async function handArtScenario(t, game) {
   // ---- scene
   world.loadMap(buildIsland());
   renderer.lut = makeLut(0);
+  renderer.light.edges = false; // the boards compare sprite pixels out to the view's edges
   renderer.addTerrainPass(debugTerrainPass);
   t.assert(game.display.zoom === 1, `zoom 1 (got ${game.display.zoom})`);
   const site = world.sites.village;

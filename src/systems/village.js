@@ -15,6 +15,9 @@ import { spriteInView } from '../render/renderer.js';
  * between two picks (a blueprint becoming a building, a villager changing pose). */
 const SPRITE_PAD = 64;
 
+/** Which of the four kinds of player house (buildings.js) building `id` is. */
+export const houseLook = (id) => (id * 7 + (id >> 2)) & 3;
+
 export function create(game) {
   const sim = createVillageSim(game);
   const picked = new WeakMap();
@@ -47,7 +50,7 @@ export function create(game) {
         } else if (e.kind === 'building' && e.madeBy === 'village') {
           if (!near(e)) continue;
           const opts = { owner: e.owner, stage: e.stage };
-          if (e.type === 'house' && e.owner === 'player') opts.look = (e.id * 7 + (e.id >> 2)) & 3; // four kinds of house
+          if (e.type === 'house' && e.owner === 'player') opts.look = houseLook(e.id);
           if (e.type === 'mine') opts.empty = !(e.ore >= 1); // a worked-out mine is boarded up
           if (e.type === 'field') {
             opts.growth = Math.floor(e.growth * 4) / 4;
