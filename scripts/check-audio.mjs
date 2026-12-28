@@ -95,6 +95,10 @@ section('event map', () => {
     ['villager-died', { id: villager.id, cause: 'thrown' }, ['villager-died']],
     ['villager-died', { id: 99999, cause: 'gone' }, ['villager-died']],
     ['village-converted', { village: 'rival' }, ['village-converted']],
+    ['tale-open', { id: 'sheep', x: 6, y: 6 }, ['tale-open']],
+    ['tale-done', { id: 'sheep', kind: 'kind', x: 6, y: 6 }, ['tale-done']],
+    ['tale-honk', { x: 6, y: 6 }, ['tale-honk']],
+    ['tale-pin', { x: 6, y: 6 }, ['tale-pin']],
     ['act', { actor: 'player', verb: 'throw' }, []],
   ];
   const seen = new Set();

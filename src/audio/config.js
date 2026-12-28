@@ -22,6 +22,10 @@ export const LIMITS = {
   'building-destroyed': { minInterval: 0.2, maxVoices: 2 },
   'villager-died': { minInterval: 0.15, maxVoices: 3 },
   'village-converted': { minInterval: 1.0, maxVoices: 1 },
+  'tale-open': { minInterval: 0.5, maxVoices: 1 },
+  'tale-done': { minInterval: 0.5, maxVoices: 1 },
+  'tale-honk': { minInterval: 0.4, maxVoices: 2 },
+  'tale-pin': { minInterval: 0.05, maxVoices: 4 },
 };
 
 export const AUDIO = {

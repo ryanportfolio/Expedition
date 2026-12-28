@@ -10,6 +10,7 @@ import { SOUNDS } from './sounds.js';
 export const AUDIO_EVENTS = [
   'grab', 'release', 'landed', 'stroke', 'slap', 'miracle-cast', 'miracle-fizzle',
   'building-placed', 'building-complete', 'building-destroyed', 'villager-died', 'village-converted',
+  'tale-open', 'tale-done', 'tale-honk', 'tale-pin',
 ];
 
 const clamp01 = (v) => Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), 1);
@@ -75,6 +76,13 @@ export function mapEvent(type, p = {}, world) {
       return req(type, 0.8, 0.5, where(world, p, p.buildingId), type);
     case 'villager-died':
       return req(type, 0.6, 0.5, where(world, p, p.id), type);
+    case 'tale-open':
+    case 'tale-honk':
+      return req(type, 0.6, 0.5, where(world, p), type);
+    case 'tale-pin':
+      return req(type, 0.7, 0.5, where(world, p), type);
+    case 'tale-done': // bright for a kind or odd ending, sour for a cruel one
+      return req(type, 0.9, p.kind === 'cruel' ? 0 : 1, null, type);
     case 'village-converted':
       return req(type, 0.9, 1, null, type);
     default:

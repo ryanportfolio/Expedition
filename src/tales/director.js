@@ -1,0 +1,250 @@
+// The director: decides when a tale begins and where its scroll hangs, burns its candle, passes on what
+// the hand and the miracles do to it, and pays out when it ends. The tales are in stories.js, the stage
+// they play on in stage.js, everything drawn in draw.js.
+//
+// A tale waits with a glowing scroll over the person who has it. Pressing the scroll, or simply taking
+// hold of something in the scene, begins it: the scroll opens, the person says one line and shows what
+// they want, and the candle burns. Nothing stops the player from walking away: an unread scroll goes
+// after WAIT seconds and a burnt-out candle ends the scene, and most such tales come round once more.
+//
+// Shared: game.state.tales = { open: [{ id, title, x, y, on }], done: [{ id, kind, line }], total, best }
+// (best: the nine-stones record). Events: tale-open { id, x, y } when a scroll appears, tale-begin { id },
+// tale-done { id, kind: 'kind' | 'cruel' | 'odd', line, x, y }, reaction { x, y, mood: 'awe' | 'fear' }.
+// Runs only in play with the village set up, and starts afresh on a new map.
+import { createStage } from './stage.js';
+import { STORIES } from './stories.js';
+import { TUNING } from '../miracles/tuning.js';
+
+export const PACE = {
+  first: 90, // s of play before the first scroll
+  gap: 55, // s after a tale ends before the next scroll
+  second: 80, // s after a scroll before another may hang beside it
+  most: 2, // open at once
+  wait: 200, // s an unread scroll stays
+  rerun: 240, // s before a tale nobody took comes round again
+  runs: 3, // times a tale may be offered
+};
+const SPEECH = 5.5, LAST_WORD = 8; // s a line stays up
+const CURTAIN = 7; // s after the ending before people go home
+const SCROLL_Z = 3.4; // height units over the teller's feet
+const MOOD = { kind: 0.35, cruel: -0.4, odd: 0.05 };
+
+export function createDirector(game) {
+  const { world, events } = game;
+  const c = createStage(game);
+  const st = (game.state ??= {});
+  let clock = 0, nextAt = PACE.first, mapRef = world.height, seq = 0, tidyT = 0;
+  let live = []; // tales on stage
+  let over = []; // tales whose scene stays and still does something
+  let offers = new Map(); // id -> { runs, again }
+  let speech = [], floats = [];
+  const flung = new Map(); // entity id -> how the hand last let go of it
+  st.tales = { open: [], done: [], total: STORIES.length, best: 0 };
+
+  const publish = () => { st.tales.open = live.filter((t) => !t.ended).map((t) => { const e = t.scroll ?? t.cast[t.def.teller] ?? t; return { id: t.id, title: t.def.title, x: e.x, y: e.y, on: t.on }; }); };
+  const teller = (t) => { const e = t.cast[t.def.teller]; return c.live(e) ? e : null; };
+
+  // ---------------------------------------------------------------- what the stories may ask for
+  c.say = (e, line, secs = SPEECH) => { if (!c.live(e)) return; speech = speech.filter((s) => s.e !== e); speech.push({ e, line, t: secs }); };
+  c.float = (at, text, icon) => { floats.push({ x: at.x, y: at.y, z: (at.z ?? c.ground(at.x, at.y)) + 2, text, icon, t: 0, row: floats.filter((f) => f.t < 0.6).length, lag: floats.filter((f) => f.t < 0.4).length * 0.3 }); };
+  c.end = finish;
+
+  // ---------------------------------------------------------------- begin
+  /** Hangs the scroll of a tale; false when there is no room for it now. */
+  function open(def) {
+    if (def.when && !def.when(c)) return false;
+    const t = { id: def.id, def, seq: seq++, cast: {}, x: 0, y: 0, age: 0, on: false, left: def.time, total: def.time, ended: null, scroll: null };
+    if (def.begin(c, t) === false) { for (const e of Object.values(t.cast)) c.remove(e); return false; }
+    const e = teller(t) ?? t;
+    t.scroll = c.add(t, 'scroll', 'scroll', e.x, e.y, { z: e.z + SCROLL_Z, art: ['tale-scroll', {}], floats: true });
+    const o = offers.get(def.id) ?? { runs: 0, again: 0 };
+    o.runs++;
+    offers.set(def.id, o);
+    live.push(t);
+    publish();
+    events.emit('tale-open', { id: t.id, title: def.title, x: t.x, y: t.y });
+    return t;
+  }
+  /** The scroll is opened, by the hand on it or on anything in the scene. */
+  function begin(t) {
+    if (t.on || t.ended) return;
+    t.on = true;
+    c.remove(t.scroll);
+    t.scroll = null;
+    c.say(teller(t), t.def.hello);
+    publish();
+    events.emit('tale-begin', { id: t.id, x: t.x, y: t.y });
+  }
+
+  // ---------------------------------------------------------------- end
+  function finish(t, name) {
+    const end = t.def.ends[name];
+    if (t.ended || !end) return;
+    begin(t); // someone who never touched the scroll still gets the ending
+    Object.assign(t, { ended: name, kind: end.kind, line: end.line, memory: end.memory ?? end.line, gives: end.give ?? {}, after: CURTAIN });
+    speech = speech.filter((s) => s.e.tale !== t.id);
+    st.tales.done.push({ id: t.id, kind: end.kind, line: t.memory });
+    const by = t.cast[end.by ?? t.def.teller], spot = c.live(by) ? { x: by.x, y: by.y, z: by.z } : { x: t.x, y: t.y, z: c.ground(t.x, t.y) };
+    pay(t, spot);
+    t.def.after?.(c, t, name);
+    // the last word: whoever is there to say it
+    const who = [by, teller(t), ...Object.values(t.cast)].find((e) => c.live(e) && (e.kind === 'guest' || e.kind === 'beast'));
+    if (who && !speech.some((s) => s.line === end.line)) c.say(who, end.line, LAST_WORD);
+    if (end.kind !== 'cruel') for (const e of Object.values(t.cast)) if (c.live(e) && e.kind === 'guest' && !(e.dizzy > 0) && !e.path && e.mood !== 'cry' && !end.quiet) e.mood = 'cheer';
+    if (end.keep) t.keep = c.keepsake(end.keep, [t.def.title, t.memory]);
+    if (!end.quiet) c.fx(end.kind === 'cruel' ? 'smoke' : 'bloom', spot.x, spot.y);
+    if (MOOD[end.kind]) events.emit('act', { actor: 'player', verb: 'tale', target: t.id, weight: MOOD[end.kind], x: spot.x, y: spot.y });
+    events.emit('reaction', { x: spot.x, y: spot.y, mood: end.kind === 'cruel' ? 'fear' : 'awe' });
+    events.emit('tale-done', { id: t.id, kind: end.kind, line: t.memory, x: spot.x, y: spot.y });
+    if (t.def.linger) over.push(t);
+    nextAt = Math.max(nextAt, clock + PACE.gap);
+    publish();
+  }
+  function pay(t, at) {
+    const g = t.gives;
+    if (g.worship) { c.worship(g.worship); c.float(at, `+${g.worship}`, 'flame'); }
+    for (const k of ['grain', 'wood', 'ore']) if (g[k]) { c.stock(k, g[k], at.x, at.y); c.float(at, `+${g[k]}`, k); }
+    if (g.people) c.float(at, `+${g.people}`, 'person');
+    if (g.calm) { const n = game.systems.creature?.brain?.needs; if (n) n.boredom = 0; }
+    if (g.scare && c.rival) events.emit('act', { actor: 'player', verb: 'tale', target: t.id, weight: -g.scare, x: c.rival.x, y: c.rival.y });
+  }
+  /** Nobody took it, or the candle went out: they pack up without a fuss, and may be back. */
+  function quit(t) {
+    const name = t.def.late?.(c, t);
+    if (name && t.on) { finish(t, name); return; }
+    t.ended = 'missed'; t.kind = null; t.after = t.on ? 5 : 0.1;
+    if (t.scroll) { c.remove(t.scroll); t.scroll = null; }
+    offers.get(t.id).again = clock + PACE.rerun;
+    publish();
+  }
+  /** The scene is over: people go home or join the town, props that are not kept go. */
+  function clear(t) {
+    for (const e of Object.values(t.cast).concat(t.pins ?? [])) {
+      if (!c.live(e) || e.stays || e.role === 'keepsake') continue;
+      if (e.held) { e.tale = null; if (e.kind !== 'guest' && e.kind !== 'beast') { c.keep(e, null); } else e.lost = true; continue; }
+      if (e.joins) c.settle(e);
+      else if (e.kind === 'guest' || e.kind === 'beast') { e.dizzy = 0; e.running = false; c.leave(e); } else c.poof(e);
+    }
+    live = live.filter((o) => o !== t);
+  }
+
+  /** Which tale is next: the ones not yet seen in order, then those that were passed by. */
+  function next() {
+    const busy = new Set(live.map((t) => t.id)), done = new Set(st.tales.done.map((d) => d.id));
+    const list = STORIES.filter((s) => !busy.has(s.id) && !done.has(s.id) && !((offers.get(s.id)?.runs ?? 0) >= PACE.runs) && !(offers.get(s.id)?.again > clock));
+    list.sort((a, b) => (offers.get(a.id)?.runs ?? 0) - (offers.get(b.id)?.runs ?? 0));
+    for (const s of list) { const t = open(s); if (t) return t; }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- what the player does
+  const taleOf = (e) => (e?.tale ? live.find((t) => t.id === e.tale) ?? over.find((t) => t.id === e.tale) : null);
+  events.on('grab', (p) => {
+    const e = world.get(p?.entityId), t = taleOf(e);
+    if (!e) return;
+    flung.delete(e.id);
+    if (e.kind === 'scroll' && t) { begin(t); return; } // it opens in the hand and is gone
+    if (!c.folk.has(e)) return;
+    e.path = null; e.mood = e.mood === 'cry' ? 'idle' : e.mood; e.dizzy = 0; e.running = false;
+    if (t && !t.ended) begin(t);
+  });
+  events.on('release', (p) => { if (p && world.get(p.entityId)) flung.set(p.entityId, { thrown: !!p.thrown, fromX: p.x, fromY: p.y }); });
+  events.on('landed', (p) => {
+    const e = world.get(p?.entityId);
+    if (!e) return;
+    const how = flung.get(e.id) ?? { thrown: false, fromX: e.x, fromY: e.y };
+    flung.delete(e.id);
+    const q = { ...how, speed: p.speed ?? 0, water: !!p.water, vx: e.vx ?? 0, vy: e.vy ?? 0 };
+    const own = taleOf(e);
+    if (own && !own.ended && own.def.landed?.(c, own, e, q)) return;
+    if (own?.ended && own.def.linger && own.def.landed?.(c, own, e, q)) return;
+    if (!own && !e.tale) for (const t of live) if (!t.ended && t.def.landed && Math.hypot(e.x - t.x, e.y - t.y) < 14 && t.def.landed(c, t, e, q)) return;
+    if (!c.folk.has(e)) return;
+    if (e.role === 'keepsake') {
+      if (!q.water) return;
+      if (e.part === 'boat') { const b = c.again(null, e, e.x, e.y, Math.max(c.ground(e.x, e.y), world.seaLevel)); b.afloat = b.bob = true; return; }
+      const to = c.square() ?? c.nearestLand(e.x, e.y);
+      if (to) c.again(null, e, to.x, to.y);
+      return;
+    }
+    c.comeBack(own, e, q);
+    if (e.lost) c.leave(e);
+  });
+  const reach = { rain: TUNING.rain.radius, heal: TUNING.heal.radius, fire: TUNING.fire.radius + 0.6, lightning: TUNING.lightning.damageRadius + 0.7 };
+  function magic(name, x, y) {
+    const m = { name, harm: name === 'fire' || name === 'lightning' };
+    for (const t of [...live]) if (!t.ended) t.def.magic?.(c, t, m, { x, y, r: reach[name] ?? 2 });
+  }
+  let later = []; // casts whose picture has not reached the ground yet
+  events.on('miracle-cast', (p) => { if (p && p.miracle !== 'lightning') later.push({ t: p.miracle === 'rain' ? 1.2 : 0.4, ...p }); });
+  events.on('strike', (p) => { if (p) magic('lightning', p.x, p.y); });
+
+  // ---------------------------------------------------------------- every tick
+  function reset() {
+    clock = 0; nextAt = PACE.first; live = []; over = []; offers = new Map(); speech = []; floats = []; later = []; flung.clear();
+    c.reset();
+    st.tales = { open: [], done: [], total: STORIES.length, best: 0 };
+  }
+  /** Town pets potter about near home, honking at nothing. */
+  function potter(e, dt) {
+    if (!c.free(e) || e.path || e.dizzy > 0) return;
+    e.rest = (e.rest ?? 2) - dt;
+    if (e.rest > 0) return;
+    e.rest = 2 + c.rng.next() * 5;
+    if (c.rng.next() < 0.25) { e.mood = 'honk'; e.quack = 0.9; events.emit('tale-honk', { x: e.x, y: e.y, z: e.z }); return; }
+    const o = e.around ?? c.home;
+    if (!o) return;
+    const x = o.x + (c.rng.next() * 2 - 1) * 6, y = o.y + (c.rng.next() * 2 - 1) * 6;
+    if (c.walkable(x, y)) c.go(e, Math.floor(x) + 0.5, Math.floor(y) + 0.5, { speed: 1.1 });
+  }
+
+  function update(dt) {
+    if (world.height !== mapRef) { mapRef = world.height; reset(); }
+    if (st.screen !== 'play' || !c.sim()) return;
+    clock += dt;
+    c.step(dt);
+    for (const s of speech) s.t -= dt;
+    speech = speech.filter((s) => s.t > 0 && c.live(s.e));
+    for (const f of floats) if ((f.lag -= dt) <= 0) f.t += dt;
+    floats = floats.filter((f) => f.t < 2.4);
+    for (const l of later) l.t -= dt;
+    for (const l of later.filter((o) => o.t <= 0)) magic(l.miracle, l.x, l.y);
+    later = later.filter((o) => o.t > 0);
+
+    for (const t of [...live]) {
+      t.age += dt;
+      if (t.ended) { if (t.after !== null && (t.after -= dt) <= 0) clear(t); continue; }
+      // a scene that lost someone it cannot do without packs up instead of breaking
+      if (!teller(t)) { quit(t); continue; }
+      if (t.laugh > 0 && (t.laugh -= dt) <= 0) { const e = t.cast[t.laugher ?? t.def.teller]; if (c.live(e)) e.mood = 'idle'; }
+      t.def.update?.(c, t, dt);
+      if (t.ended) continue;
+      if (t.scroll) { const e = teller(t); world.move(t.scroll, e.x, e.y, e.z + SCROLL_Z + Math.sin(clock * 2.4) * 0.22); }
+      if (!t.on) { if (t.age > PACE.wait) quit(t); } else if ((t.left -= dt) <= 0) quit(t);
+    }
+    for (const t of over) t.def.linger(c, t, dt);
+    for (const e of c.folk) if (e.pet) { if (e.quack > 0 && (e.quack -= dt) <= 0) e.mood = 'idle'; potter(e, dt); }
+    if ((tidyT -= dt) <= 0) { tidyT = 1; c.tidy(); }
+    const running = live.filter((t) => !t.ended).length;
+    if (clock >= nextAt && running < PACE.most) nextAt = clock + (next() ? PACE.second : 15);
+  }
+
+  return {
+    update,
+    stage: c,
+    get live() { return live; },
+    get over() { return over; },
+    get speech() { return speech; },
+    get floats() { return floats; },
+    get clock() { return clock; },
+    /** Hangs a tale's scroll now (scenarios, checks). Returns the running tale or null. */
+    start(id) {
+      const def = STORIES.find((s) => s.id === id);
+      return (def && !live.some((t) => t.id === id) && open(def)) || null;
+    },
+    begin,
+    /** Where the eye should go for tale t. */
+    focus: (t) => (t.on ? t.def.focus?.(c, t) : null) ?? teller(t) ?? t,
+    teller,
+  };
+}

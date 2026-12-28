@@ -7,7 +7,7 @@ Engine doc: `docs/architecture.md`; quoted names below are its section headings.
 ```mermaid
 flowchart LR
   html[index.html] --> main[src/main.js] --> game[createGame in src/game.js]
-  game --> tick[fixed 1/30 s tick] --> systems["systems in SYSTEM_ORDER: terrain, village, creature, hand, miracles, alignment, ui, audio"]
+  game --> tick[fixed 1/30 s tick] --> systems["systems in SYSTEM_ORDER: terrain, village, creature, hand, miracles, alignment, tales, ui, audio"]
   game --> frame[frame] --> renderer[src/render/renderer.js] --> canvas[canvas]
   systems -. "draw(ctx)" .-> renderer
   pngs["art-src/hand/*.png"] --> bake[scripts/bake-hand.mjs] --> data[src/art/painters/hand-data.js]
