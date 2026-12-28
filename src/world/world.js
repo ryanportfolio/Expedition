@@ -39,6 +39,7 @@ export function createWorld({ w = 64, h = 64 } = {}) {
       world.h = map.h;
       world.seaLevel = map.seaLevel ?? 0;
       world.island = map.island ?? 0;
+      world.start = map.start ?? null; // how its villages begin (village setup)
       world.height = Uint8Array.from(map.height);
       world.ground = Uint8Array.from(map.ground);
       world.trees = (map.trees ?? []).map((t, n) => ({ ...t, n })); // n: which of the map's trees it is, for a saved game

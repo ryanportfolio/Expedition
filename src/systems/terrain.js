@@ -79,7 +79,7 @@ const SAMPLES = 30;
 
 export function create(game) {
   const { world, renderer } = game;
-  if (!hasMap(world)) world.loadMap(islandMap(0));
+  if (!hasMap(world)) world.loadMap(islandMap(game.island ?? 0));
   spawnRocks(world);
   let rocksFor = world.rocks; // the map rock list rock entities were last spawned for
   const syncRocks = () => {

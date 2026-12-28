@@ -705,6 +705,7 @@ export function create(game) {
   function dropHint(e) {
     if (overPanel()) return null;
     if (e.kind === 'villager') {
+      if (e.owner === 'player' && game.systems.voyage?.ship.over()) return { aboard: true };
       if (isWater(hand.x, hand.y)) return { drown: true };
       const to = e.owner === 'player' ? sim()?.dropPlace(e, hand.x, hand.y) : null;
       return to ? { job: to.job, place: to.place ?? null } : null;
@@ -727,6 +728,7 @@ export function create(game) {
     if (!list.length) return null;
     const { kind } = list[0], n = list.length > 1 ? `x${list.length}` : '';
     if (PILE_KINDS.has(kind)) return { text: String(Math.floor(list[0].amount ?? 1)), icon: getSprite(kind) };
+    if (d?.aboard) return { text: `${n} sail`.trim(), icon: null };
     if (d?.drown) return { text: `${n} drown`.trim(), icon: null, bad: true };
     const job = d?.job && JOB_TAG[d.job];
     if (job) return { text: `${n} ${job.text}`.trim(), icon: getSprite(...job.sprite) };

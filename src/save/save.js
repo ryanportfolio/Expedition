@@ -150,6 +150,8 @@ export function createSaves(game, store = null) {
       if (since < EVERY || (since < EVERY + PATIENCE && (game.systems.miracles.busy || game.systems.hand.state.held.length))) return false;
       return saves.now(seconds);
     },
+    /** Saves at the next look instead of in a minute. */
+    soon() { at = -EVERY; },
     /** While true nothing is saved (between two islands). */
     set quiet(v) { quiet = !!v; },
     get quiet() { return quiet; },

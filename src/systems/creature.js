@@ -1067,6 +1067,15 @@ export function create(game) {
     act = { ...quiet, key: 'dance', verb: 'wander', target: 'none', phase: 'walk', path: paths.pathTo(f, g) ?? [], pi: 0, hurry: true, until: time + seconds };
     return true;
   }
+  /** Keeps it at what it is doing now, or standing merrily, for another moment: something else moves it. */
+  function stay() {
+    if (!entity) return;
+    if (act?.key === 'play:villager') { act.phase = 'do'; act.t = Math.max(act.t, 0.5); return; }
+    abort('stay');
+    act = { key: 'play:villager', verb: 'play', target: 'villager', c: { target: null }, phase: 'do', path: [], pi: 0, t: 0.5, stage: 0, tries: 0, recorded: true, holdId: null, dest: null, from: null, look: T.recheck, step: 0 };
+  }
+  /** Lets it choose for itself again. */
+  function rest() { if (act) abort('rest'); review = null; wait = 0.8; }
   /** What it brings to a new island: its size. What it has learned stays in its brain. */
   const luggage = { get grown() { return grown; }, set grown(v) { grown = v; } };
 
@@ -1077,6 +1086,11 @@ export function create(game) {
     load,
     luggage,
     dance,
+    stay,
+    rest,
+    /** On its way to a dance, and at it. */
+    get coming() { return act?.key === 'dance'; },
+    get dancing() { return act?.key === 'play:villager'; },
     setup,
     debug,
     brain,

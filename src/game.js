@@ -14,7 +14,7 @@ import { createFxLayer } from './render/fx.js';
 import { createMotion } from './motion/motion.js';
 import { createScenery } from './scenery/scenery.js';
 import { createSettings } from './settings.js';
-import { createSaves } from './save/save.js';
+import { createSaves, capture, restore } from './save/save.js';
 import * as terrain from './systems/terrain.js';
 import * as village from './systems/village.js';
 import * as creature from './systems/creature.js';
@@ -36,7 +36,8 @@ function browserStore() {
 
 /** `store` keeps the player's settings and saved game: localStorage when there is a canvas; pass null to keep none
  * (scenarios do, so a run never depends on what someone saved in that browser). */
-export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null } = {}) {
+/** `island`: which of the islands the game opens on (src/world/islands.js). */
+export function createGame({ seed = 1, canvas = null, worldSize = 64, store = canvas ? browserStore() : null, island = 0 } = {}) {
   const events = createEvents();
   const world = createWorld({ w: worldSize, h: worldSize });
   const input = createInput(events);
@@ -49,7 +50,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   });
   const game = {
     world, events, input, display, camera, settings,
-    rng: createRng(seed),
+    rng: createRng(seed), island,
     clock: createClock(),
     renderer: null,
     fx: createFxLayer(),
@@ -131,5 +132,13 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   game.renderer = createRenderer(game);
   for (const name of SYSTEM_ORDER) game.systems[name] = MODULES[name].create(game);
   game.saves = createSaves(game, store);
+  /** Moves the game to island `n`: a new game is made there, prepare(it) puts in what comes along, and its
+   * state takes the place of this one's. */
+  game.moveTo = (n, prepare = () => {}) => {
+    const next = createGame({ seed: (Math.imul(game.rng.state, 31) + n) >>> 0, store: null, island: n });
+    next.systems.village.setup();
+    prepare(next);
+    restore(game, capture(next));
+  };
   return game;
 }

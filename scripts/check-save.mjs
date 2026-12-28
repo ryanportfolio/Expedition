@@ -113,7 +113,58 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   same(a, b, 'a feast is saved with every guest in place');
   run(a, 45); run(b, 45);
   same(a, b, 'and ends the same way');
-  check(b.systems.voyage.feast.state === null && people(b).every((v) => !(v.wait > 6)), 'after it everybody goes home');
+  const busy = new Set();
+  for (let i = 0; i < 20; i++) { run(b, 0.5); for (const v of people(b)) if (v.path || v.work) busy.add(v.id); }
+  check(b.systems.voyage.feast.state === null && busy.size >= people(b).length * 0.6, `after it people go back to what they were at (${busy.size} of ${people(b).length}, ${b.systems.voyage.feast.state?.phase})`);
+}
+
+// ---- the ship: built, boarded, saved half full, and sailed to the next island with everybody and everything
+{
+  const a = newGame(7), V = a.systems.voyage, cs = a.systems.creature;
+  run(a, 20);
+  a.state.screen = 'play';
+  a.state.won = true; a.state.belief = 1;
+  run(a, 1);
+  V.feast.clear();
+  run(a, 16);
+  check(V.ship.state?.phase === 'building', `after the feast people begin a ship by themselves (${V.ship.state?.phase})`);
+  for (let i = 0; i < 40 && !V.ship.state.hands.some((o) => o.step === 2); i++) run(a, 1);
+  check(V.ship.state.hands.some((o) => o.step === 2), 'carpenters hammer on the jetty');
+  let secs = 0;
+  while (V.ship.state.phase === 'building' && secs < 400) { run(a, 5); secs += 5; }
+  check(V.ship.state.phase === 'ready' && secs >= 60 && secs <= 260, `it is ready in a few minutes (${secs} s)`);
+  run(a, 20);
+  check(V.ship.state.phase === 'ready' && people(a).length > 20, 'and waits for as long as the player likes');
+  for (let i = 0; i < 4; i++) cs.brain.recordAction('water:field', cs.time);
+  for (let i = 0; i < 12; i++) { cs.brain.recordAction('water:field', cs.time); cs.brain.feedback('stroke', 1, cs.time); }
+  cs.luggage.grown = 30;
+  a.state.alignment = 0.5;
+  const liked = cs.brain.liking('water:field'), size = cs.state().size, before = people(a).length;
+  V.ship.call();
+  run(a, 12);
+  const b = createGame({ seed: 1 });
+  b.state.screen = 'play';
+  restore(b, JSON.parse(hash(a)));
+  same(a, b, `saved while boarding (${V.ship.state.aboard.length} aboard)`);
+  run(a, 4); run(b, 4);
+  same(a, b, 'and boarding goes on the same');
+  for (let i = 0; i < 80 && !V.atSea; i++) run(a, 1);
+  check(V.atSea && a.state.screen === 'crossing', 'it sails');
+  run(a, 1);
+  const aboard = V.ship.state.aboard.length;
+  check(aboard >= Math.min(20, before - 6), `with ${aboard} people of ${before}`);
+  check(a.world.island === 1 && !a.state.won && a.state.belief === 0, 'to the next island, which has not been won');
+  check(!a.saves.now(), 'nothing is saved at sea');
+  for (let i = 0; i < 70 && (V.atSea || a.state.scene); i++) run(a, 1);
+  check(people(a).length >= aboard && people(a).every((v) => a.systems.village.sim.paths.walkable(Math.floor(v.x), Math.floor(v.y))), `everybody is ashore on dry land (${people(a).length})`);
+  const g = cs.entity;
+  check(g && a.systems.village.sim.paths.walkable(Math.floor(g.x), Math.floor(g.y)), 'the giant too');
+  check(cs.brain.liking('water:field') === liked && liked > 0.1 && cs.state().size === size && size > 0, `it is as big and knows as much as before (${size}, ${liked.toFixed(2)})`);
+  check(Math.abs(a.state.alignment - 0.5) < 0.1, `and the world still thinks the same of the player (${a.state.alignment.toFixed(2)})`);
+  const c = createGame({ seed: 1 });
+  restore(c, JSON.parse(hash(a)));
+  run(a, 20); run(c, 20);
+  same(a, c, 'the new island saves and loads like the first');
 }
 
 // ---- the store

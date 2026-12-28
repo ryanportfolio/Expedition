@@ -70,6 +70,13 @@ export function createRenderer(game) {
         toView: (x, y, z = 0) => { const p = worldToScreen(x, y, z); return { vx: Math.round(p.sx - camX), vy: Math.round(p.sy - camY) }; },
         overlay: (fn) => overlays.push(fn),
       };
+      if (systems.voyage?.paint(ctx)) { // a picture in place of the world
+        overlays.length = 0;
+        systems.ui.draw(ctx);
+        for (const fn of overlays) fn(ctx);
+        display.present(view.image);
+        return ctx;
+      }
       view.data.fill(renderer.clearColor);
       for (const pass of terrainPasses) pass(ctx);
       list.clear();

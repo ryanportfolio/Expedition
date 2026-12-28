@@ -2,7 +2,7 @@
 // the real-time loop or hand control to a scenario (?scenario=<name>&seed=<n>).
 import { createGame } from './game.js';
 import { installDevHooks } from './dev/hooks.js';
-import { capture, restore } from './save/save.js';
+import { restore } from './save/save.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = Number(params.get('seed'));
@@ -73,11 +73,9 @@ function loadSave(data) {
     return false;
   }
 }
-/** A new game in place of whatever is there: made in a game of its own, then moved in like a save. */
+/** A new game in place of whatever is there. */
 function freshGame() {
-  const next = createGame({ seed, store: null });
-  next.systems.village.setup();
-  restore(game, capture(next));
+  game.moveTo(0);
   game.saved = null;
 }
 game.startOver = freshGame;

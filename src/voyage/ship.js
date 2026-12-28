@@ -1,0 +1,342 @@
+// The ship to the next island, from its keel to its landing.
+//
+//   building   people come down to the jetty by themselves, a few at a time, and hammer at it
+//   ready      the sail is set and glows. The player may take as long as they like: villagers set down on
+//              the ship go aboard, and a click on it, or the giant sent there, calls everybody
+//   boarding   people walk out along the jetty, the giant leaps over; another click calls it off
+//   leaving    it sails out while those who stay wave; then the view goes dark (crossing.js)
+//   arriving   the new island: it comes in, landing: giant and people go ashore, gone: it sails off
+//
+// People aboard are no longer in the world: `aboard` keeps what is worth keeping of each (KEPT). The sim
+// is only asked to walk them to the beach (send); the jetty and the deck are this module's.
+import { getSprite } from '../art/registry.js';
+import { glow } from '../miracles/paint.js';
+import { DECK, GIANT_AT, MAST_AT, beam } from '../art/painters/ship.js';
+import { spriteInView } from '../render/renderer.js';
+import { findHarbour, BERTH } from './harbour.js';
+
+const BUILD = 130; // seconds with enough hands
+const CREW = 4, SHIFT = 11; // carpenters at a time, and seconds each hammers before going home
+export const SEATS = 26; // settlers it takes
+const WALK = 1.7, GATE = 0.4; // tiles/s on the jetty, seconds between two setting foot on it
+const CALL_MAX = 50; // seconds of boarding after which it sails with those it has
+const LEAP = 0.95, OUT = 7, IN = 5; // seconds: the giant's leap, sailing out, coming in
+/** Fields of a villager that go along; ids among them are mended on landing. */
+const KEPT = ['name', 'age', 'sex', 'look', 'trait', 'hunger', 'mate', 'mum', 'dad', 'job'];
+const ID = -9600000;
+const WARM = [255, 214, 130];
+
+export function createShip(game, { onGone, onSail, onLanded }) {
+  const { world, camera, events } = game;
+  /** { phase, t, progress, off, hands: [{ id, slot, step, t }], aboard: [record], queue: [{ id, step }],
+   * gate, giant: null | 'called' | 'leap' | 'aboard' | 'down', leap: { t, x, y, z } } or null */
+  let s = null;
+
+  const sim = () => (game.systems.village?.ready ? game.systems.village.sim : null);
+  const giant = () => game.systems.creature?.entity ?? null;
+  const harbour = () => findHarbour(world);
+  const sea = () => world.seaLevel;
+  const spot = () => { const h = harbour(); return h && { x: h.x + BERTH.x + (s?.off ?? 0), y: h.y + BERTH.y }; };
+  const beach = (h) => ({ x: h.x + 0.5, y: h.y + 0.5, i: h.y * world.w + h.x });
+  const planks = () => sea() + 1.3; // height of the jetty's top
+  const stage = () => (s.progress >= 1 ? 4 : Math.floor(s.progress * 4));
+  const free = (v) => v.owner === 'player' && v.hp > 0 && !(v.dying > 0) && !v.held && !v.airborne && !v.migrant && !(v.flee > 0) && !v.inside;
+
+  // ---- people on the way out to it and back
+
+  /** Moves v toward (x, y) on the jetty; true once there. */
+  function step(v, x, y, dt) {
+    const dx = x - v.x, dy = y - v.y, d = Math.hypot(dx, dy), k = WALK * dt;
+    v.wait = 1; v.path = null; v.react = null;
+    v.pose = 'walk';
+    v.facing = (dx + dy >= 0 ? 's' : 'n') + (dx - dy >= 0 ? 'e' : 'w');
+    const h = harbour(), nx = d <= k ? x : v.x + (dx / d) * k, ny = d <= k ? y : v.y + (dy / d) * k;
+    world.move(v, nx, ny, nx > h.x + 0.9 ? planks() : world.heightAt(nx, ny));
+    return d <= k;
+  }
+  /** Sends v to the beach by the jetty. True on arrival, null when there is no way. */
+  function toBeach(v, o) {
+    const b = beach(harbour());
+    v.wait = 1;
+    if (v.path) return false;
+    if (Math.hypot(v.x - b.x, v.y - b.y) < 0.7) return true;
+    if (o.sent > 40) return null; // jobs being dealt stop them on the way: they are sent on, but not for ever
+    o.sent = (o.sent ?? 0) + 1;
+    return sim().send(v, b.i) ? false : null;
+  }
+  const letGo = (v) => { v.wait = 0; v.pose = 'idle'; };
+
+  function carpenters(dt) {
+    const h = harbour(), b = beach(h);
+    let busy = 0;
+    s.hands = s.hands.filter((o) => {
+      const v = world.get(o.id);
+      if (!v || !free(v)) return false;
+      if (o.step === 0) { const there = toBeach(v, o); if (there === null) { letGo(v); return false; } if (there) o.step = 1; return true; }
+      if (o.step === 1) { if (step(v, h.x + 1.3 + o.slot * 0.72, b.y, dt)) { o.step = 2; o.t = SHIFT * (0.8 + 0.1 * (o.id % 5)); } return true; }
+      if (o.step === 2) {
+        busy++;
+        v.wait = 1; v.react = null; v.pose = 'work'; v.facing = 'sw';
+        if ((o.t -= dt) <= 0) o.step = 3;
+        return true;
+      }
+      if (!step(v, b.x, b.y, dt)) return true;
+      letGo(v);
+      return false;
+    });
+    if (s.phase === 'building' && s.hands.length < CREW && (s.gate -= dt) <= 0) {
+      s.gate = 1.5;
+      const taken = new Set(s.hands.map((o) => o.slot)), slot = [0, 1, 2, 3].find((k) => !taken.has(k)), on = new Set(s.hands.map((o) => o.id));
+      const rank = (v) => Math.hypot(v.x - b.x, v.y - b.y) + (v.job === 'idle' ? 0 : v.job === 'builder' ? 6 : 14);
+      const v = world.query({ kind: 'villager', x: b.x, y: b.y, r: 40 }).filter((o) => free(o) && !o.byHand && !o.carry && o.job !== 'child' && !on.has(o.id)).sort((p, q) => rank(p) - rank(q) || p.id - q.id)[0];
+      if (v) s.hands.push({ id: v.id, slot, step: 0, t: 0 });
+    }
+    return busy;
+  }
+
+  // ---- aboard
+
+  const record = (v) => { const r = { was: v.id }; for (const k of KEPT) if (v[k] !== undefined && (v[k] === null || typeof v[k] !== 'object')) r[k] = v[k]; return r; };
+  function board(v) {
+    if (s.aboard.length >= SEATS) return false;
+    s.aboard.push(record(v));
+    world.remove(v.id);
+    events.emit('aboard', { x: v.x, y: v.y, count: s.aboard.length });
+    return true;
+  }
+  /** Puts one of those aboard back into the world at (x, y). */
+  function ashore(r, x, y, z) {
+    const v = sim().settle(x, y);
+    for (const k of KEPT) if (r[k] !== undefined && k !== 'job') v[k] = r[k];
+    if (r.job === 'child') v.job = 'child';
+    world.move(v, x, y, z);
+    v.was = r.was;
+    return v;
+  }
+  /** Families find each other again: who was whom, under the new ids. */
+  function mend(list) {
+    const now = new Map(list.map((v) => [v.was, v.id]));
+    for (const v of list) { for (const k of ['mate', 'mum', 'dad']) if (v[k] != null) v[k] = now.get(v[k]) ?? null; delete v.was; }
+  }
+
+  function call() {
+    const b = beach(harbour()), n = SEATS - s.aboard.length;
+    s.phase = 'boarding'; s.t = 0; s.gate = 0;
+    s.queue = world.query({ kind: 'villager' }).filter(free).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y) || p.id - q.id).slice(0, n).map((v) => ({ id: v.id, step: 0 }));
+    s.giant = 'called';
+    if (giant()) game.systems.creature.dance(b.x, b.y, 90); else s.giant = 'aboard';
+    events.emit('ship-call', { x: b.x, y: b.y });
+  }
+  function callOff() {
+    const h = harbour(), b = beach(h), back = s.aboard.splice(0);
+    mend(back.map((r, k) => ashore(r, h.x + 1 + (k % 6) * 0.4, b.y, planks())));
+    for (const v of world.query({ kind: 'villager', x: h.x + 2, y: b.y, r: 3 })) if (v.x > h.x + 0.95 && v.y < h.y + 1) s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 }); // off the jetty again
+    if (s.giant === 'aboard' || s.giant === 'leap') setDown();
+    s.queue = []; s.giant = null; s.phase = 'ready'; s.t = 0;
+  }
+  function setDown() {
+    const g = giant(), b = beach(harbour());
+    if (!g) return;
+    g.sortDepth = undefined;
+    world.move(g, b.x, b.y, world.heightAt(b.x, b.y));
+    game.systems.creature.rest();
+  }
+
+  function people(dt) {
+    const h = harbour(), b = beach(h);
+    s.gate -= dt;
+    s.queue = s.queue.filter((o) => {
+      const v = world.get(o.id);
+      if (!v || !(v.hp > 0) || v.held || v.airborne) return false;
+      if (o.step === 0) {
+        const there = toBeach(v, o);
+        if (there === null) { letGo(v); return false; }
+        if (there && s.gate <= 0) { o.step = 1; s.gate = GATE; }
+        return true;
+      }
+      if (!step(v, h.x + 3.5, b.y, dt)) return true;
+      if (!board(v)) s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 });
+      return false;
+    });
+  }
+  /** The giant's leap from where it stands to `to`, in an arc. True once it is over. */
+  function leap(dt, to) {
+    const g = giant();
+    if (!g) return true;
+    s.leap.t += dt;
+    const k = Math.min(1, s.leap.t / LEAP), f = s.leap;
+    world.move(g, f.x + (to.x - f.x) * k, f.y + (to.y - f.y) * k, f.z + (to.z - f.z) * k + 7 * 4 * k * (1 - k));
+    game.systems.creature.stay();
+    if (k < 1) return false;
+    s.rock = 1;
+    game.motion.shake(1.6, to.x, to.y, to.z);
+    events.emit('landed', { entityId: g.id, speed: 7, kind: 'creature', x: to.x, y: to.y, z: to.z, water: false, by: 'ship' });
+    return true;
+  }
+  const seat = () => { const p = spot(); return { x: p.x + GIANT_AT, y: p.y, z: sea() + (DECK + bob()) / 8 }; };
+  function rides() {
+    const g = giant(), p = seat();
+    if (!g) return;
+    world.move(g, p.x, p.y, p.z);
+    g.sortDepth = depth() + 0.03;
+    game.systems.creature.stay();
+  }
+  const depth = () => { const p = spot(); return p.x + p.y; };
+  /** Px the hull stands higher or lower on the swell now. */
+  const bob = () => Math.round(Math.sin(game.clock.time * 1.3) * 0.8 + (s?.rock ?? 0) * 3 * Math.sin(game.clock.time * 11));
+
+  // ---- the pointer on it
+
+  const look = () => { const a = game.state.alignment ?? 0; return a > 0.25 ? 'kind' : a < -0.25 ? 'cruel' : 'calm'; };
+  const near = { at: -1, k: false };
+  /** Is view px (sx, sy) on the ship as drawn? */
+  function hit(sx, sy) {
+    const p = s && spot();
+    if (!p) return false;
+    const v = camera.worldToView(p.x, p.y, sea() + bob() / 8);
+    return [ship(), hull()].some((q) => { const x = sx - v.sx + q.ax, y = sy - v.sy + q.ay; return x >= 0 && y >= 0 && x < q.w && y < q.h && q.data[y * q.w + x] !== 0; });
+  }
+  const waiting = () => s?.phase === 'ready' || s?.phase === 'boarding';
+  function over() {
+    if (!waiting() || !game.input.pointer.inside) return false;
+    if (near.at !== game.clock.ticks) { near.at = game.clock.ticks; near.k = hit(game.input.pointer.sx, game.input.pointer.sy); }
+    return near.k;
+  }
+  const flap = () => (game.motion.reduced ? 1 : Math.floor(game.clock.time * 2.2) % 3);
+  const ship = () => getSprite('ship', stage() >= 3 ? { stage: stage(), sail: stage() === 4 && s.phase !== 'landing', mark: look(), flap: flap() } : { stage: stage() });
+  const hull = () => getSprite('ship-near', { stage: stage() > 1 ? 4 : stage() });
+
+  let pressed = false;
+  events.on('pointer-down', ({ button }) => {
+    pressed = button === 0 && waiting() && !game.state.uiCapture && !game.systems.hand.state.held.length && hit(game.input.pointer.sx, game.input.pointer.sy);
+  });
+  events.on('pointer-up', ({ button }) => {
+    if (button !== 0 || !pressed) return;
+    pressed = false;
+    if (!waiting() || !hit(game.input.pointer.sx, game.input.pointer.sy)) return;
+    if (s.phase === 'ready') call(); else if (s.t > 1) callOff();
+  });
+  events.on('tether', ({ x, y } = {}) => {
+    const p = s?.phase === 'ready' ? spot() : null;
+    if (p && (Math.hypot(x - p.x, y - p.y) < 4.5 || over())) call();
+  });
+  events.on('release', ({ entityId, by } = {}) => {
+    if (by || !waiting()) return;
+    const v = world.get(entityId);
+    if (v?.kind === 'villager' && v.owner === 'player' && v.hp > 0 && (near.at = -1, over())) board(v);
+  });
+
+  // ---- drawing
+
+  const items = Array.from({ length: SEATS + 2 }, (_, k) => ({ id: ID - k, x: 0, y: 0, z: 0, sprite: null, sortDepth: 0, flipX: false }));
+  // places on the deck: along both rails, clear of the giant astern and of the sail
+  const SPOTS = [];
+  for (const u of [2.9, 2.2, 0.6, 0, -0.5]) for (const k of [0.62, -0.6, 0.1]) if (!(u === 0 && k === 0.1) && !(u === 0.6 && k !== 0.62)) SPOTS.push([u, k * beam(u)]);
+  for (const u of [-3.5, -0.9, -1.1]) for (const k of [0.75, -0.8]) SPOTS.push([u, k * beam(u)]);
+
+  function draw(ctx) {
+    if (!s || !harbour()) return;
+    const p = spot(), z = sea() + bob() / 8, D = depth(), probe = items[0];
+    Object.assign(probe, { x: p.x, y: p.y, z, sprite: ship(), sortDepth: D });
+    if (!spriteInView(probe, ctx.camX, ctx.camY, ctx.w, ctx.h, 40)) return;
+    ctx.list.push(probe);
+    Object.assign(items[1], { x: p.x, y: p.y, z, sprite: hull(), sortDepth: D + 0.9 });
+    ctx.list.push(items[1]);
+    s.aboard.slice(0, SPOTS.length).forEach((r, k) => {
+      const [u, v] = SPOTS[k], it = items[k + 2], wave = s.phase === 'leaving' && s.t < 6 && (k + Math.floor(s.t * 1.5)) % 3 === 0;
+      Object.assign(it, { x: p.x + u, y: p.y + v, z: z + DECK / 8, sortDepth: D + 0.05 + (u + v + 6) * 0.01, sprite: getSprite('villager', { job: r.job === 'child' ? 'child' : 'idle', pose: wave ? 'wave' : 'idle', frame: wave ? Math.floor(s.t * 7) & 3 : 0, facing: (k * 7) % 3 ? 'sw' : 'se', owner: 'player', glow: false }) });
+      ctx.list.push(it);
+    });
+    const c = ctx.toView(p.x + MAST_AT, p.y, z), W = ctx.w, H = ctx.h;
+    if (s.phase === 'ready' || s.phase === 'boarding') { // the sail glows, and glints run over it
+      const k = game.motion.reduced ? 0.7 : 0.6 + 0.4 * Math.sin(game.clock.time * 2), hot = over() ? 1.5 : 1;
+      ctx.list.push({ id: ID - 90, x: p.x, y: p.y, z, sortDepth: D + 0.02, draw: (q) => { glow(q, c.vx + 5, c.vy - 74, 42, 46, (WARM[0] * 0.52 * k * hot) | 0, (WARM[1] * 0.42 * k * hot) | 0, (WARM[2] * 0.24 * k * hot) | 0); } });
+      ctx.list.push({ id: ID - 91, x: p.x, y: p.y, z, sortDepth: D + 0.95, draw: (q) => {
+        for (let i = 0; i < 5; i++) {
+          const beat = game.clock.time * 0.5 + i * 0.37, t = beat % 1, n = Math.floor(beat) * 7 + i * 13, x = c.vx - 26 + ((n * 17) % 60), y = c.vy - 108 + ((n * 29) % 62);
+          if (t < 0.3 && x > 2 && y > 2 && x < W - 3 && y < H - 3) q.blit(getSprite('glint', { f: Math.floor(t * 10) }), x, y);
+        }
+      } });
+    }
+    for (const x of [-3.2, 3.4]) ctx.list.push({ id: ID - 92 + x, x: p.x, y: p.y, z, sortDepth: D + 0.96, draw: (q) => { const l = q.toView(p.x + x, p.y + (x < 0 ? 0.6 : 0.2), z + 3.4), n = game.renderer.light.now.lamps; if (n > 0.05 && stage() >= 3) glow(q, l.vx, l.vy, 16, 13, (120 * n) | 0, (76 * n) | 0, (24 * n) | 0); } }); // lamps at both ends
+  }
+
+  // ---- the course of things
+
+  const api = {
+    get state() { return s; },
+    get waiting() { return waiting(); },
+    over,
+    spot,
+    /** Lays the keel. False where there is no harbour. */
+    begin() {
+      if (s || !harbour()) return false;
+      s = { phase: 'building', t: 0, progress: 0, off: 0, hands: [], aboard: [], queue: [], gate: 0, giant: null, leap: null, rock: 0 };
+      events.emit('ship-begin', spot());
+      return true;
+    },
+    call() { if (s?.phase === 'ready') call(); },
+    /** Comes in to a new island with `aboard` and the giant on deck. */
+    arrive(aboard) {
+      s = { phase: 'arriving', t: 0, progress: 1, off: 11, hands: [], aboard, queue: [], gate: 0, giant: giant() ? 'aboard' : 'down', leap: null, rock: 0, landed: [] };
+    },
+    clear() { if (s && giant()) giant().sortDepth = undefined; s = null; },
+    save: () => s,
+    load(v) { s = v; },
+    /** What the panels show of it: { progress, ready, aboard } or null. */
+    view: () => (s && ['building', 'ready', 'boarding'].includes(s.phase) ? { progress: Math.floor(s.progress * 100) / 100, ready: s.phase !== 'building', aboard: s.aboard.length, seats: SEATS } : null),
+
+    update(dt) {
+      if (!s || !sim() || !harbour()) return;
+      s.t += dt;
+      if (s.rock > 0) s.rock = Math.max(0, s.rock - dt * 1.4);
+      const was = stage(), busy = carpenters(dt);
+      if (s.phase === 'building') {
+        // it gets there even if nobody can come, only slowly
+        s.progress = Math.min(1, s.progress + (dt / BUILD) * (0.3 + 0.7 * Math.min(1, busy / 3)));
+        if (stage() !== was) { const p = spot(); game.motion.dust?.(p.x - 2, p.y + 1, sea(), { n: 6 }); events.emit('ship-stage', { stage: stage(), ...p }); }
+        if (s.progress >= 1) { s.phase = 'ready'; s.t = 0; events.emit('ship-ready', spot()); }
+      } else if (s.phase === 'boarding') {
+        people(dt);
+        const g = giant(), b = beach(harbour());
+        if (s.giant === 'called' && g && ((Math.hypot(g.x - b.x, g.y - b.y) < 2.4 && game.systems.creature.dancing) || s.t > CALL_MAX - 3)) { s.giant = 'leap'; s.leap = { t: 0, x: g.x, y: g.y, z: g.z }; }
+        else if (s.giant === 'leap') { g.sortDepth = depth() + 0.95; if (leap(dt, seat())) s.giant = 'aboard'; }
+        else if (s.giant === 'called' && g && !game.systems.creature.dancing && !game.systems.creature.coming && Math.floor(s.t) !== Math.floor(s.t - dt)) game.systems.creature.dance(b.x, b.y, 90);
+        if (s.giant === 'aboard') rides();
+        if (s.giant === 'aboard' && (!s.queue.length || s.t > CALL_MAX) && s.t > 3) {
+          for (const o of s.queue) { const v = world.get(o.id); if (v && o.step) s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 }); else if (v) letGo(v); }
+          s.queue = []; s.phase = 'leaving'; s.t = 0;
+          const p = spot();
+          for (const v of world.query({ kind: 'villager', x: p.x, y: p.y, r: 20 })) if (free(v)) sim().feel(v, p.x + 6, p.y, [['wave', 5 + (v.id % 4) * 0.5, v.id % 3 ? null : 'heart']], (v.id % 7) * 0.15);
+          onSail();
+        }
+      } else if (s.phase === 'leaving') {
+        s.off = s.t < 1 ? 0 : 0.24 * (s.t - 1) ** 2;
+        rides();
+        if (s.t >= OUT) onGone(s.aboard);
+      } else if (s.phase === 'arriving') {
+        const k = Math.min(1, s.t / IN);
+        s.off = 11 * (1 - k) ** 2;
+        rides();
+        if (k >= 1) { s.phase = 'landing'; s.t = 0; }
+      } else if (s.phase === 'landing') {
+        const h = harbour(), b = beach(h), g = giant();
+        if (s.giant === 'aboard' && s.t > 0.5) { s.giant = 'leap'; s.leap = { t: 0, x: g.x, y: g.y, z: g.z }; g.sortDepth = undefined; }
+        else if (s.giant === 'aboard') rides();
+        else if (s.giant === 'leap' && leap(dt, { x: b.x - 1, y: b.y, z: world.heightAt(b.x - 1, b.y) })) { s.giant = 'down'; game.systems.creature.rest(); }
+        if (s.giant === 'down' && s.aboard.length && (s.gate -= dt) <= 0) {
+          s.gate = GATE;
+          const v = ashore(s.aboard.shift(), h.x + 3.5, b.y, planks());
+          s.landed.push(v.id);
+          s.hands.push({ id: v.id, slot: 9, step: 3, t: 0 });
+        }
+        if (s.giant === 'down' && !s.aboard.length && !s.hands.length) { mend(s.landed.map((id) => world.get(id)).filter(Boolean)); s.phase = 'gone'; s.t = 0; onLanded(); }
+      } else if (s.phase === 'gone') {
+        s.off = 0.2 * s.t * s.t;
+        if (s.off > 26) s = null;
+      }
+    },
+    draw,
+  };
+  return api;
+}

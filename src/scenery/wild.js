@@ -13,6 +13,7 @@ import { hash01 } from '../terrain/noise.js';
 import { GROUND, surfaceHeights } from '../terrain/cache.js';
 import { COVER } from '../world/island.js';
 import { swaySprite } from '../motion/sprite-fx.js';
+import { findHarbour, JETTY } from '../voyage/harbour.js';
 
 const VIEW_PAD = 60; // px round the view inside which things are drawn
 const FIRST_ID = -4000000;
@@ -98,24 +99,21 @@ export function createWild(game, motes) {
     if (items.length) marks.push({ x: items[0].x, y: items[0].y, r: 0, items });
   }
 
-  /** A jetty with a boat at it, where the beach by the player's village has open water in front. */
+  /** A jetty with a boat at it, where the beach by the player's village has open water in front. The
+   * boat makes room once a ship lies there (src/voyage/ship.js). */
   function jetty(world) {
-    const { ground, w, seaLevel } = world, v = world.sites?.village;
-    if (!v) return;
-    let best = null;
-    for (let y = v.y - 1; y <= v.y + 9; y++) for (let x = v.x; x < v.x + 24; x++) {
-      if (ground[y * w + x] !== GROUND.SAND || ground[y * w + x + 1] > GROUND.SHALLOW) continue;
-      let open = true;
-      for (let k = 1; k <= 5; k++) for (let q = -1; q <= 2; q++) if (k > 1 || q === 0) open &&= ground[(y + q) * w + x + k] <= GROUND.SHALLOW;
-      if (open && (!best || x + Math.abs(y - v.y) < best.x + Math.abs(best.y - v.y))) best = { x, y };
-      break;
-    }
+    const { seaLevel } = world, best = findHarbour(world);
     if (!best) return;
-    const boat = item(best.x + 3, best.y + 1.7, seaLevel, 'wild-boat', {});
-    marks.push({
-      x: best.x + 2, y: best.y + 0.5, r: 2, items: [item(best.x + 0.7, best.y + 0.35, seaLevel + 1, 'wild-jetty', {}, { sortDepth: best.x + best.y + 2.2 }), boat],
-      update() { boat.z = seaLevel + (Math.sin(time * 1.5) > 0.2 ? 0.125 : 0); boat.x = best.x + 3 + 0.05 * Math.sin(time * 0.6); },
-    });
+    const boat = item(best.x + 3, best.y + 1.7, seaLevel, 'wild-boat', {}), planks = item(best.x + JETTY.x, best.y + JETTY.y, seaLevel + 1, 'wild-jetty', {}, { sortDepth: best.x + best.y + 0.6 });
+    const both = [planks, boat], alone = [planks];
+    const mark = {
+      x: best.x + 2, y: best.y + 0.5, r: 2, items: both,
+      update() {
+        mark.items = game.systems.voyage?.ship.state ? alone : both;
+        boat.z = seaLevel + (Math.sin(time * 1.5) > 0.2 ? 0.125 : 0); boat.x = best.x + 3 + 0.05 * Math.sin(time * 0.6);
+      },
+    };
+    marks.push(mark);
   }
 
   // ---- landmarks: { x, y, r (tiles within which the hand is near), items, update(dt, near, m) }

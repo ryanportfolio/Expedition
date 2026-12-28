@@ -502,12 +502,13 @@ export function createVillageSim(game) {
         Object.assign(v, save);
         if (c) v.temple = place('temple', c.tx, c.ty);
       }
-      for (const [type, pref] of START_LAYOUT[owner]) {
+      const plan = world.start?.[owner] ?? {}; // an island may begin its villages in its own way
+      for (const [type, pref] of plan.layout ?? START_LAYOUT[owner]) {
         const c = findSpot(type, owner, pref, { setup: true, margin: 1 }) ?? findSpot(type, owner, pref, { setup: true });
         if (c) place(type, c.tx, c.ty);
       }
       const st = own(owner, 'store')[0];
-      if (st) { st.wood = T.startWood[owner]; st.grain = T.startGrain[owner]; st.ore = T.startOre[owner]; }
+      if (st) { st.wood = plan.wood ?? T.startWood[owner]; st.grain = plan.grain ?? T.startGrain[owner]; st.ore = plan.ore ?? T.startOre[owner]; }
       // Villagers on free walkable tiles nearest the centre.
       const tiles = [];
       for (let ty = Math.floor(v.cy) - 4; ty <= Math.floor(v.cy) + 4; ty++)
@@ -515,7 +516,7 @@ export function createVillageSim(game) {
           if (paths.walkable(tx, ty) && !own(owner).some((b) => b !== v.temple && rectDist(b, tx + 0.5, ty + 0.5) === 0))
             tiles.push({ tx, ty, d: Math.hypot(tx + 0.5 - v.cx, ty + 0.5 - v.cy) });
       tiles.sort((a, b) => a.d - b.d || a.ty - b.ty || a.tx - b.tx);
-      for (let i = 0; i < T.startPop[owner] && tiles.length; i++) {
+      for (let i = 0; i < (plan.pop ?? T.startPop[owner]) && tiles.length; i++) {
         const t = tiles.splice(game.rng.int(Math.min(tiles.length, 6)), 1)[0];
         spawnVillager(owner, t.tx + 0.5, t.ty + 0.5);
       }
@@ -1776,6 +1777,8 @@ export function createVillageSim(game) {
     /** For a scene (src/voyage/): what a villager is made to feel (react.js), and send(v, tile), which
      * walks v to a tile; the job waits as long as v.wait is kept above 0. False when there is no way. */
     feel: feelings.feel,
+    /** A new villager of the player's at (x, y): somebody coming ashore. */
+    settle: (x, y) => spawnVillager('player', x, y),
     send(v, tile) {
       dropCarry(v);
       v.work = null; v.react = null; v.path = null;

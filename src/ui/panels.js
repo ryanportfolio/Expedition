@@ -3,7 +3,7 @@
 // from a view model (built in src/systems/ui.js) into the interface layer; functions return what they
 // drew so checks can compare the frame with the state.
 import { getSprite } from '../art/registry.js';
-import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, faded } from './theme.js';
+import { PAPER, INK, CLAY, GREEN, RED, GOLD, LINE, px, rect, round, disc, text, textWidth, wrap, paper, ribbon, tile, bar, knob, icon, iconSize, picture, thumb, halved, faded } from './theme.js';
 import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES as BAR, barFill, signedFill, beliefFill, pct, short } from './layout.js';
 import { priceOf, BUILD_KINDS } from './build.js';
 import { MIRACLES } from '../miracles/tuning.js';
@@ -53,6 +53,7 @@ export function drawWant(c, r, w, hot) {
  * two towns' splendour, the slow road. */
 export function drawGoal(c, r, v) {
   paper(c, r);
+  if (v.ship) return drawShip(c, r, v.ship);
   ribbon(c, v.won ? 'Their people are yours' : r.w < 140 ? 'Win them over' : 'Win over their people', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
   picture(c, getSprite('house', { owner: 'rival', stage: 'done' }), r.x - 14, r.y - 2, [9, 0, 41, 22]);
   const label = `${pct(v.belief)}%`, lw = 25;
@@ -71,6 +72,19 @@ export function drawGoal(c, r, v) {
     text(c, r.w < 150 ? `: ${theirs}` : `Them ${theirs}`, r.x + r.w - 9, y, ahead ? INK[3] : INK[1], { align: 'r' });
   }
   return { rect: b, ...f };
+}
+
+/** The next goal once they are won: the ship, how far along it is, and who is aboard. */
+function drawShip(c, r, s) {
+  ribbon(c, s.ready ? 'Ready to sail' : 'A ship', r.x + (r.w >> 1) + 6, r.y - 6, { align: 'c' });
+  const sp = getSprite('ship', { stage: 4, sail: true, mark: 'calm', flap: 1 });
+  thumb(c, halved(sp), { x: r.x - 17, y: r.y - 10, w: 48, h: 44 });
+  const b = { x: r.x + GOAL.bar.x, y: r.y + GOAL.bar.y, w: r.w - GOAL.bar.x - 14, h: GOAL.bar.h }, fill = barFill(s.progress, 1, b.w);
+  bar(c, b, [[fill, s.ready ? GOLD : GREEN]]);
+  if (s.ready) for (let i = 0, n = Math.min(13, s.seats >> 1), w = Math.floor(b.w / n); i < n; i++) { // a place for every two
+    if (s.aboard > i * 2) icon(c, 'person', b.x + i * w, r.y + 20); else round(c, b.x + i * w + 2, r.y + 23, 3, 3, 1, PAPER[3]);
+  }
+  return { rect: b, fill, impress: fill, scare: 0 };
 }
 
 export function drawButton(c, r, name, hot) {
@@ -204,7 +218,7 @@ export function drawAdvice(c, who, a, hot) {
   icon(c, 'close', a.close.x + 3, a.close.y + 3);
 }
 
-const EDGE_LABEL = { rival: 'Their village', home: 'Your village' };
+const EDGE_LABEL = { rival: 'Their village', home: 'Your village', ship: 'Your ship' };
 export function edgeRect(L, side, who, row = 0) {
   const w = textWidth(EDGE_LABEL[who]) + 46;
   return { x: side === 'left' ? MARGIN : L.W - MARGIN - w, y: L.edgeY + row * (EDGE.h + GAP_EDGE), w, h: EDGE.h };
@@ -214,7 +228,8 @@ export function drawEdge(c, r, side, who, hot) {
   paper(c, r, { rule: false });
   if (hot) round(c, r.x + 2, r.y + 2, r.w - 4, r.h - 5, 3, PAPER[4]);
   const x = side === 'left' ? r.x + 13 : r.x + 5;
-  picture(c, getSprite('house', { owner: who === 'rival' ? 'rival' : 'player', stage: 'done', ...(who === 'home' ? { look: 1 } : {}) }), x, r.y + 3, who === 'rival' ? [19, 0, 20, 14] : [10, 7, 20, 14]);
+  if (who === 'ship') picture(c, getSprite('ship', { stage: 4, sail: true, mark: 'calm', flap: 1 }), x, r.y + 2, [104, 56, 20, 16]);
+  else picture(c, getSprite('house', { owner: who === 'rival' ? 'rival' : 'player', stage: 'done', ...(who === 'home' ? { look: 1 } : {}) }), x, r.y + 3, who === 'rival' ? [19, 0, 20, 14] : [10, 7, 20, 14]);
   text(c, EDGE_LABEL[who], x + 23, r.y + 6, INK[1]);
   icon(c, side, side === 'left' ? r.x + 5 : r.x + r.w - 9, r.y + 6);
 }

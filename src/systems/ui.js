@@ -95,6 +95,7 @@ export function create(game) {
   let banner = null, banners = []; // { title, text, until }, and those waiting their turn
   let size = 0; // SIZES reached
   let tray = false;
+  let arrival = null; // name of the island just reached, until everybody is ashore
   let sure = false; // the title's New button has been pressed once
   const read = { lamb: { id: null, since: 0 }, crow: { id: null, since: 0 } }; // the line each advisor shows, and since when
   const build = { kind: null, placed: [], lastTry: null };
@@ -155,7 +156,9 @@ export function create(game) {
     if (!stats || time - statsAt >= STATS_EVERY || time < statsAt) { stats = village()?.stats?.()?.player ?? null; statsAt = time; }
     return stats ?? { population: 0, cap: 0, grain: 0, wood: 0, ore: 0 };
   }
+  const shipView = () => game.systems.voyage?.ship.view() ?? null;
   const site = (who) => {
+    if (who === 'ship') return game.systems.voyage.ship.spot();
     const s = who === 'rival' ? game.world.sites?.rival : game.world.sites?.temple;
     return s && Number.isFinite(s.x) ? { x: s.x + 0.5, y: s.y + 0.5 } : null;
   };
@@ -179,7 +182,7 @@ export function create(game) {
     L.edges = [];
     if (playing()) {
       const rows = { left: 0, right: 0 };
-      for (const who of ['rival', 'home']) {
+      for (const who of [st.won ? (shipView() ? 'ship' : null) : 'rival', 'home'].filter(Boolean)) {
         const side = sideOf(who);
         if (side) L.edges.push({ who, side, rect: P.edgeRect(L, side, who, rows[side]++) });
       }
@@ -244,7 +247,7 @@ export function create(game) {
 
   function capture() {
     if (pinned != null) return pinned;
-    if (st.screen === 'title') return true;
+    if (st.screen === 'title' || st.screen === 'crossing') return true;
     if (!playing()) return false;
     return !!(menu || build.kind) || overPanel();
   }
@@ -286,12 +289,14 @@ export function create(game) {
     return !!menu;
   }
   events.on('village-converted', () => { cancelBuild(); tray = false; });
+  events.on('island-reached', ({ name }) => { arrival = name; });
+  events.on('landed-ashore', () => { if (arrival) proclaim(arrival, ''); arrival = null; });
   events.on('feast-over', ({ how }) => proclaim(WIN_LINE[how === 'scare' ? 'scare' : 'impress'], ''));
   /** A moment worth a banner; two at once take turns. */
   function proclaim(title, text) { banners.push({ title, text }); }
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
   function travel(who) {
-    const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? site(who === 'rival' ? 'rival' : 'home');
+    const e = who === 'giant' ? creatureSys()?.entity : null, s = e ?? site(who === 'rival' || who === 'ship' ? who : 'home');
     if (s) camera.glideTo?.(s.x, s.y, e?.z ?? game.world.heightAt(s.x, s.y));
   }
 
@@ -420,7 +425,7 @@ export function create(game) {
     else if (what === 'sound') game.systems.audio?.toggleMute?.();
     else if (what === 'hide') guide.dismiss(arg);
     else if (what === 'go') travel(arg);
-    else if (what === 'goal') travel('rival');
+    else if (what === 'goal') travel(shipView() ? 'ship' : 'rival');
     else if (what === 'giant') travel('giant');
     else if (what === 'build') pickBuild(arg);
     else if (what === 'tray') { tray = !tray; if (!tray) cancelBuild(); }
@@ -510,7 +515,8 @@ export function create(game) {
       return { title: 'Your village', text: `${n.population} people, ${n.cap} beds. ${seen}` };
     }
     if (what === 'goal' || arg === 'rival') {
-      if (st.won) return { title: 'Their village', text: 'It is yours. Play on as you like.' };
+      if (shipView()) return { title: 'Your ship', text: shipView().ready ? 'Click it to sail. No hurry.' : '' };
+      if (st.won) return null;
       const s = game.systems.alignment?.state?.() ?? {}, im = s.mix?.impress ?? 0, sc = s.mix?.scare ?? 0;
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
       const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? 'Your town is finer. They keep coming.' : 'Amaze them, scare them, or build a finer town.') : '';
@@ -618,7 +624,7 @@ export function create(game) {
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: st.powerCap ?? VILLAGE.powerCap ?? 100, costs: costs(),
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
-      fading: !!al.fading, won: st.won === true,
+      fading: !!al.fading, won: st.won === true, ship: shipView(),
       giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };
