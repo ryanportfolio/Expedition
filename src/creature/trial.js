@@ -350,9 +350,9 @@ export async function creatureTrial(game, h) {
     // ---- its lean after this training, drawn through its own LUT and the sprite's lean step
     {
       cs.draw();
-      const st = cs.state(), lean = st.lean, step = lean >= 0.25 ? 1 : lean <= -0.25 ? -1 : 0;
-      h.assert(Math.abs(lean - Math.max(-1, Math.min(1, CREATURE.alignLean * (game.state.alignment ?? 0) + CREATURE.brainLean * brain.alignmentLean()))) < 1e-9, `its lean follows the player and its training (${lean.toFixed(3)})`);
-      h.assert(cs.entity.lut === makeLut(lean) && st.leanStep === step && cs.entity.sprite === getSprite('creature', { pose: st.pose, frame: st.frame, facing: st.facing, lean: step, size: st.size, load: st.load }),
+      const st = cs.state(), lean = st.lean, step = st.leanStep;
+      h.assert(step === cs.soul.look && Math.abs(step) <= 5, `its look is a step from -5 to 5 (${step})`);
+      h.assert(cs.entity.lut === makeLut(lean) && st.leanStep === step && cs.entity.sprite === getSprite('creature', { pose: st.pose, frame: st.frame, facing: st.facing, lean: step, size: st.size, load: st.load, ...st.extras }),
         `drawn with getSprite('creature', { pose, frame, facing, lean ${step} }) and makeLut(${lean.toFixed(3)})`);
       h.log('lean', lean.toFixed(3), JSON.stringify(brain.table().aggregates));
       await shot('lean');

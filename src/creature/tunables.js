@@ -4,13 +4,17 @@ export const CREATURE = {
   maxStep: 2, // largest tile height change one step may cross (villagers: 1)
   hurry: 1.4, // times that when the player has sent it somewhere, or for a fire (never while weak)
   helloTime: 1.6, // seconds it waves when it first arrives
-  thinkTime: 0.8, // seconds it stands and looks at what it has chosen before it sets off
+  thinkTime: 1.1, // seconds it stands before it sets off: it looks at what it has chosen, then up goes the tool
+  proudTime: 0.8, // seconds of being pleased with itself after a deed, before it looks to the player
+  // What it is a master of (praised for it often enough: src/creature/soul.js), it does this much quicker and better.
+  skill: { pace: 1.5, walk: 1.2, build: 1.6, grow: 1.5, load: 1.6 },
+  dawn: [0.36, 0.52], // share of the day in which the habit of watering at sunrise holds
   decisionInterval: 0.6, // seconds of idle between finishing one action and choosing the next
   // After a deed it looks to the player: what they do now is about that deed. It waits longer, up to
   // reviewMax, while the hand is over it (reviewSide px to either side, reviewUp px up from its feet),
   // then once it is told, for toldTime.
-  reviewTime: 2.6,
-  reviewMax: 6,
+  reviewTime: 3.4,
+  reviewMax: 7,
   reviewSide: 48,
   reviewUp: 110,
   toldTime: 1.3,
@@ -76,7 +80,7 @@ export const CREATURE = {
   throwTries: 12, // directions tried for a safe landing before it puts the thing back
   // How much each job is worth to the village now, added to the choice score (needs reach about 1).
   // A trip costs tripCost per tile, up to tripMax.
-  use: { fire: 3, treeFire: 2.4, bed: 2, build: 1.3, site: 1.1, waterHungry: 0.95, water: 0.65, waterPlenty: 0.35, wood: 0.8, ore: 0.45, orderRough: 0.2, orderKind: 0.3, goHome: 0.3 },
+  use: { fire: 3, treeFire: 2.4, bed: 2, build: 1.3, site: 1.1, waterHungry: 0.95, water: 0.65, waterPlenty: 0.35, waterDawn: 1.25, wood: 0.8, ore: 0.45, orderRough: 0.2, orderKind: 0.3, goHome: 0.3 },
   tripCost: 0.01,
   tripMax: 0.4,
   // Above needStart a pressing need (hunger with food on offer, or fatigue) takes up to needCut of a

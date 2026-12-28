@@ -40,7 +40,12 @@
 // Events emitted: act { actor: 'creature', verb, target, weight, x, y }; release and landed for
 // what it throws (so the village treats a thrown villager as airborne). update(dt) never touches the
 // DOM; draw(ctx) only picks the sprite and LUT, and draws the bed and the notes that float over it.
-// Also emitted: giant-deed { key, x, y } when it turns to the player for a word, giant-lesson { key, kind,
+//
+// Next to its work it has a life of its own (whims, src/creature/whims.js) and a memory of what it has been
+// praised for (src/creature/soul.js): an act praised three times it does with a flourish, quicker and better,
+// and it makes up habits. How it looks follows the way the player rules, a step at a time over minutes.
+// Also emitted: giant-skill { key }, giant-habit { habit }, giant-look { look, was }, giant-five, giant-gift, giant-cairn { n },
+// and giant-deed { key, x, y } when it turns to the player for a word, giant-lesson { key, kind,
 // liking } when it was taught something, giant-grow { size }.
 import { createBrain } from '../creature/brain.js';
 import { createCreaturePaths } from '../creature/path.js';
@@ -54,7 +59,11 @@ import { VILLAGE } from '../village/config.js';
 import { putWood, storeRoom } from '../village/sim.js';
 import { getSprite } from '../art/registry.js';
 import { makeLut } from '../art/lut.js';
+import { idx } from '../art/palette.js';
+import { CREATURE_SIZES } from '../art/painters/creature.js';
 import { createLook } from '../creature/look.js';
+import { newSoul, stepTone, lookFor, praised, scolded, skilled, packed } from '../creature/soul.js';
+import { createWhims } from '../creature/whims.js';
 import { NAME, doingWords, lessonWords, KNOWN } from '../creature/words.js';
 import { DAY } from '../render/daylight.js';
 import '../creature/placeholder-art.js'; // creature and dung stand-ins until the painter lands
@@ -67,6 +76,9 @@ try {
   FRAMES = {}; // node: import.meta.glob is undefined
 }
 
+/** Where a child sits on its shoulder: px to the side of its feet and up, at scale 1. */
+const RIDER = [19, 49];
+const BURST = { petal: [idx('rose', 6), idx('plaster', 6), idx('grain', 6)], ember: [idx('fire', 6), idx('fire', 4), idx('fire', 2)], gold: [idx('fire', 6), idx('fire', 7), idx('fire', 5)] };
 const PETTED = 1.2; // seconds a stroke keeps it standing
 const VERB_POSE = { eat: 'eat', throw: 'throw', smash: 'smash', haul: 'haul', water: 'water', play: 'play', sleep: 'sleep', poop: 'poop', idle: 'idle', wander: 'idle', build: 'build' };
 /** Pose of an act, by its whole key where that differs from the verb's. */
@@ -78,7 +90,7 @@ export function create(game) {
   game.state ??= {};
   const paths = createCreaturePaths(world, T.maxStep);
   const brain = createBrain({ rng: () => game.rng.next(), params: T.brainParams });
-  const debug = { candidateFilter: null, holdHunger: null, night: null, mealFirst: true };
+  const debug = { candidateFilter: null, holdHunger: null, night: null, mealFirst: true, whims: true };
 
   let mapRef = null;
   let wanted = false; // setup() called on this map
@@ -93,6 +105,7 @@ export function create(game) {
   let gut = 0;
   let review = null; // { key, until, max }: the last deed, while it waits for a word about it
   let lastDeed = null; // { key, at, told: 'stroke'|'slap'|null }
+  let soul = newSoul();
   let grown = 0; // kind deeds so far, see T.grownAt
   let hello = 0; // sim time until which it waves on arriving
   let beck = null; // { x, y, by, left }: it waves toward there as soon as it has nothing on, before time `by`
@@ -127,6 +140,7 @@ export function create(game) {
       entity = null; act = null; tether = null; wait = 0; alarmT = siteT = 0;
       avoid.clear(); paused.clear(); wet.clear();
       dung.clear(); flights.clear();
+      soul = newSoul();
       review = null; lastDeed = null; bed = null; grown = 0; hello = 0; petted = 0; toll = null; tolled.length = 0; notes.length = 0;
       look.reset();
     }
@@ -153,15 +167,16 @@ export function create(game) {
 
   // ---- held and thrown things --------------------------------------------------------------------
 
-  function hold(obj) {
+  function hold(obj, hide = act.verb === 'haul') {
     obj.held = true;
     obj.carriedBy = entity.id;
     act.holdId = obj.id;
-    if (act.verb === 'haul') { act.loadSprite = obj.sprite; obj.sprite = null; } // the giant's own sprite shows the load in its arms
+    if (hide) { act.loadSprite = obj.sprite; obj.sprite = null; } // the giant's own sprite shows the load in its arms
   }
   function letGo(drop = true) {
     const obj = act?.holdId != null ? world.get(act.holdId) : null;
     if (act) act.holdId = null;
+    if (act?.whim) act.whim.load = act.whim.rides = undefined;
     if (!obj) return null;
     obj.held = false;
     obj.carriedBy = null;
@@ -301,7 +316,8 @@ export function create(game) {
   // ---- night and bed ---------------------------------------------------------------------------
 
   /** Bedtime by the sim's own clock, which the sky keeps too. */
-  const night = () => { if (debug.night !== null) return debug.night; const v = game.systems.village, p = v?.ready ? v.sim.day : (game.clock.time / DAY) % 1; return p >= T.bedtime[0] && p < T.bedtime[1]; };
+  const dayShare = () => { const v = game.systems.village; return v?.ready ? v.sim.day : (game.clock.time / DAY) % 1; };
+  const night = () => { if (debug.night !== null) return debug.night; const p = dayShare(); return p >= T.bedtime[0] && p < T.bedtime[1]; };
 
   /** Its bed: open, level ground beside its temple, on the near side. It keeps the same one until
    * something is built there. */
@@ -381,6 +397,7 @@ export function create(game) {
     const all = world.query({ kind: 'building' });
     const inArea = (b) => !tether || Math.min(care.edge(b, tether.x, tether.y), Math.hypot(b.x - tether.x, b.y - tether.y)) <= R;
     const grain = care.grain(), reserve = care.reserve(), dry = grain < reserve ? U.waterHungry : grain < reserve * 2 ? U.water : U.waterPlenty;
+    const hour = dayShare(), dawn = soul.habits.includes('dawn') && hour >= T.dawn[0] && hour < T.dawn[1];
 
     // ---- buildings: fires and fields of the player's anywhere (or by the tether), the rest close by
     for (const b of all) {
@@ -388,7 +405,7 @@ export function create(game) {
       const mine = care.ours(b), close = Math.hypot(b.x - cx, b.y - cy) <= R;
       if (mine && b.burning > 0) add('water:building', b, { use: U.fire });
       else if (mine && b.stage === 'building') add('build:building', b, { use: U.build });
-      else if (thirsty(b)) add('water:field', b, { use: !mine ? U.orderKind : dry });
+      else if (thirsty(b)) add('water:field', b, { use: !mine ? U.orderKind : dawn ? Math.max(dry, U.waterDawn) : dry });
       if (b.stage === 'done' && ((b.type === 'store' && b.grain >= 1) || (b.type === 'field' && b.growth >= 1)) && (close || brain.needs.hunger >= T.farFoodHunger)) add('eat:grain', b);
       // stone temples: chipped, never wrecked
       if (close && (b.type !== 'temple' || b.hp - T.smashDamage >= VILLAGE.templeMinHp - 1e-9)) add('smash:building', b, { use: U.orderRough });
@@ -483,8 +500,10 @@ export function create(game) {
     const [verb, target] = c.key.split(':');
     act = { key: c.key, verb, target, c, phase: 'walk', path: [], pi: 0, t: 0, stage: 0, tries: 0, recorded: false, holdId: null, dest: null, from: null, look: T.recheck, step: 0 };
     act.hurry = !!tether || (verb === 'water' && target !== 'field');
+    act.skill = skilled(soul, c.key); // it knows how: a flourish, and off
+    act.pace = act.skill ? T.skill.pace : 1;
     if (c.target) { // looks at it first, and thinks
-      act.phase = 'think'; act.t = act.hurry ? T.thinkTime / 2 : T.thinkTime;
+      act.phase = 'think'; act.t = act.think = act.hurry ? T.thinkTime / 2 : T.thinkTime;
       face(c.target.x - entity.x, c.target.y - entity.y);
       facing = `s${facing[1]}`; // over its shoulder if need be: the player should see it think
     }
@@ -588,7 +607,7 @@ export function create(game) {
   function heedSite() {
     if (time < siteT) return;
     siteT = time + T.recheck;
-    if (!act || act.until > time || act.phase === 'do' || act.stage > 0 || act.hurry || act.key === 'build:building' || (act.key === 'haul:wood' && act.c.use > 0.9)) return;
+    if (!act || act.whim || act.until > time || act.phase === 'do' || act.stage > 0 || act.hurry || act.key === 'build:building' || (act.key === 'haul:wood' && act.c.use > 0.9)) return;
     const uw = underWay();
     if (!world.query({ kind: 'building' }).some((b) => care.ours(b) && usableBuilding(b) && !(b.burning > 0) && ((b.stage === 'building' && !brain.isForbidden('build:building')) || (lacks(b, uw) >= 1 && !brain.isForbidden('haul:wood'))))) return;
     siteT = time + T.avoidTime; // one it cannot help at does not keep calling
@@ -651,7 +670,7 @@ export function create(game) {
   function begin(o) {
     const { verb } = act;
     if (o) act.from = { x: o.x, y: o.y };
-    if (verb === 'play' || verb === 'sleep' || verb === 'poop') facing = `s${facing[1]}`;
+    if (verb === 'play' || verb === 'sleep' || verb === 'poop' || verb === 'eat') facing = `s${facing[1]}`;
     if (verb === 'eat' && o?.kind === 'villager') hold(o);
     if (verb === 'throw') {
       if (o.kind === 'tree') { act.rooted = !o.uprooted; o.uprooted = true; }
@@ -663,7 +682,7 @@ export function create(game) {
         // nowhere reachable to carry it (a site behind water), the pile is left alone
         const dest = haulDest(field(), 'wood', true)?.b;
         if (!dest) return abort('no-dest');
-        const n = Math.min(o.wood, T.pileHaul, lacks(dest, underWay()));
+        const n = Math.min(o.wood, Math.round(T.pileHaul * (act.skill ? T.skill.load : 1)), lacks(dest, underWay()));
         o.wood -= n;
         const vill = game.systems.village?.sim?.village?.(o.owner);
         if (vill) vill.woodSpent += n;
@@ -689,14 +708,16 @@ export function create(game) {
     // One-stage acts too: a site takes a dozen seconds, and it is the end of the work that the player sees.
     brain.completeAction(act.key, satisfies, time);
     note(act.key, 'complete', effect);
-    const { key, verb, target } = act;
+    const { key, verb, target } = act, who = act.c.target?.id;
     act = null;
+    if (key === 'play:villager' && who != null && !whims.friend()) befriend(world.get(who));
     wait = T.decisionInterval;
     if (brain.moralOf(key) > 0 && verb !== 'play') grow(1);
     if (!DEEDS.has(verb) && target !== 'villager') return;
     // now it looks to the player
     lastDeed = { key, at: time, told: null };
-    review = { key, until: time + T.reviewTime, max: time + T.reviewMax };
+    review = { key, at: time, until: time + T.reviewTime, max: time + T.reviewMax, skill: skilled(soul, key) };
+    if (review.skill) burst('gold');
     wait = T.reviewTime;
     facing = `s${facing[1]}`;
     events.emit('giant-deed', { key, x: entity.x, y: entity.y });
@@ -767,7 +788,7 @@ export function create(game) {
           return complete(undefined, { id: o.id, field: 'burning', before, after: 0 });
         }
         if (!o || o.type !== 'field') return abort('target-gone');
-        { const before = o.growth; o.growth = Math.min(1, o.growth + T.waterGrowth); wet.set(o.id, time + T.wetTime); return complete(undefined, { id: o.id, field: 'growth', before, after: o.growth }); }
+        { const before = o.growth; o.growth = Math.min(1, o.growth + T.waterGrowth * (act.skill ? T.skill.grow : 1)); wet.set(o.id, time + T.wetTime); return complete(undefined, { id: o.id, field: 'growth', before, after: o.growth }); }
       case 'haul': {
         if (act.stage === 0) {
           // picked up: carry it to a blueprint that needs wood, else a store
@@ -837,10 +858,10 @@ export function create(game) {
   }
 
   function runAction(dt) {
+    if (act.whim) { runWhim(dt); return; }
     if (act.phase === 'think') {
-      // what it was praised for it starts with a hop, what it was scolded for with folded arms
-      const like = liking(act.key);
-      setPose(like >= 0.35 ? 'happy' : like <= -0.15 ? 'grump' : 'think');
+      // looks at it, then lifts its tool: what it is a master of with a spin, what it was scolded for with folded arms
+      setPose(liking(act.key) <= -0.15 ? 'grump' : act.t > act.think * 0.55 ? 'think' : act.skill ? 'twirl' : 'ready');
       if ((act.t -= dt) <= 0) act.phase = 'walk';
       return;
     }
@@ -859,7 +880,7 @@ export function create(game) {
       if (act.pi < act.path.length) {
         if ((act.step -= dt) <= 0) { act.step = 0.2; sidestep(); }
         const i = act.path[act.pi];
-        if (moveToward(tileX(i), tileY(i), T.walkSpeed * (brain.weak ? brain.speedMult : act.hurry ? T.hurry : 1) * dt)) act.pi++;
+        if (moveToward(tileX(i), tileY(i), T.walkSpeed * (brain.weak ? brain.speedMult : (act.hurry ? T.hurry : 1) * (act.skill ? T.skill.walk : 1)) * dt)) act.pi++;
         setPose(brain.weak ? 'weak' : act.holdId != null ? 'haul' : 'walk');
         return;
       }
@@ -876,7 +897,7 @@ export function create(game) {
     }
     // do
     setPose(act.verb === 'haul' && act.stage === 0 && act.c.target?.kind === 'tree' ? 'uproot' : KEY_POSE[act.key] ?? VERB_POSE[act.verb] ?? 'idle');
-    act.t -= dt;
+    act.t -= dt * (act.pace ?? 1);
     act.for = (act.for ?? 0) + dt;
     if (act.verb === 'sleep') { // the night through in its bed; by day until it is rested
       if (night() ? !tether : act.for < T.sleepMax && brain.needs.fatigue > T.sleepWake) act.t = Math.max(act.t, dt);
@@ -886,11 +907,111 @@ export function create(game) {
       const b = targetObj();
       act.was ??= b?.progress ?? 0;
       if (!stillNeeded()) return act.for > 1 ? finish() : abort('not-needed');
-      if (act.for >= 0.6 && !villageSim()?.lendHand(b, T.buildRate * dt)) return finish();
+      if (act.for >= 0.6 && !villageSim()?.lendHand(b, T.buildRate * (act.skill ? T.skill.build : 1) * dt)) return finish();
       act.t = act.for < T.buildTime ? 1 : 0;
     }
     if (act.t <= 0) finish();
   }
+
+  // ---- a life of its own -----------------------------------------------------------------------
+
+  const side = () => (facing[1] === 'w' ? -1 : 1);
+  const front = () => { facing = `s${facing[1]}`; };
+  const addNote = (kind) => notes.push({ kind, key: null, t: time });
+  const burst = (color) => notes.push({ kind: 'burst', color, key: null, t: time });
+  /** Turns its front to the hand's side. */
+  function toHand(h) { front(); if (h && Math.abs(h.x - h.y - entity.x + entity.y) > 0.6) facing = h.x - h.y > entity.x - entity.y ? 'se' : 'sw'; }
+  /** The pointer on its body, its head or what it holds out; on screen those lie over ground further up. */
+  function touched() {
+    const h = game.systems.hand?.state;
+    if (!h || !game.input.pointer.inside || game.state.uiCapture) return false;
+    const dx = h.x - entity.x, dy = h.y - entity.y;
+    return Math.abs(dx - dy) * 16 < T.reviewSide && (dx + dy) * 8 > -T.reviewUp && (dx + dy) * 8 < 16;
+  }
+  function befriend(v) { if (!v || !care.ours(v)) return; soul.friend = v.id; addNote('heart'); villageSim()?.feel?.(v, entity.x, entity.y, [['cheer', 1.6, 'heart']]); }
+  const whims = createWhims({
+    game, world, events, T, care, paths, field, night, front, side, toHand, touched, befriend, burst, face, note: addNote,
+    get entity() { return entity; }, get time() { return time; }, get soul() { return soul; },
+    bed: findBed,
+    tethered: () => !!tether,
+    wantLook: () => lookFor(soul),
+    /** There is work that cannot wait, or it is too hungry for games. */
+    busy: () => brain.weak || brain.needs.hunger > T.mealFirst || world.query({ kind: 'building' }).some((b) => care.ours(b) && usableBuilding(b) && (b.burning > 0 || b.stage === 'building')),
+    /** Off to within `reach` of (x, y). False when there is no way there. */
+    walkTo(x, y, reach, hurry = false) {
+      const f = field(), i = paths.goalNear(f, x, y, reach);
+      if (i < 0 || !Number.isFinite(f.dist[i]) || toll[i] >= T.toll.building) return false;
+      act.path = paths.pathTo(f, i) ?? []; act.pi = 0; act.hurry = hurry;
+      return true;
+    },
+    hold(obj, load) { hold(obj, !!load); act.whim.load = load; },
+    /** What it holds goes on the ground, at `at` or by its feet. */
+    setDown(at = null) { const o = letGo(!at); if (o && at) world.move(o, at.x, at.y, world.heightAt(at.x, at.y)); },
+    /** The stone it holds is part of the pile now. */
+    keepLoad() { const o = letGo(false); if (o) world.remove(o.id); },
+    turnLook(to) { const was = soul.look; soul.look = to; soul.lookAt = soul.freshAt = time; burst(to > was ? 'petal' : 'ember'); events.emit('giant-look', { look: to, was }); },
+  });
+
+  function startWhim(w) {
+    review = null; wait = 0; hello = 0;
+    act = { key: 'whim', verb: 'wander', target: 'none', whim: whims.begin(w), c: { target: null }, phase: 'whim', path: [], pi: 0, t: 0, stage: 0, tries: 0, recorded: true, holdId: null, dest: null, from: null, look: T.recheck, step: 0, hurry: false };
+    note(`whim:${w.kind}`, 'start');
+  }
+  /** Something it feels like doing, if it may just now. */
+  function whim() {
+    if (!debug.whims || debug.candidateFilter || debug.holdHunger !== null) return false;
+    const w = whims.pick();
+    if (w) startWhim(w);
+    return !!w;
+  }
+  function runWhim(dt) {
+    const w = act.whim;
+    if (act.pi < act.path.length) {
+      if (time < petted && !act.hurry) { front(); setPose('happy'); return; }
+      if ((act.step -= dt) <= 0) { act.step = 0.2; sidestep(); }
+      const i = act.path[act.pi];
+      if (moveToward(tileX(i), tileY(i), T.walkSpeed * (brain.weak ? brain.speedMult : act.hurry ? T.hurry : 1) * dt)) act.pi++;
+      setPose(brain.weak ? 'weak' : w.load ? 'haul' : 'walk');
+      return;
+    }
+    const p = whims.step(w, dt);
+    if (p !== null) { setPose(p); return; }
+    if (act.holdId != null) letGo(true);
+    note(`whim:${w.kind}`, 'complete');
+    whims.over();
+    act = null; wait = 0.3;
+  }
+  /** News that will not wait until it has finished what it is at. */
+  function heedNews() {
+    const h = soul.heed;
+    if (!h) return;
+    if (time >= h.by || tether || !debug.whims || debug.candidateFilter) { soul.heed = null; return; }
+    const asleep = act?.verb === 'sleep' && act.phase === 'do';
+    if (act?.whim?.kind === 'hide' || (act && ((act.verb === 'water' && act.target !== 'field') || act.key === 'dance' || act.until > time || (asleep && h.kind !== 'hide')))) return;
+    abort('news');
+    whim();
+  }
+  const far = (x, y) => Math.hypot(x - entity.x, y - entity.y);
+  const heed = (kind, x, y, secs, more) => { if (soul.heed?.kind !== 'hide') soul.heed = { kind, x, y, by: time + secs, ...more }; };
+  const awake = () => !!entity && live(entity) && !(act?.verb === 'sleep' && act.phase === 'do');
+  events.on('meteor-impact', (p) => {
+    if (!entity || !p || p.small || !(far(p.x, p.y) < 45)) return;
+    if (++soul.meteors === 1) heed('hide', p.x, p.y, 4);
+    else if (far(p.x, p.y) < 16) poseOverride = { pose: 'duck', until: time + 1.4 };
+  });
+  events.on('strike', (p) => { if (awake() && p && far(p.x, p.y) < 10 && !(poseOverride?.until > time)) poseOverride = { pose: 'duck', until: time + 0.9 }; });
+  events.on('villager-died', (p) => {
+    const v = p ? world.get(p.id) : null;
+    if (!awake() || !v || !care.ours(v)) return;
+    const dear = v.id === soul.friend;
+    if (dear) soul.friend = null;
+    if (!(far(v.x, v.y) < (dear ? 60 : 26)) || (!dear && time - soul.mournAt < 90)) return;
+    soul.mournAt = time;
+    heed('mourn', v.x, v.y, 25, { friend: dear || undefined });
+  });
+  const party = (x, y, dur, r, rest) => { if (awake() && time > 60 && Number.isFinite(x) && far(x, y) < r && time - soul.cheerAt > rest) { soul.cheerAt = time; heed('cheer', x, y, 20, { dur }); } };
+  events.on('child-born', (p) => { if (p?.owner === 'player') party(p.x, p.y, 2.6, 24, 260); });
+  events.on('tale-begin', (p) => { if (p?.id === 'wedding') party(p.x, p.y, 9, 60, 0); });
 
   function setPose(p) {
     if (p !== pose) { pose = p; animT = 0; }
@@ -909,7 +1030,8 @@ export function create(game) {
     // there, is broken off (abort() sets down what it holds) and is not taken up again for a while. With
     // nothing under way it is the act judged that is left for a while. The tether walk is the player's
     // order, not a brain choice, and has no verb:target key.
-    const doing = kind === 'slap' && act && act.key !== 'tether' && act.key !== 'dance' ? act.key : null;
+    const doing = kind === 'slap' && act && act.key !== 'tether' && act.key !== 'dance' && !act.whim ? act.key : null;
+    if (kind === 'slap' && act?.whim) abort('slapped');
     if (doing && !act.recorded) { brain.recordAction(doing, time); act.recorded = true; }
     const about = review?.key ?? null;
     if (about) brain.completeAction(about, {}, time); // however long it has waited, the lesson counts in full
@@ -925,6 +1047,12 @@ export function create(game) {
       events.emit('giant-lesson', { key: r.judged, kind, liking: liking(r.judged) });
     } else notes.push({ kind: kind === 'stroke' ? 'heart' : 'frown', key: null, t: time });
     if (kind === 'stroke') grow(T.growPraise);
+    if (kind === 'slap' && r.judged) scolded(soul, r.judged);
+    if (kind === 'stroke' && about) {
+      const { skilled: master, habit } = praised(soul, about);
+      if (master) { addNote('star'); burst('gold'); events.emit('giant-skill', { key: about }); }
+      if (habit) { addNote('idea'); delete soul.last[habit]; soul.next = time + 4; events.emit('giant-habit', { habit }); }
+    }
     if (!act) { review = null; wait = T.toldTime; facing = `s${facing[1]}`; }
     writeThought();
   }
@@ -948,7 +1076,7 @@ export function create(game) {
 
   function writeThought() {
     const fb = feedbackShow && time < feedbackShow.until ? feedbackShow : null;
-    const key = act ? (act.key !== 'tether' && act.key !== 'dance' ? act.key : null) : review?.key ?? null;
+    const key = act ? (act.key !== 'tether' && act.key !== 'dance' && !act.whim ? act.key : null) : review?.key ?? null;
     game.state.creatureThought = {
       key,
       judged: fb ? fb.judged ?? key : key,
@@ -971,20 +1099,23 @@ export function create(game) {
     stepDung(dt);
     if (tether?.arrived && time >= tether.until) tether = null;
     while (notes.length && time - notes[0].t > T.noteTime) notes.shift();
+    if (soul.flowers.length && time - soul.flowers[0].t > 420) soul.flowers.shift();
+    stepTone(soul, T.alignLean * (game.state.alignment ?? 0) + T.brainLean * brain.alignmentLean(), dt);
     heedFire();
     heedSite();
+    heedNews();
     if (act) runAction(dt);
     else if (time < hello) { facing = 'se'; setPose('wave'); }
     else if (beck && time < beck.by && beck.left > 0) { beck.left -= dt; facing = beck.x - beck.y > entity.x - entity.y ? 'se' : 'sw'; setPose('wave'); }
-    else if (review && waitForWord()) setPose(review.near ? 'offer' : 'ask');
+    else if (review && waitForWord()) setPose(time - review.at < T.proudTime ? (review.skill ? 'tada' : 'proud') : review.skill ? 'five' : review.near ? 'offer' : 'ask');
     else if (wait > 0) { wait -= dt; setPose('idle'); }
-    else decide();
+    else if (!whim()) decide();
     if (poseOverride && time < poseOverride.until) setPose(poseOverride.pose);
     else poseOverride = null;
     carryHeld();
     animT += dt;
     writeThought();
-    if (game.motion?.enabled) look.update(dt, entity, act, pose, brain.weak, sizeNow(), leanStep(leaning()));
+    if (game.motion?.enabled) look.update(dt, entity, act, pose, brain.weak, sizeNow(), soul.look);
     else look.reset();
   }
 
@@ -995,18 +1126,33 @@ export function create(game) {
     // the pointer is on its body or its head, which on screen lies over ground further up the picture
     review.near = here && Math.abs(dx - dy) * 16 < T.reviewSide && (dx + dy) * 8 > -T.reviewUp && (dx + dy) * 8 < 16;
     if (here && Math.abs(dx - dy) > 0.6) facing = dx > dy ? 'se' : 'sw'; // holds its head out on the hand's side
+    if (review.skill && here && time - review.at > T.proudTime) { // its palm is up: a flick of the hand across it is a high five
+      const px = (dx - dy) * 16 - side() * 31, py = (dx + dy) * 8 + 62, p = game.input.pointer;
+      if (Math.abs(px) < 17 && Math.abs(py) < 17 && Math.hypot(p.vsx, p.vsy) > 60) {
+        soul.fives++;
+        burst('gold');
+        events.emit('giant-five', { x: entity.x, y: entity.y });
+        events.emit('stroke', { creatureId: entity.id, strength: 0.7 });
+        return review !== null;
+      }
+    }
     if (review.near) review.until = Math.min(review.max, Math.max(review.until, time + 0.6));
     if (time < review.until) return true;
     review = null; wait = 0;
     return false;
   }
 
-  /** What shows in it: how the player rules, and what it has been taught. -1 cruel to 1 kind. */
-  const leaning = () => Math.max(-1, Math.min(1, T.alignLean * (game.state.alignment ?? 0) + T.brainLean * brain.alignmentLean()));
-  function leanStep(lean) {
-    return lean >= 0.25 ? 1 : lean <= -0.25 ? -1 : 0;
+  /** What shows in it, -1 cruel to 1 kind: the step it has got to (src/creature/soul.js). */
+  const leaning = () => soul.look / 5;
+  const loadNow = () => act?.whim?.load ?? (act?.verb === 'haul' && act.target === 'rock' ? 'rock' : act?.key === 'eat:grain' ? 'bread' : undefined);
+  /** What else its sprite needs: the tool in its hand, whom it carries, what it holds out, what just grew. */
+  function extras() {
+    const w = act?.whim, k = act && !w && act.stage === 0 ? act.key : null, since = time - soul.freshAt;
+    return {
+      tool: k === 'water:field' || k === 'water:building' ? 'pot' : k === 'build:building' ? 'mallet' : undefined, fine: act?.skill || undefined,
+      ride: w?.rides || undefined, gift: w ? (w.load ? 'stone' : 'flower') : undefined, fresh: since < 0.25 ? 1 : since < 1.8 ? 2 : undefined,
+    };
   }
-  const loadNow = () => (act?.verb === 'haul' && act.target === 'rock' ? 'rock' : undefined);
 
   const frameNow = () => Math.floor(animT * T.animFps) % Math.max(1, FRAMES[pose] ?? 1);
 
@@ -1017,11 +1163,19 @@ export function create(game) {
   }
   function paintNotes(ctx) {
     const at = game.motion?.enabled ? game.motion.at(entity) : entity, p = ctx.toView(at.x, at.y, at.z), crown = entity.sprite?.crown ?? [0, -60];
-    if (review) { // an empty heart beats there until a stroke fills it, or it gives up hoping
+    if (review && time - review.at > T.proudTime) { // an empty heart beats there until a stroke fills it, or it gives up hoping
       const beat = Math.floor((time - lastDeed.at) * 4) % 2;
       if (review.until - time > 0.5 || beat) ctx.blit(getSprite('giant-note', { kind: 'want' }), p.vx + crown[0] - 24, p.vy + crown[1] - 2 - beat, false, ctx.lut);
     }
     for (const n of notes) {
+      if (n.kind === 'burst') { // petals, embers or gold flying off it
+        const u = (time - n.t) / 0.9;
+        if (u < 1) for (let i = 0; i < 16; i++) {
+          const a = i * 2.4, r = (14 + (i * 7) % 22) * (1 - (1 - u) ** 2), x = Math.round(p.vx + crown[0] + Math.cos(a) * r * 1.3), y = Math.round(p.vy + crown[1] + 22 + Math.sin(a) * r + 26 * u * u), c = ctx.lut[BURST[n.color][i % 3]];
+          for (let j = 0; j < (u < 0.6 ? 4 : 1); j++) { const X = x + (j & 1), Y = y + (j >> 1); if (X >= 0 && Y >= 0 && X < ctx.w && Y < ctx.h) ctx.buf[Y * ctx.w + X] = c; }
+        }
+        continue;
+      }
       // to the left of its head: its thoughts are on the right
       const t = (time - n.t) / T.noteTime, y = Math.round(p.vy + crown[1] + 12 - 22 * (1 - (1 - t) ** 3)), x = p.vx + crown[0] - (n.key ? 46 : 24);
       if (t > 0.85 && Math.floor(t * 60) % 2) continue; // flickers out
@@ -1041,20 +1195,25 @@ export function create(game) {
 
   function draw(ctx) {
     if (!entity || !live(entity)) return;
-    const lean = leaning(), size = sizeNow();
-    if (bed && ctx?.list) ctx.list.push({ id: -1, x: bed.x, y: bed.y, z: world.heightAt(bed.x, bed.y), sortDepth: bed.x + bed.y - 1.4, sprite: getSprite('giant-bed', { lean: leanStep(lean) < 0 ? -1 : 0 }) });
+    const lean = soul.look, size = sizeNow(), extra = extras();
+    if (ctx?.list) {
+      const at = soul.place;
+      if (at && soul.cairn) ctx.list.push({ id: -2, x: at.x + 1, y: at.y - 0.6, z: world.heightAt(at.x + 1, at.y - 0.6), sprite: getSprite('giant-cairn', { n: soul.cairn }) });
+      soul.flowers.forEach((f, i) => ctx.list.push({ id: -3 - i, x: f.x, y: f.y, z: world.heightAt(f.x, f.y), sprite: getSprite('giant-note', { kind: 'flower' }) }));
+    }
+    if (bed && ctx?.list) ctx.list.push({ id: -1, x: bed.x, y: bed.y, z: world.heightAt(bed.x, bed.y), sortDepth: bed.x + bed.y - 1.4, sprite: getSprite('giant-bed', { lean: lean < -1 ? -1 : 0 }) });
     if ((notes.length || review) && ctx?.overlay) ctx.overlay(drawNotes);
     const frame = frameNow();
     // The renderer pushes the entity itself into the draw list; its `lut` field is the item's LUT.
-    const drawn = game.motion?.enabled ? look.opts(entity, facing, leanStep(lean), size, loadNow()) : null;
-    entity.sprite = getSprite('creature', drawn ?? { pose, frame, facing, lean: leanStep(lean), size, load: loadNow() });
-    entity.lut = makeLut(lean);
+    const drawn = game.motion?.enabled ? look.opts(entity, facing, lean, size, loadNow(), extra) : null;
+    entity.sprite = getSprite('creature', drawn ?? { pose, frame, facing, lean, size, load: loadNow(), ...extra });
+    entity.lut = makeLut(lean / 5);
   }
 
   function save() {
     return {
       here: !!entity && live(entity), entity, brain: brain.serialize(), time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed,
-      grown, hello, beck, bed, toll, lastChoice, avoid, paused, wet, alarmT, siteT, dung, flights,
+      grown, hello, beck, bed, toll, lastChoice, avoid, paused, wet, alarmT, siteT, dung, flights, soul,
     };
   }
   /** Takes save()'s state back; null: no giant, and one that comes later knows nothing. */
@@ -1064,11 +1223,12 @@ export function create(game) {
     brain.load(s?.brain);
     if (!s) return;
     ({ time, act, wait, tether, feedbackShow, poseOverride, pose, animT, facing, gut, review, lastDeed, grown, hello, beck = null, bed, toll, lastChoice, alarmT, siteT } = s);
+    soul = { ...newSoul(), ...s.soul };
     wanted = s.here;
     entity = s.entity ?? null;
     if (toll) for (let i = 0; i < toll.length; i++) if (toll[i]) tolled.push(i);
     for (const [to, from] of [[avoid, s.avoid], [paused, s.paused], [wet, s.wet], [dung, s.dung], [flights, s.flights]]) for (const [k, v] of from) to.set(k, v);
-    const load = act?.verb === 'haul' && act.holdId != null ? world.get(act.holdId) : null;
+    const load = (act?.verb === 'haul' || act?.whim?.load) && act.holdId != null ? world.get(act.holdId) : null;
     if (load) { act.loadSprite = load.sprite; load.sprite = null; }
   }
   /** Sends it to (x, y) to dance there with the people for `seconds` (grim if it leans that way). */
@@ -1095,8 +1255,8 @@ export function create(game) {
   }
   /** Lets it choose for itself again. */
   function rest() { if (act) abort('rest'); review = null; wait = 0.8; }
-  /** What it brings to a new island: its size. What it has learned stays in its brain. */
-  const luggage = { get grown() { return grown; }, set grown(v) { grown = v; } };
+  /** What it brings to a new island: its size and itself. What it has learned stays in its brain. */
+  const luggage = { get grown() { return grown; }, set grown(v) { grown = v; }, get soul() { return packed(soul); }, set soul(v) { soul = { ...newSoul(), ...v }; } };
 
   return {
     update,
@@ -1122,12 +1282,17 @@ export function create(game) {
       const n = brain.needs, asleep = act?.verb === 'sleep' && act.phase === 'do';
       const known = brain.table().aggregates.map((a) => a.key).filter((k) => lessonWords(k) && !KNOWN.includes(k) && Math.abs(liking(k)) >= 0.05);
       const mood = asleep ? 'Asleep' : feedbackShow && time < feedbackShow.until ? (feedbackShow.kind === 'stroke' ? 'Delighted' : 'Sorry') : brain.weak ? 'Weak with hunger'
-        : review ? 'Hopeful' : n.hunger > 0.75 ? 'Hungry' : n.fatigue > 0.85 ? 'Sleepy' : n.boredom > 0.9 ? 'Bored' : leaning() <= -0.25 ? 'Grumpy' : 'Happy';
+        : review ? 'Hopeful' : n.hunger > 0.75 ? 'Hungry' : n.fatigue > 0.85 ? 'Sleepy' : n.boredom > 0.9 ? 'Bored' : soul.look <= -3 ? 'Grumpy' : 'Happy';
+      const w = act?.whim?.kind, told = feedbackShow && time < feedbackShow.until ? feedbackShow.kind : null;
       return {
         name: NAME,
         doing: asleep ? 'fast asleep' : time < hello ? 'saying hello' : review ? 'waiting for a word from you' : doingWords(act),
         mood,
-        lessons: [...KNOWN, ...known].map((key) => { const [verb, target] = key.split(':'); return { key, verb, target, icon: { verb, target }, words: lessonWords(key), liking: liking(key) }; })
+        asleep, look: soul.look,
+        /** The face for its portrait: 'shut', 'glad', 'sad', 'wide' or null for its everyday one. */
+        face: asleep ? 'shut' : told === 'slap' || brain.weak || w === 'mourn' ? 'sad' : w === 'hide' || w === 'bloom' ? 'wide' : told || (w && w !== 'guard' && w !== 'sit') || pose === 'dance' ? 'glad' : null,
+        habits: [...soul.habits], friend: whims.friend()?.id ?? null,
+        lessons: [...KNOWN, ...known].map((key) => { const [verb, target] = key.split(':'); return { key, verb, target, icon: { verb, target }, words: lessonWords(key), liking: liking(key), praise: soul.praise[key] ?? 0, skilled: skilled(soul, key) }; })
           .sort((a, b) => Math.abs(b.liking) - Math.abs(a.liking)),
         growth: grown / T.grownAt,
         size: sizeNow(),
@@ -1136,17 +1301,20 @@ export function create(game) {
       };
     },
     /** Screen px from the drawn feet to the hand that holds a thrown or eaten thing, or null. Visual only. */
-    handOffset: () => (game.motion?.enabled ? look.handOffset(act) : null),
+    handOffset: () => (!game.motion?.enabled ? null : act?.whim?.rides ? [-side() * RIDER[0] * CREATURE_SIZES[sizeNow()], -RIDER[1] * CREATURE_SIZES[sizeNow()]] : look.handOffset(act)),
+    /** What it remembers and has made of it (src/creature/soul.js), for checks and the debug panel; and a whim to order. */
+    get soul() { return soul; },
+    whim(w) { if (act) abort('whim'); startWhim(w); },
     get entity() { return entity; },
     get time() { return time; },
     get history() { return history; },
     state() {
       return {
         id: entity?.id ?? null, x: entity?.x, y: entity?.y, z: entity?.z, pose, frame: frameNow(), facing,
-        action: act ? { key: act.key, phase: act.phase, stage: act.stage, target: act.c.target ? { ...act.c.target } : null } : null,
+        action: act ? { key: act.key, phase: act.phase, stage: act.stage, whim: act.whim?.kind, target: act.c.target ? { ...act.c.target } : null } : null,
         waiting: !act && wait > 0,
         needs: { ...brain.needs }, weak: brain.weak, speedMult: brain.speedMult, canThrow: brain.canThrow,
-        lean: leaning(), leanStep: leanStep(leaning()), size: sizeNow(), load: loadNow(), review: review ? { ...review } : null, bed: bed ? { ...bed } : null,
+        lean: leaning(), leanStep: soul.look, extras: extras(), size: sizeNow(), load: loadNow(), review: review ? { ...review } : null, bed: bed ? { ...bed } : null,
         tether: tether ? { ...tether } : null, thought: game.state.creatureThought ?? null,
         lastChoice, gut, time,
         feedback: feedbackShow ? { kind: feedbackShow.kind, judged: feedbackShow.judged, until: feedbackShow.until } : null,

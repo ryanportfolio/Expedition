@@ -130,6 +130,8 @@ export function create(game) {
     if (String(st.creatureThought?.key).startsWith('sleep')) return { mood: 'Asleep', urgent: false };
     return { mood: 'Content', urgent: false };
   }
+  /** The giant's face for its portrait. */
+  const portrait = () => { const c = creatureSys()?.card?.(); return { asleep: !!c?.asleep, face: c?.face ?? null }; };
   /** What the giant is doing, in a few words. */
   function doing() {
     const cs = creatureSys();
@@ -721,7 +723,7 @@ export function create(game) {
       belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
       won: st.won === true, ship: shipView(),
-      giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
+      giant: info && { ...mood(info), doing: doing(), look: Math.round(info.lean * 5), ...portrait(), needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
       muted: !!game.systems.audio?.muted,
     };
   }

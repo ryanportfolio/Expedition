@@ -8,12 +8,13 @@ import { GOAL, BUTTON, EDGE, MARGIN, MIRACLES as BAR, barFill, signedFill, belie
 import { priceOf, TABS } from './build.js';
 import { MIRACLES } from '../miracles/tuning.js';
 import { rgba } from '../render/buffer.js';
+import { makeLut } from '../art/lut.js';
 
 /** Kind ones first, then cruel ones. */
 export const MIRACLE_ORDER = MIRACLES;
 export const NEEDS = Object.freeze(['hunger', 'fatigue', 'boredom']);
 const NEED_ICON = { hunger: 'bowl', fatigue: 'moon', boredom: 'ball' };
-const SKY = rgba('#f6cf9a'), LAND = rgba('#7d9c37');
+const SKY = rgba('#f6cf9a'), LAND = rgba('#7d9c37'), DUSK = rgba('#3b4a7a'), DARK = rgba('#33502f'), STAR = rgba('#ffe9a0'), GLOOM = rgba('#8b6a68'), ASH = rgba('#4d443c');
 
 /** People and beds, stock, and how the player is seen, from cruel to kind, in one strip. */
 export function drawVillage(c, r, v) {
@@ -104,10 +105,14 @@ export function drawGiant(c, L, g, hot) {
   paper(c, r, { rule: false });
   const p = { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 9 };
   round(c, p.x, p.y, p.w, p.h, 3, hot ? CLAY[2] : g.urgent ? RED[2] : INK[2]);
-  round(c, p.x + 1, p.y + 1, p.w - 2, p.h - 2, 2, SKY);
-  rect(c, p.x + 2, p.y + p.h - 10, p.w - 4, 8, LAND);
-  const s = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look });
-  picture(c, s, p.x + 2, p.y + 2, crop(s, p.w - 4, p.h - 4, 0));
+  const burnt = g.look <= -3;
+  round(c, p.x + 1, p.y + 1, p.w - 2, p.h - 2, 2, g.asleep ? DUSK : burnt ? GLOOM : SKY);
+  rect(c, p.x + 2, p.y + p.h - 10, p.w - 4, 8, g.asleep ? DARK : burnt ? ASH : LAND);
+  if (g.asleep) for (const [x, y] of [[6, 5], [p.w - 9, 9], [p.w - 16, 4]]) px(c, p.x + x, p.y + y, STAR);
+  // its face as it is now: asleep, glad, sad or startled, green or burnt as it has turned out
+  const s = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: g.look, ...(g.face ? { face: g.face } : null) });
+  picture(c, s, p.x + 2, p.y + 2 + (g.asleep ? 2 : 0), crop(s, p.w - 4, p.h - 4 - (g.asleep ? 2 : 0), 0), { lut: makeLut((g.look ?? 0) / 5) });
+  if (g.asleep) for (const [x, y, n] of [[p.w - 12, 12, 4], [p.w - 7, 5, 3]]) { rect(c, p.x + x, p.y + y, n, 1, PAPER[7]); rect(c, p.x + x, p.y + y + n - 1, n, 1, PAPER[7]); for (let i = 0; i < n; i++) px(c, p.x + x + n - 1 - i, p.y + y + i, PAPER[7]); }
   if (g.need) {
     disc(c, r.x + r.w - 5, r.y + 5, 7, INK[1]);
     disc(c, r.x + r.w - 5, r.y + 5, 6, PAPER[7]);
