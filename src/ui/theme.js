@@ -169,7 +169,7 @@ export function picture(c, s, x, y, crop = [0, 0, s.w, s.h], { mask = null, lut 
 /** Sprite s at half size in the middle of rect r. Each pixel takes the commonest colour of the four it
  * stands for, and the darkest when they tie, so outlines hold. Kept per sprite: it is drawn often. */
 const halves = new WeakMap();
-function halved(s) {
+export function halved(s) {
   let o = halves.get(s);
   if (o) return o;
   const w = s.w >> 1, h = s.h >> 1, data = new Uint8Array(w * h);
@@ -222,6 +222,9 @@ const ICONS = {
   left: [{ k: CLAY[2] }, '...k/..kk/.kkk/kkkk/.kkk/..kk/...k'],
   down: [{ k: INK[1], w: GOLD[3], y: GOLD[2] }, '.kkkkk./.kwyyk./.kwyyk./kkwyykk/kwyyyyk/.kyyyk./..kyk../...k...'],
   mouse: [{ k: INK[1], w: W, l: CLAY[3], r: W }, '..kkkkk../.kllkrrk./kllLkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'.replace('L', 'l')],
+  gloveOpen: [{ k: INK[0], w: W, s: PAPER[4] }, '.......kk......./.kk.kkkwwkkk..../kwwkkwwkwwkwwk../kwwkkwwkwwkwwkkk/.kwwkwwkwwkwwkwwk/.kwwkwwkwwkwwkwwk/..kwwwwwwwwwkwwk./kkkwwwwwwwwwwwsk./kwwkwwwwwwwwwwsk./kwwwwwwwwwwwwsk../.kwwwwwwwwwwwsk../..kwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kkkkkkkkk....'],
+  gloveGrab: [{ k: INK[0], w: W, s: PAPER[4] }, '....kk.kk.kk...../...kwwkwwkwwkk.../...kwwwwwwwwkwk../....kwwwwwwwwwk../..kkkwwwwwwwwwk../.kwwkwwwwwwwwsk../.kwwwwwwwwwwsk.../..kwwwwwwwwwsk.../...kwwwwwwwsk..../....kwwwwwssk..../....kwwwwwssk..../....kkkkkkkkk....'],
+  mouseUp: [{ k: INK[1], w: W, l: W, r: W }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   mouseRight: [{ k: INK[1], w: W, l: W, r: CLAY[3] }, '..kkkkk../.kllkrrk./klllkrrrk/klllkrrrk/kkkkkkkkk/kwwwwwwwk/kwwwwwwwk/kwwwwwwwk/.kwwwwwk./..kkkkk..'],
   lamb: [{ k: INK[1], w: PAPER[6], W, f: WOOL, p: EAR, y: GOLD[2] },
     '.....kkkkkkk....../...kkwwwwwwwkk..../..kwwwWWwwwwwwk.../.kwwWWwwwwwwwwwk../.kwwwwwwwwwwwwwk../kkkwwffffffffwwkkk/kpfkfffffffffffkfp/.kkfffkffffkfffkk./...ffffffffffff.../...kffffffffffk.../....kfffkkfffk..../....kffffffffk..../.....kffffffk...../..kkkwkkkkkkwkkk../.kwwwwwwwwwwwwwwk./kwwWWwwwyyywwWWwwk/kwwwwwwwyyywwwwwwk'],

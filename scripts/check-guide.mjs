@@ -59,6 +59,8 @@ function settle(game) {
   pray(game);
   const r = game.systems.alignment.ring();
   game.systems.miracles.cast('rain', r.x, r.y, { free: true });
+  game.events.emit('building-placed', { kind: 'house', owner: 'player' });
+  game.events.emit('stroke', {});
   game.state.power = 50;
   Object.assign(building(game, 'store'), { grain: 3000, wood: 2000 });
 }
@@ -66,14 +68,14 @@ function settle(game) {
 // ---------------------------------------------------------------- 1. every line
 {
   const ruleBreaks = (text) => [
-    [text.length > 0 && text.length <= 72, `72 characters at most (${text.length})`],
+    [text.length > 0 && text.length <= 40, `40 characters at most (${text.length})`],
     [/^[A-Za-z0-9 .,'!?:/-]+$/.test(text), 'plain characters only'],
     [/^[A-Z]/.test(text) && /[.!?]$/.test(text) && !/undefined|NaN|null/.test(text), 'a whole sentence'],
     [!/\b(HUD|meter|belief|alignment|creature|mana|blood|gore|kill|rival)\b/i.test(text), 'the words the panels use'],
     // The giant never harms the player's own village, so no line may say or hint that it does.
     [!/giant/i.test(text) || !/\b(hurt|harm|broke|break|smash|wreck|eat|ate|attack|crush|destroy|throw|threw)\w*/i.test(text), 'the giant harms nothing of yours'],
   ].filter(([ok]) => !ok).map(([, why]) => why);
-  for (const bad of ['', 'x', `A${'a'.repeat(72)}.`, 'A dash \u2014 here.', 'Watch the meter.', 'The giant broke your house!', 'A bored giant breaks things.'])
+  for (const bad of ['', 'x', `A${'a'.repeat(40)}.`, 'A dash \u2014 here.', 'Watch the meter.', 'The giant broke your house!', 'A bored giant breaks things.'])
     check(ruleBreaks(bad).length > 0, `the text rules reject: ${bad}`);
 
   const seen = new Set();
@@ -122,13 +124,19 @@ function settle(game) {
   const overOrb = (who) => game.world.get(guide.current()[who]?.point?.entityId)?.miracle;
   game.state.power = costs.rain;
   think(guide, 1.1);
-  check(ids(guide).lamb === 'lamb-orb' && overOrb('lamb') === 'rain', `worship for rain: the rain orb (${said(guide)})`);
+  check(ids(guide).lamb === 'lamb-orb' && game.world.get(guide.current().lamb?.point?.entityId)?.type === 'field', `worship for rain: drag it onto the field the arrow is over (${said(guide)})`);
   game.state.power = costs.fire;
   think(guide, 1.1);
   check(ids(guide).crow === 'crow-orb' && overOrb('crow') === 'fire', `worship for fire: the fire orb (${said(guide)})`);
 
   const f = building(game, 'field'), r = game.world.sites.rival;
   game.systems.miracles.cast('rain', f.x, f.y);
+  think(guide, 0.1);
+  check(said(guide) === '{"lamb":"lamb-build","crow":"crow-build"}', `then: give them what they want (${said(guide)})`);
+  game.events.emit('building-placed', { kind: 'house', owner: 'rival' });
+  think(guide, 1.1);
+  check(ids(guide).lamb === 'lamb-build', 'a plan of the other village is not the player\'s');
+  game.events.emit('building-placed', { kind: 'house', owner: 'player' });
   think(guide, 0.1);
   check(said(guide) === '{"lamb":"lamb-visit","crow":"crow-visit"}', `then: go and see the other village (${said(guide)})`);
   const at = guide.current().lamb?.point;
@@ -224,7 +232,7 @@ function settle(game) {
   const fail = () => { game.state.power = 12.6; game.systems.miracles.cast('lightning', 10, 10); think(guide, 0.1); };
   fail();
   const { lamb, crow } = guide.current();
-  check(lamb?.id === 'lamb-fizzle' && lamb.text.includes(cost) && lamb.text.includes('12'), `a failed miracle cuts in: what it cost, what you had (${lamb?.text})`);
+  check(lamb?.id === 'lamb-fizzle' && lamb.text.includes(cost), `a failed miracle cuts in: what it takes (${lamb?.text})`);
   check(!crow || !crow.text.includes('costs'), 'the crow does not repeat it');
   game.state.power = 100;
   think(guide, 1.1);

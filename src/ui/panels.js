@@ -37,15 +37,14 @@ export function drawVillage(c, r, v) {
 }
 
 /** What the people ask for most, with the building that would give it: a click takes it in hand. */
-export const wantWidth = (w) => (w ? Math.max(textWidth(w.head), textWidth(w.words)) + 46 : 0);
+export const wantWidth = (w) => (w ? textWidth(w.head) + 48 : 0);
 export function drawWant(c, r, w, hot) {
   paper(c, r, { rule: false });
   if (hot) round(c, r.x + 2, r.y + 2, r.w - 4, r.h - 5, 3, PAPER[4]);
   const s = { x: r.x + 4, y: r.y + 3, w: 30, h: 19 };
   tile(c, s, w.urgent ? 'hot' : 'on');
   if (w.build) house(c, w.build, s); else icon(c, w.icon ?? 'person', s.x + 11, s.y + 6);
-  text(c, w.head, r.x + 40, r.y + 4, w.urgent ? RED[1] : CLAY[1]);
-  text(c, w.words, r.x + 40, r.y + 14, INK[1]);
+  text(c, w.head, r.x + 40, r.y + 9, w.urgent ? RED[1] : INK[1]);
 }
 
 /** What the player is working toward: the other village, won by wonder (gold) and fear (red), and the
@@ -223,7 +222,7 @@ export function drawEdge(c, r, side, who, hot) {
 /** A tip: title in clay, words under it. `near` is the panel it explains, or null for the line above
  * the miracles that tells what just happened or what is under the hand. */
 export function tipRect(L, tip, near) {
-  const lines = wrap(tip.text ?? '', 168), all = [...(tip.title ? [tip.title] : []), ...lines];
+  const lines = tip.text ? wrap(tip.text, 150) : [], all = [...(tip.title ? [tip.title] : []), ...lines];
   const w = Math.max(...all.map((l) => textWidth(l))) + 16, h = all.length * LINE + 9;
   let x, y;
   if (near) {

@@ -35,7 +35,7 @@ export function createGuide(game) {
   const records = new Map(ADVICE.map((e) => [e.id, null]));
   let t = 0, sinceLook = Infinity;
   let mapRef = world?.height;
-  let facts, slots;
+  let facts, slots, now = null;
 
   function reset() {
     facts = {
@@ -45,6 +45,7 @@ export function createGuide(game) {
       villager: null, rivalVillager: null, // kept from look to look so the arrow does not hop about
     };
     slots = {};
+    now = null;
     for (const who of WHO) slots[who] = { line: null, quietUntil: -Infinity, dismissedAt: -Infinity };
     for (const id of records.keys()) records.set(id, { since: null, stamp: undefined, muted: false, restUntil: -Infinity });
     sinceLook = Infinity;
@@ -229,6 +230,7 @@ export function createGuide(game) {
 
   function refresh() {
     const s = look();
+    now = s.step;
     const applies = new Set();
     for (const e of ADVICE) {
       const r = records.get(e.id);
@@ -258,6 +260,8 @@ export function createGuide(game) {
   }
 
   return {
+    /** The first step not taken yet: 'lift', 'pray', 'orb', 'build', 'giant', 'visit', 'act' or null. */
+    get step() { return hintsOn() ? now : null; },
     update(dt) {
       if (!(dt > 0) || !Number.isFinite(dt)) return;
       syncMap();

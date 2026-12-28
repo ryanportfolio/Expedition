@@ -1,0 +1,61 @@
+// Showing instead of telling: a pale hand acts out the next thing worth trying, right where it is
+// done. It lifts a villager over to the temple, pulls rain out of its card onto a field, taps the sign
+// that leads to the neighbours. It waits for a quiet moment, steps aside while the player's own hand is
+// busy, and is gone for good once the player has done the thing.
+//
+// Pure: gestures are described in layer px by src/systems/ui.js and drawn into the interface layer.
+import { PAPER, INK, GOLD, px, round, icon, picture } from './theme.js';
+
+/** Seconds one showing takes, with the pause after it. */
+export const LOOP = { drag: 3.4, tap: 2.2, rub: 2.6 };
+const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
+const clamp = (t) => Math.max(0, Math.min(1, t));
+
+/** The hand's place and grip at `t` seconds into gesture g: { x, y, down, on } or null in the pause. */
+export function gestureAt(g, t) {
+  const loop = LOOP[g.kind], s = ((t % loop) + loop) % loop;
+  if (g.kind === 'drag') {
+    if (s > 2.9) return null;
+    const k = ease(clamp((s - 0.75) / 1.35)), lift = Math.sin(k * Math.PI) * Math.min(34, 8 + Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) * 0.12);
+    return { x: Math.round(g.from.x + (g.to.x - g.from.x) * k), y: Math.round(g.from.y + (g.to.y - g.from.y) * k - lift), down: s > 0.45 && s < 2.25, k };
+  }
+  if (g.kind === 'rub') {
+    if (s > 2.1) return null;
+    return { x: Math.round(g.from.x + Math.sin(s * 9) * 13), y: g.from.y, down: s > 0.25, k: 0 };
+  }
+  if (s > 1.5) return null;
+  return { x: g.from.x + (s < 0.5 ? Math.round((0.5 - s) * 24) : 0), y: g.from.y + (s < 0.5 ? Math.round((0.5 - s) * 24) : 0), down: s > 0.6 && s < 0.95, k: 0 };
+}
+
+/** Draws gesture g at time t. `lut` colours the picture of what the hand carries. */
+export function drawGesture(c, g, t) {
+  const h = gestureAt(g, t);
+  if (!h) return null;
+  if (g.kind === 'drag') { // the way there, in dots that the hand eats up as it goes
+    const n = Math.max(3, Math.round(Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) / 9));
+    const top = Math.min(34, 8 + Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) * 0.12);
+    for (let i = 1; i <= n; i++) {
+      const k = i / n;
+      if (k <= h.k) continue;
+      const x = Math.round(g.from.x + (g.to.x - g.from.x) * k), y = Math.round(g.from.y + (g.to.y - g.from.y) * k - Math.sin(k * Math.PI) * top);
+      round(c, x - 1, y - 1, 4, 4, 1, INK[1]);
+      round(c, x, y, 2, 2, 0, PAPER[7]);
+    }
+    ring(c, g.to.x, g.to.y, 9 + (Math.floor(t * 4) % 3));
+  }
+  // what it carries hangs under the fingers
+  if (g.item && h.down) picture(c, g.item, h.x - (g.item.w >> 1), h.y - (g.item.h >> 1) + 4);
+  const x = h.x - 8, y = h.y - (h.down ? 9 : 13);
+  icon(c, h.down ? 'gloveGrab' : 'gloveOpen', x, y);
+  icon(c, h.down ? 'mouse' : 'mouseUp', x + 18, y + 3);
+  return h;
+}
+/** A flat ring on the ground, seen at the game's angle. */
+function ring(c, cx, cy, r) {
+  for (let a = 0; a < 40; a++) {
+    if (a % 5 > 2) continue;
+    const x = Math.round(cx + Math.cos((a / 40) * 2 * Math.PI) * r * 1.6), y = Math.round(cy + Math.sin((a / 40) * 2 * Math.PI) * r * 0.8);
+    px(c, x, y + 1, INK[1]);
+    px(c, x, y, GOLD[3]);
+  }
+}

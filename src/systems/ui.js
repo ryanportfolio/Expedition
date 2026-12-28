@@ -42,6 +42,7 @@ import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '
 import * as P from '../ui/panels.js';
 import { drawTitle, titleRects, drawMenu, drawWin, winRects } from '../ui/screens.js';
 import { icon, textWidth } from '../ui/theme.js';
+import { drawGesture } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
 import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
@@ -49,7 +50,7 @@ import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonTex
 const WIN_CLICK_DELAY = 1; // sim seconds before a click may close the win card
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
-const LOOK_DELAY = 0.45; // sim seconds the hand rests on something before its tip shows
+const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const FALLBACK_COSTS = Object.freeze({ rain: 15, heal: 20, fire: 20, lightning: 30 });
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
@@ -61,26 +62,15 @@ const MIRACLE_TIP = {
   fire: ['Fire', 'Burns homes, crops, trees and people.', 'red'],
   lightning: ['Lightning', 'One hard strike. It hurts and frightens.', 'purple'],
 };
-/** What the people ask for: head, words, and the building a click takes in hand when they name none. */
-const WANT = {
-  homes: ['They want homes', 'Not enough beds', 'house'], food: ['They want food', 'Plant another field', 'field'],
-  fun: ['They want fun', 'All work, no tavern', 'tavern'], beauty: ['They want beauty', 'It is a bit plain here', 'garden'],
-  faith: ['They want to pray', 'The temple is crowded', 'shrine'],
-};
+/** What the people ask for, in their words, and the building a click takes in hand when they name none. */
+const WANT = { homes: ['More beds!', 'house'], food: ['More food!', 'field'], fun: ['Some fun!', 'tavern'], beauty: ['Something pretty!', 'garden'], faith: ['A place to pray!', 'shrine'] };
 /** Sizes of the player's town worth stopping for. */
 const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A big village', 'Smoke from every chimney.'], [50, 'A town', 'Fifty people. They argue about parking carts.'], [75, 'A proud town', 'Travellers slow down to look.'], [100, 'A city', 'One hundred people, one god.']];
 const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
 const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
-const NEW_JOB = {
-  farmer: ['A new farmer', 'They will work the fields from now on.'],
-  forester: ['A new forester', 'They will cut and plant trees from now on.'],
-  miner: ['A new miner', 'They will dig ore from now on.'],
-  builder: ['A new builder', 'They will build from now on.'],
-  worshipper: ['A new worshipper', 'They will pray at the temple and earn you worship.'],
-  breeder: ['A new parent', 'Set down by a home, they will raise children there.'],
-};
+const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer', breeder: 'A new parent' };
 /** A brain action key ('eat:grain') in words. */
 export function actionText(key) {
   const [verb, target] = String(key).split(':');
@@ -158,8 +148,8 @@ export function create(game) {
   function want() {
     const w = st.town?.want, k = WANT[w?.need];
     if (!k) return null;
-    const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[2]) ? k[2] : null;
-    return { need: w.need, head: k[0], words: k[1], build: kind, urgent: w.urgency > 0.7 };
+    const kind = BUILD_KINDS.includes(w.build) ? w.build : BUILD_KINDS.includes(k[1]) ? k[1] : null;
+    return { need: w.need, head: k[0], build: kind, urgent: w.urgency > 0.7 };
   }
   const costs = () => {
     const c = game.systems.miracles?.costs?.();
@@ -308,7 +298,7 @@ export function create(game) {
 
   // ---------------------------------------------------------------- what just happened
   events.on('miracle-fizzle', ({ miracle, cost, power }) => {
-    tell(`Not enough worship for ${miracle}`, `It costs ${cost} and you have ${Math.floor(power)}. Set people at your temple to pray.`, true);
+    tell('Not enough worship', `${Math.ceil(cost - power)} more`, true);
   });
   // read a tick later: the creature system works out the act it is judged for while handling this event
   let judge = null;
@@ -331,20 +321,20 @@ export function create(game) {
   function tellJob() {
     const e = game.world.get(dropped.id);
     if (e?.airborne) return; // the job may still change where they land
-    if (e?.byHand && e.job !== dropped.job && NEW_JOB[e.job]) tell(...NEW_JOB[e.job]);
+    if (e?.byHand && e.job !== dropped.job && NEW_JOB[e.job]) tell(NEW_JOB[e.job], '');
     dropped = null;
   }
-  events.on('building-complete', ({ kind, owner }) => { if (owner === 'player') tell('Built', `Your new ${nameOf(kind).toLowerCase()} is ready.`); });
+  events.on('building-complete', ({ kind, owner }) => { if (owner === 'player') tell(`${nameOf(kind)}: finished`, ''); });
   let came = 0;
-  events.on('migrants-leave', ({ count }) => { if (!st.won) tell('They are coming over', `${count} of their people packed up and left for your town.`); });
+  events.on('migrants-leave', ({ count }) => { if (!st.won) tell(count > 1 ? `${count} of them are on their way` : 'One of them is on the way', ''); });
   events.on('migrants-arrive', ({ count }) => {
     if (!came) proclaim('New neighbours', `${count} of their people came to live with you.`);
-    else tell('New neighbours', `${count} more of their people now live with you.`);
+    else tell(count > 1 ? `${count} new neighbours` : 'A new neighbour', '');
     came += count;
   });
   events.on('building-destroyed', ({ kind, buildingId }) => {
     const b = game.world.get(buildingId);
-    if (!b || b.owner === 'player') tell('Destroyed', `${b ? 'Your' : 'A'} ${nameOf(kind).toLowerCase()} is gone.`, true);
+    if (!b || b.owner === 'player') tell(`${nameOf(kind)}: destroyed`, '', true);
   });
 
   /** Banners: the town reaching a size worth a word, and whatever else asked for one. */
@@ -390,10 +380,9 @@ export function create(game) {
     if (id == null) return null; // the ghost under the pointer already says why
     build.placed.push({ id, kind: hover.kind, tx: hover.tx, ty: hover.ty });
     statsAt = -1;
-    const { wood, ore } = priceOf(hover.kind), n = counts(), name = nameOf(hover.kind).toLowerCase();
-    if (n.wood < wood) tell('Planned, but short of wood', `This ${name} takes ${wood} wood and you have ${short(n.wood)}. Drop a tree on the plan to help.`, true);
-    else if ((n.ore ?? 0) < ore) tell('Planned, but short of ore', `This ${name} takes ${ore} ore and you have ${short(n.ore)}. Set people at the mine.`, true);
-    else tell('Planned', `Your people will build the ${name}.`);
+    const { wood, ore } = priceOf(hover.kind), n = counts();
+    if (n.wood < wood) tell(`Waiting for ${wood - short(n.wood)} wood`, '', true);
+    else if ((n.ore ?? 0) < ore) tell(`Waiting for ${ore - short(n.ore)} ore`, '', true);
     return id;
   }
   const short = (n) => Math.floor(Math.max(0, n) || 0);
@@ -439,7 +428,7 @@ export function create(game) {
   /** The orb goes straight from the card into the hand, wherever the camera is. */
   function takeMiracle(m) {
     const cost = costs()[m] ?? 0, power = Math.floor(st.power ?? 0);
-    if (power < cost) { tell(`Not enough worship for ${m}`, `It costs ${cost} and you have ${power}. Set people at your temple to pray.`, true); return; }
+    if (power < cost) { tell('Not enough worship', `${cost - power} more`, true); return; }
     cancelBuild();
     game.systems.hand?.takeOrb?.(m, input.pointer);
   }
@@ -500,32 +489,32 @@ export function create(game) {
     if (what === 'miracle') {
       const [title, words] = MIRACLE_TIP[arg] ?? [arg, ''], cost = costs()[arg];
       const lack = cost - Math.floor(st.power ?? 0);
-      return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${words} You need ${lack} more. People at your temple pray for it.` : `${words} Drag it out and let go where you want it.` };
+      return { title: `${title}: ${cost} worship`, text: lack > 0 ? `${lack} more worship needed.` : words };
     }
-    if (what === 'worship') return { title: 'Worship', text: `Pays for miracles. ${n.jobs?.worshipper ?? 0} of your people pray at the temple. Set more there to earn it faster.` };
+    if (what === 'worship') return { title: 'Worship', text: `${n.jobs?.worshipper ?? 0} are praying.` };
     if (what === 'build') {
       const { wood, ore } = priceOf(arg);
-      return { title: `${nameOf(arg)}: ${wood} wood${ore ? `, ${ore} ore` : ''}`, text: `${blurbOf(arg)} Click, then pick a spot. Key ${BUILD_KINDS.indexOf(arg) + 1}.` };
+      return { title: `${nameOf(arg)}: ${wood} wood${ore ? `, ${ore} ore` : ''}`, text: blurbOf(arg) };
     }
-    if (what === 'tray') return tray ? null : { title: 'Build', text: 'Homes, fields and finer things. Click or press B.' };
-    if (what === 'want') { const w = want(); return w?.build ? { title: w.head, text: `Click to build: ${nameOf(w.build).toLowerCase()}. ${blurbOf(w.build)}` } : null; }
+    if (what === 'tray') return tray ? null : { title: 'Build', text: 'Key B' };
+    if (what === 'want') { const w = want(); return w?.build ? { title: w.head, text: blurbOf(w.build) } : null; }
     if (what === 'village') {
       const a = st.alignment ?? 0, seen = a > 0.15 ? 'You are seen as kind.' : a < -0.15 ? 'You are seen as cruel.' : 'They have not made up their minds about you.';
-      return { title: 'Your village', text: `${n.population} people, beds for ${n.cap}. Grain ${short(n.grain)}, wood ${short(n.wood)}, ore ${short(n.ore)}. ${seen}` };
+      return { title: 'Your village', text: `${n.population} people, ${n.cap} beds. ${seen}` };
     }
     if (what === 'goal' || arg === 'rival') {
       if (st.won) return { title: 'Their village', text: 'It is yours. Play on as you like.' };
       const s = game.systems.alignment?.state?.() ?? {}, im = s.mix?.impress ?? 0, sc = s.mix?.scare ?? 0;
       const how = im + sc > 0 ? ` So far ${Math.round((100 * im) / (im + sc))}% wonder, ${100 - Math.round((100 * im) / (im + sc))}% fear.` : '';
-      const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? ' Your town outshines theirs, so they keep coming.' : ' Or build a town finer than theirs and they will come by themselves.') : '';
-      if (slow) return { title: 'Win over their people', text: `Miracles at their village sway them, kind or cruel.${slow}${how}` };
+      const sp = st.town, slow = Number.isFinite(sp?.splendour) ? (sp.splendour > sp.rivalSplendour ? 'Your town is finer. They keep coming.' : 'Amaze them, scare them, or build a finer town.') : '';
+      if (slow) return { title: 'Win over their people', text: slow };
       return { title: 'Win over their village', text: s.fading ? `They are forgetting you. Do something there again.${how}` : `Help or hurt them until they believe in you.${how} Each quarter you reach is safe.` };
     }
-    if (arg === 'home') return { title: 'Your village', text: 'Click or press H to go home.' };
+    if (arg === 'home') return { title: 'Your village', text: 'Key H' };
     if (what === 'giant') return giantTip();
-    if (what === 'pause') return { title: 'Pause', text: 'How to play, and settings. Esc or P.' };
-    if (what === 'sound') return { title: game.systems.audio?.muted ? 'Sound is off' : 'Sound is on', text: 'Click or press M.' };
-    if (what === 'hide') return { title: '', text: 'Hide this. Hints can be turned off in the pause menu.' };
+    if (what === 'pause') return { title: 'Pause', text: 'Key P' };
+    if (what === 'sound') return { title: game.systems.audio?.muted ? 'Sound is off' : 'Sound is on', text: 'Key M' };
+    if (what === 'hide') return { title: 'Hush', text: '' };
     return null;
   }
   function giantTip() {
@@ -534,7 +523,7 @@ export function create(game) {
     const learned = (cs.brain?.table?.().aggregates ?? []).filter((a) => Math.abs(a.score) >= 0.05).sort((a, b) => b.score - a.score);
     const best = learned[0]?.score > 0 ? learned[0] : null, worst = learned.at(-1)?.score < 0 ? learned.at(-1) : null;
     const now = `Now ${actionText(st.creatureThought?.key ?? 'idle')}.`;
-    const knows = best || worst ? `${best ? ` You taught it to like ${actionText(best.key)}.` : ''}${worst ? ` You taught it to avoid ${actionText(worst.key)}.` : ''}` : ' Rub it when it does well, right-click it when it does not.';
+    const knows = best || worst ? `${best ? ` Likes ${actionText(best.key)}.` : ''}${worst ? ` Avoids ${actionText(worst.key)}.` : ''}` : '';
     return { title: 'Your giant', text: now + knows };
   }
   /** The tip for what the hand rests on in the world, once it has rested there a moment. */
@@ -547,16 +536,69 @@ export function create(game) {
     if (key !== look.key) look = { key, since: time };
     if (!it || time - look.since < LOOK_DELAY) return null;
     if (it.kind === 'creature') return giantTip();
-    if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: `${words} Drag it where you want it.` } : null; }
-    if (it.kind === 'villager') return it.owner === 'player' ? { title: JOB[it.job] ?? 'Villager', text: it.byHand ? 'You gave them this job. Shake them to take it back.' : 'Drag to lift. Set them down at a workplace to give them its job.' } : { title: 'One of theirs', text: 'Whatever you do to them, their village will hear of it.' };
+    if (it.kind === 'orb') { const [title, words] = MIRACLE_TIP[it.miracle] ?? []; return title ? { title: `${title}: ${costs()[it.miracle]} worship`, text: words } : null; }
+    if (it.kind === 'villager') return it.owner === 'player' ? { title: JOB[it.job] ?? 'Villager', text: '' } : { title: 'One of theirs', text: '' };
     if (it.kind !== 'building') return null;
-    if (it.stage !== 'done') return { title: `${nameOf(it.type)}, not built yet`, text: `${short(it.woodHave)} of ${short(it.woodCost)} wood${it.oreCost ? `, ${short(it.oreHave)} of ${short(it.oreCost)} ore` : ''}. Drop some here to help.` };
-    if (it.type === 'store') return { title: 'Store', text: `Grain ${short(it.grain)}, wood ${short(it.wood)}, ore ${short(it.ore)}. Room for ${VILLAGE.storeCap} of each. Hold the button on it to take some.` };
-    if (it.type === 'temple') return { title: 'Your temple', text: 'Set people here to pray. Take an orb to cast a miracle.' };
-    if (it.type === 'field') return { title: 'Field', text: (it.growth ?? 0) >= 1 ? 'Ripe. Hold the button on it to gather the grain.' : `${Math.floor((it.growth ?? 0) * 100)}% grown. Rain speeds it up.` };
-    if (it.type === 'house') return { title: 'Home', text: `${counts().population} people share ${counts().cap} beds in your village.` };
-    if (it.type === 'mine') return { title: 'Mine', text: 'Your miners dig ore here.' };
+    if (it.stage !== 'done') return { title: `${nameOf(it.type)}, not built yet`, text: `${short(it.woodHave)} of ${short(it.woodCost)} wood${it.oreCost ? `, ${short(it.oreHave)} of ${short(it.oreCost)} ore` : ''}` };
+    if (it.type === 'store') return { title: 'Store', text: `Grain ${short(it.grain)}, wood ${short(it.wood)}, ore ${short(it.ore)}` };
+    if (it.type === 'temple') return { title: 'Your temple', text: `${counts().jobs?.worshipper ?? 0} are praying.` };
+    if (it.type === 'field') return { title: 'Field', text: (it.growth ?? 0) >= 1 ? 'Ripe' : `${Math.floor((it.growth ?? 0) * 100)}% grown` };
+    if (it.type === 'house') return { title: 'Home', text: '' };
+    if (it.type === 'mine') return { title: 'Mine', text: '' };
     return BUILD_KINDS.includes(it.type) ? { title: nameOf(it.type), text: blurbOf(it.type) } : null;
+  }
+
+  // ---------------------------------------------------------------- showing
+  /** The gesture that would take the player's next step, in layer px, or null when there is none to show
+   * now: something in the hand, a menu up, or the place out of sight. */
+  let stepSeen = { step: null, since: 0 }, spot = null;
+  function gesture(L) {
+    const step = guide.step;
+    if (step !== stepSeen.step) stepSeen = { step, since: time };
+    if (!step || menu || win || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
+    const mid = (r) => r && { x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) };
+    const ground = (e, up = 0) => {
+      if (!e) return null;
+      const q = e.id != null && game.motion?.enabled ? game.motion.at(e) : e;
+      const v = camera.worldToView(q.x, q.y, q.z ?? game.world.heightAt(q.x, q.y));
+      if (v.sx < 12 || v.sy < 12 || v.sx > display.w - 24 || v.sy > display.h - 24) return null;
+      const p = layer.fromView(display, v.sx, v.sy - up);
+      return onPanel(L, p) ? null : p;
+    };
+    const say = guide.current(), aim = (say.lamb ?? say.crow)?.point;
+    const card = (m) => mid(L.miracleSlots[miracles().indexOf(m)]);
+    const buildings = (type) => game.world.query({ kind: 'building' }).find((b) => b.owner === 'player' && b.type === type && b.stage === 'done');
+    const drag = (from, to, item) => (from && to ? { kind: 'drag', from, to, item } : null);
+    const tap = (from) => (from ? { kind: 'tap', from } : null);
+    if (step === 'lift' || step === 'pray') {
+      const people = game.world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.job !== 'worshipper' && !v.held && !v.airborne && v.hp > 0);
+      const keep = people.find((v) => v.id === stepSeen.who && ground(v)) ?? people.find((v) => ground(v)), t = buildings('temple');
+      stepSeen.who = keep?.id;
+      return drag(ground(keep, 5), ground(t && { x: t.x, y: t.y + 2.2 }), keep?.sprite ?? null);
+    }
+    if (step === 'orb') return (st.power ?? 0) >= (costs().rain ?? 0) ? drag(card('rain'), ground(buildings('field')), getSprite('orb', { miracle: 'rain' })) : null;
+    if (step === 'build') {
+      if (!build.kind) return tap(L.want && want()?.build ? mid({ ...L.want, w: 38 }) : L.tray ? mid(L.buildSlots[0]) : mid(L.build));
+      if (spot?.kind !== build.kind || time - spot.at > 3) spot = { kind: build.kind, at: time, ...freeSpot(build.kind) };
+      return Number.isFinite(spot.x) ? tap(ground(spot)) : null;
+    }
+    if (step === 'giant') { const c = creatureSys()?.entity, p = c && ground(c, Math.round((c.sprite?.ay ?? 40) * 0.75)); return p ? { kind: 'rub', from: p } : null; }
+    if (step === 'visit') return tap(mid(L.edges.find((e) => e.who === 'rival')?.rect));
+    if (step === 'act' && aim) return drag(card('rain'), ground(site('rival')), getSprite('orb', { miracle: 'rain' }));
+    return null;
+  }
+  /** Open ground near the player's village where a building of this kind may stand and can be seen. */
+  function freeSpot(kind) {
+    const c = game.world.sites?.village;
+    if (!c) return {};
+    for (let r = 3; r < 12; r++) for (let a = 0; a < 16; a++) {
+      const tx = Math.round(c.x + Math.cos((a / 16) * 2 * Math.PI) * r), ty = Math.round(c.y + Math.sin((a / 16) * 2 * Math.PI) * r);
+      if (village().validate?.(kind, tx, ty, 'player')?.ok) {
+        const v = camera.worldToView(tx, ty, game.world.heightAt(tx, ty));
+        if (v.sx > 40 && v.sy > 40 && v.sx < display.w - 60 && v.sy < display.h - 60) return { x: tx + 0.5, y: ty + 0.5 };
+      }
+    }
+    return {};
   }
 
   // ---------------------------------------------------------------- draw
@@ -607,7 +649,7 @@ export function create(game) {
       return { ...t, near: card ? { ...withRibbon(card), x: r.x, w: r.w } : r };
     }
     if (news && time < news.until) return { title: news.title, text: news.text, bad: news.bad, near: null };
-    if (build.kind) return { title: `${nameOf(build.kind)}: click where it should go`, text: 'Right-click or Esc puts it away.', near: null };
+    if (build.kind) return { title: `${nameOf(build.kind)}`, text: '', near: null };
     const w = playing() && !overPanel() ? worldTip() : null;
     return w && { ...w, near: null };
   }
@@ -622,14 +664,15 @@ export function create(game) {
       key = `title ${hot}`;
       paint = (c) => { base.title = drawTitle(c, hot); };
     } else if (playing()) {
-      const v = model(L), tip = currentTip(L, hot);
+      const v = model(L), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
       base.model = v;
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb, g && beat]);
       paint = (c) => {
         base.play = paintPlay(c, L, v, hot, tip);
+        if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
         if (win) base.win = drawWin(c, st.wonHow, hot);
@@ -675,7 +718,7 @@ export function create(game) {
       if (judge) {
         // null: it had done nothing yet to be praised or blamed for, and learned nothing
         const key = creatureSys()?.state?.().feedback?.judged;
-        if (key) tell(judge === 'stroke' ? 'Good giant' : 'Bad giant', `It will do ${judge === 'stroke' ? 'more' : 'less'} of that: ${actionText(key)}.`);
+        if (key) tell(judge === 'stroke' ? 'Good giant' : 'Bad giant', `${judge === 'stroke' ? 'More' : 'Less'} ${actionText(key)}`, judge !== 'stroke');
         judge = null;
       }
       if (dropped) tellJob();
