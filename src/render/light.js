@@ -20,7 +20,8 @@ const MOVING = new Set(['villager', 'creature']);
 const EDGE = { from: 0.62, to: 1.18, dark: 0.3 }; // vignette: distance from the middle where it starts and ends, and its depth
 const STEPS = 40; // brightness steps of the vignette: fine enough to show no bands
 const POOL = { rx: 34, ry: 17, bands: 5, color: [104, 62, 16] }; // lamplight on the ground: px, rings, added at its middle
-const DOORSTEP = 0.6; // share of a lamp's pool a lit house throws
+const LAMP = 5, DOORSTEP = 3; // brightness of one ring: of a street lamp, of a lit house's doorstep
+const BRIGHT = 40; // where pools overlap they add up to at most this (one lamp's middle is LAMP * bands)
 
 const spans = new WeakMap(); // sprite -> Map(sun position -> Int16Array of [dy, x0, x1, ...])
 
@@ -58,8 +59,9 @@ for (let y = 0, i = 0; y <= 2 * POOL.ry; y++) for (let x = 0; x <= 2 * POOL.rx; 
 
 export function createLight() {
   let mask = new Uint8Array(0); // 1: in the shadow of something still; 2: of something moving, this frame
-  let kept = [], keptFor = [], walked = []; // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
-  const key = [], still = [], moving = [];
+  let kept = [], keptFor = '', walked = []; // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
+  const still = [], moving = [];
+  let glow = new Uint8Array(0), glowRuns = [], glowFor = ''; // summed ring brightness per pixel, kept like the shadows
   let edge = null, edgeW = 0, edgeH = 0;
   let now = EVENING;
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
@@ -88,27 +90,40 @@ export function createLight() {
       return out;
     },
 
-    /** Shadows of the draw-list items that stand on the ground. */
-    shadows(ctx, items) {
+    /** Shadows of the draw-list items that stand on the ground, and of `outside`: things past the view's
+     * edge that are not drawn themselves. */
+    shadows(ctx, items, outside = []) {
       if (now.depth <= 0.02) return;
-      const { buf, w, h, world } = ctx;
+      const { buf, w, h } = ctx;
       const [kr, kg, kb] = SHADE.map((k) => Math.round(256 * (1 - (1 - k) * now.depth)));
-      const dim = (c) => 0xff000000 | (((((c >>> 16) & 255) * kb) >> 8) << 16) | ((((c >>> 8) & 255) * kg) & 0xff00) | (((c & 255) * kr) >> 8);
-      key.length = still.length = moving.length = 0;
-      key.push(w, h, ctx.camX, ctx.camY, now.reach, now.drop);
-      for (const it of items) {
-        if (!it.sprite) continue;
-        if (it.casts) { still.push(it, it.sprite); key.push(it.x, it.y, it.sprite); continue; }
-        const e = it.kind ? it : world.get(it.id);
-        if (!e || e.held || e.airborne || e.sinking || e.dying > 0) continue;
-        if (MOVING.has(e.kind)) moving.push(it);
-        else if (STILL.has(e.kind) && !(e.kind === 'building' && (e.type === 'field' || e.stage === 'blueprint'))) { still.push(e, e.sprite); key.push(e.x, e.y, e.sprite); }
-      }
-      if (key.length !== keptFor.length || key.some((v, i) => v !== keptFor[i])) {
-        keptFor = key.slice();
+      const darken = (from, to) => {
+        for (let i = from; i < to; i++) {
+          const c = buf[i]; // each channel is scaled in place, so nothing is shifted down and up again
+          buf[i] = 0xff000000 | ((Math.imul((c >>> 8) & 0xff00, kb)) & 0xff0000) | (((c >>> 8) & 255) * kg & 0xff00) | (((c & 255) * kr) >> 8);
+        }
+      };
+      still.length = moving.length = 0;
+      let sum = 0; // changes when a still thing comes, goes, moves or gets another picture
+      const add = (it) => {
+        const e = it.src ?? it; // the motion layer draws copies; src is the thing itself
+        if (!e.sprite) return;
+        if (!e.casts) {
+          if (e.held || e.airborne || e.sinking || e.dying > 0) return;
+          if (MOVING.has(e.kind)) { moving.push(it); return; }
+          if (!STILL.has(e.kind) || (e.kind === 'building' && (e.type === 'field' || e.stage === 'blueprint'))) return;
+        }
+        still.push(e);
+        const s = e.sprite; // summed, not chained: the order of the list does not matter
+        sum = (sum + Math.imul((Math.imul(e.id, 0x9e3779b1) ^ Math.imul((e.x * 64) | 0, 0x85ebca6b) ^ Math.imul((e.y * 64) | 0, 0xc2b2ae35)) + s.w * 4099 + s.h * 131 + s.ax * 17 + s.ay, 0x27d4eb2f)) | 0;
+      };
+      for (let i = 0; i < items.length; i++) add(items[i]);
+      for (let i = 0; i < outside.length; i++) add(outside[i]);
+      const key = `${w},${h},${ctx.camX},${ctx.camY},${now.reach},${now.drop},${still.length},${sum}`;
+      if (key !== keptFor) {
+        keptFor = key;
         if (mask.length !== w * h) mask = new Uint8Array(w * h);
         else mask.fill(0);
-        for (let i = 0; i < still.length; i += 2) rows(ctx, still[i], still[i + 1], (from, to) => mask.fill(1, from, to));
+        for (const e of still) rows(ctx, e, e.sprite, (from, to) => mask.fill(1, from, to));
         kept = [];
         for (let i = mask.indexOf(1); i >= 0; ) {
           let end = mask.indexOf(0, i);
@@ -117,21 +132,43 @@ export function createLight() {
           i = mask.indexOf(1, end);
         }
       }
-      for (let r = 0; r < kept.length; r += 2) for (let i = kept[r], end = kept[r + 1]; i < end; i++) buf[i] = dim(buf[i]);
+      for (let r = 0; r < kept.length; r += 2) darken(kept[r], kept[r + 1]);
       for (const it of moving) rows(ctx, it, it.sprite, (from, to) => {
-        for (let i = from; i < to; i++) if (!mask[i]) { mask[i] = 2; walked.push(i); buf[i] = dim(buf[i]); }
+        for (let i = from; i < to; i++) if (!mask[i]) { mask[i] = 2; walked.push(i); darken(i, i + 1); }
       });
       for (const i of walked) mask[i] = 0;
       walked.length = 0;
     },
 
     /** Lamplight after dark: `lamps` ({ x, y, z }) and the doorstep of every finished house. */
-    pools(ctx, lamps) {
+    pools({ buf, w, h, camX, camY, world }, lamps) {
       if (now.lamps <= 0.02) return;
-      for (const l of lamps) pool(ctx, l.x, l.y, l.z, now.lamps);
-      for (const b of ctx.world.query({ kind: 'building' })) {
-        if (b.stage !== 'done' || (b.type !== 'house' && b.type !== 'temple')) continue;
-        pool(ctx, b.x + 0.35, b.y + 0.75, b.z ?? 0, now.lamps * DOORSTEP);
+      const spots = [];
+      let key = `${w},${h}`;
+      const add = (x, y, z, ring) => {
+        const p = worldToScreen(x, y, z), left = Math.round(p.sx - camX) - POOL.rx, top = Math.round(p.sy - camY) - POOL.ry;
+        if (left + 2 * POOL.rx < 0 || left >= w || top + 2 * POOL.ry < 0 || top >= h) return;
+        spots.push(left, top, ring);
+        key += `,${left},${top}`;
+      };
+      for (const l of lamps) add(l.x, l.y, l.z, LAMP);
+      for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
+      if (key !== glowFor) {
+        glowFor = key;
+        if (glow.length !== w * h) glow = new Uint8Array(w * h);
+        else glow.fill(0);
+        for (let i = 0; i < spots.length; i += 3) pool(w, h, spots[i], spots[i + 1], spots[i + 2]);
+        glowRuns = [];
+        for (let i = 0, open = -1; i <= glow.length; i++) {
+          const on = i < glow.length && glow[i] > 0;
+          if (on && open < 0) open = i;
+          else if (!on && open >= 0) { glowRuns.push(open, i); open = -1; }
+        }
+      }
+      const [ar, ag, ab] = POOL.color.map((c) => Array.from({ length: BRIGHT + 1 }, (_, n) => Math.round((c * now.lamps * n) / (LAMP * POOL.bands))));
+      for (let r = 0; r < glowRuns.length; r += 2) for (let i = glowRuns[r], end = glowRuns[r + 1]; i < end; i++) {
+        const c = buf[i], n = glow[i], R = (c & 255) + ar[n], G = ((c >>> 8) & 255) + ag[n], B = ((c >>> 16) & 255) + ab[n];
+        buf[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
       }
     },
 
@@ -169,21 +206,12 @@ export function createLight() {
     }
   }
 
-  /** Adds one pool of warm light round a ground point, at strength k. */
-  function pool({ buf, w, h, camX, camY }, x, y, z, k) {
-    const p = worldToScreen(x, y, z), { rx, ry, bands, color } = POOL;
-    const left = Math.round(p.sx - camX) - rx, top = Math.round(p.sy - camY) - ry, W = 2 * rx + 1;
-    if (left + W <= 0 || left >= w || top + 2 * ry < 0 || top >= h) return;
-    const [ar, ag, ab] = color.map((c) => Array.from({ length: bands + 1 }, (_, n) => Math.round((c * k * n) / bands)));
-    const x0 = Math.max(0, -left), x1 = Math.min(W, w - left);
-    for (let dy = Math.max(0, -top), end = Math.min(2 * ry + 1, h - top); dy < end; dy++) {
+  /** Adds one pool of light, its box at view pixel (left, top), to the brightness map. */
+  function pool(w, h, left, top, ring) {
+    const W = 2 * POOL.rx + 1, x0 = Math.max(0, -left), x1 = Math.min(W, w - left);
+    for (let dy = Math.max(0, -top), end = Math.min(2 * POOL.ry + 1, h - top); dy < end; dy++) {
       const row = dy * W, out = (top + dy) * w + left;
-      for (let dx = x0; dx < x1; dx++) {
-        const n = RINGS[row + dx];
-        if (!n) continue;
-        const i = out + dx, c = buf[i], r = (c & 255) + ar[n], g = ((c >>> 8) & 255) + ag[n], b = ((c >>> 16) & 255) + ab[n];
-        buf[i] = 0xff000000 | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r);
-      }
+      for (let dx = x0; dx < x1; dx++) if (RINGS[row + dx]) glow[out + dx] = Math.min(BRIGHT, glow[out + dx] + RINGS[row + dx] * ring);
     }
   }
 

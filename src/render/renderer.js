@@ -31,6 +31,7 @@ const DRAWN_PAD = 32;
 export function createRenderer(game) {
   const list = createDrawList();
   const light = createLight();
+  const outside = []; // past the view's edge, but near enough to throw a shadow into it
   const terrainPasses = [];
   const overlays = [];
   let view = createViewBuffer(0, 0);
@@ -73,9 +74,14 @@ export function createRenderer(game) {
       overlays.length = 0;
       for (const name of game.systemOrder) systems[name].draw(ctx);
       ctx.lut = light.tint(renderer.lut); // the alignment system may just have set a new one
-      for (const e of world.entities.values()) if (e.sprite && (!renderer.cull || spriteInView(e, camX - m.left, camY - m.top, view.w + m.left + m.right, view.h + m.top, pad))) list.push(motion ? motion.item(e) : e);
+      outside.length = 0;
+      for (const e of world.entities.values()) {
+        if (!e.sprite) continue;
+        if (!renderer.cull || spriteInView(e, camX, camY, view.w, view.h, pad)) list.push(motion ? motion.item(e) : e);
+        else if (spriteInView(e, camX - m.left, camY - m.top, view.w + m.left + m.right, view.h + m.top)) outside.push(e);
+      }
       motion?.draw(ctx);
-      light.shadows(ctx, list.items);
+      light.shadows(ctx, list.items, outside);
       light.pools(ctx, motion ? game.scenery.lamps() : []);
       fx.draw(view, camX, camY, 'back');
       list.draw(ctx);

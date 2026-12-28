@@ -10,6 +10,7 @@ const STEPS = 960; // moments of a day that are told apart
 // share of the day | light r, g, b | shadow px per px of height: right, down | shadow depth | lamps
 const KEYS = [
   [0.00, 1.00, 1.00, 1.00, 1.4, 0.38, 1.0, 0.0], // golden evening: the look the game opens with
+  [0.07, 1.02, 0.94, 0.88, 1.8, 0.36, 1.0, 0.0], // the lamps are lit from here on
   [0.12, 1.04, 0.86, 0.74, 2.1, 0.34, 0.9, 0.35], // sunset
   [0.20, 0.50, 0.54, 0.84, 2.1, 0.34, 0.0, 1.0], // blue night
   [0.30, 0.42, 0.48, 0.80, 0.0, 0.34, 0.0, 1.0],
