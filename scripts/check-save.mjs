@@ -93,6 +93,29 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   check(!w.held && b.world.tile(Math.floor(w.x), Math.floor(w.y)).ground >= 2, 'someone held over the sea when the game was saved stands on dry land after loading');
 }
 
+// ---- saved in the middle of the feast: it goes on, with the panels back
+{
+  const a = newGame(6);
+  run(a, 5);
+  a.state.screen = 'play';
+  a.state.belief = 1;
+  run(a, 60);
+  const f = a.systems.voyage.feast;
+  for (let i = 0; i < 60 && f.state?.phase !== 'feast'; i++) run(a, 1);
+  run(a, 8);
+  check(f.state?.phase === 'feast' && f.state.places.size > 8, `the feast is on (${f.state?.phase}, ${f.state?.places.size} guests)`);
+  a.events.emit('key-down', { code: 'KeyQ' });
+  run(a, 0.1);
+  const b = createGame({ seed: 1 });
+  b.state.screen = 'play';
+  restore(b, JSON.parse(hash(a)));
+  check(!b.state.scene, 'a loaded game shows its panels');
+  same(a, b, 'a feast is saved with every guest in place');
+  run(a, 45); run(b, 45);
+  same(a, b, 'and ends the same way');
+  check(b.systems.voyage.feast.state === null && people(b).every((v) => !(v.wait > 6)), 'after it everybody goes home');
+}
+
 // ---- the store
 {
   const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };

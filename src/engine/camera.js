@@ -37,8 +37,9 @@ export function createCamera({ display, input, world, events = null, settings = 
   let slide = null; // { x, y } px/s the view slides on with after the land is let go
   let vx = 0, vy = 0, edgeT = 0; // eased key and edge speed, seconds spent at the edge
   let glide = null; // { t, x0, y0, x1, y1 }
+  let lead = null; // { at() -> { x, y, z }, rate }: a scene that the view follows, until the player moves it
   // The event, not input.wheel: that keeps a remainder under one step long after the wheel stopped.
-  events?.on('wheel', () => { if (!paused()) glide = slide = null; });
+  events?.on('wheel', () => { if (!paused()) glide = slide = lead = null; });
   // Middle drag: anchor at the press, not at the first tick after it, so movement between the press
   // and that tick still pans (round 42: a quick drag lost its start). The release applies the
   // movement since the last tick the same way.
@@ -77,7 +78,7 @@ export function createCamera({ display, input, world, events = null, settings = 
     grabLand(button, sx, sy) {
       if (dragLast) return;
       dragLast = { button, sx, sy, on: button === 1 };
-      glide = slide = null;
+      glide = slide = lead = null;
     },
     edgePan: true,
     /** Set by the interface: returns true while the pointer at the edge is on a panel. */
@@ -103,8 +104,12 @@ export function createCamera({ display, input, world, events = null, settings = 
       camera.x = p.sx - display.w / 2;
       camera.y = p.sy - display.h / 2;
       camera.clamp();
-      glide = null;
+      glide = lead = null;
     },
+    /** Follows the point at() gives, easing after it (`rate` 1/s), until the player moves the view, somebody
+     * calls another of these, or follow(null). `leading` tells whether it still does. */
+    follow(at, rate = 1.1) { glide = slide = null; lead = at ? { at, rate, speed: 0 } : null; },
+    get leading() { return !!lead; },
     /** Ease the view to world point (x, y, z), or jump there when smooth() says no. */
     glideTo(x, y, z = 0) {
       const x0 = camera.x, y0 = camera.y;
@@ -148,15 +153,15 @@ export function createCamera({ display, input, world, events = null, settings = 
       if (k.has('KeyD') || k.has('ArrowRight')) dx += 1;
       if (k.has('KeyW') || k.has('ArrowUp')) dy -= 1;
       if (k.has('KeyS') || k.has('ArrowDown')) dy += 1;
-      if (PAN_KEYS.some((c) => k.has(c))) glide = slide = null;
+      if (PAN_KEYS.some((c) => k.has(c))) glide = slide = lead = null;
       const free = !p.buttons || (p.buttons === 1 && carrying());
-      if (camera.edgePan && settings?.edgePan !== false && p.inside && free && !camera.edgeBlocked?.()) {
+      if (camera.edgePan && !lead && settings?.edgePan !== false && p.inside && free && !camera.edgeBlocked?.()) {
         const ex = p.sx < EDGE ? -1 : p.sx >= display.w - EDGE ? 1 : 0;
         const ey = p.sy < EDGE ? -1 : p.sy >= display.h - EDGE ? 1 : 0;
         edgeT = ex || ey ? edgeT + dt : 0;
         const e = easy ? Math.min(1, Math.max(0, edgeT - EDGE_WAIT) / EDGE_RAMP) : 1; // gentle: a pointer shooting past the edge moves nothing
         dx = Math.abs(dx) > 0 ? dx : ex * e; dy = Math.abs(dy) > 0 ? dy : ey * e;
-        if (ex || ey) glide = slide = null;
+        if ((ex || ey) && !lead) glide = slide = null; // a mouse left at the edge does not end a scene
       } else edgeT = 0;
       if (glide) {
         glide.t = Math.min(1, glide.t + dt / GLIDE_TIME);
@@ -164,6 +169,15 @@ export function createCamera({ display, input, world, events = null, settings = 
         camera.x = glide.x0 + (glide.x1 - glide.x0) * e;
         camera.y = glide.y0 + (glide.y1 - glide.y0) * e;
         if (glide.t >= 1) glide = null;
+      }
+      if (lead) {
+        const q = lead.at(), p1 = q && worldToScreen(q.x, q.y, q.z ?? 0);
+        if (p1) {
+          const tx = p1.sx - display.w / 2 - camera.x, ty = p1.sy - display.h / 2 - camera.y;
+          lead.speed = Math.min(1, lead.speed + dt * 0.7); // sets off gently
+          const e = easy ? 1 - Math.exp(-lead.rate * lead.speed * dt) : 1;
+          camera.x += tx * e; camera.y += ty * e;
+        }
       }
       const a = easy ? 1 - Math.exp(-PAN_RATE * dt) : 1;
       vx += (dx * KEY_SPEED - vx) * a; vy += (dy * KEY_SPEED - vy) * a;

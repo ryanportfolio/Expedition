@@ -109,20 +109,13 @@ export default async function ui(t, game) {
   t.input.leave();
   home();
 
-  // ---- pause menu, win card, title
+  // ---- pause menu, title
   t.input.key('KeyP', 1 / 30);
   pin();
   t.assert(U.menuOpen && game.paused && U.last.menu, 'P pauses and opens the menu');
   await t.shot('menu');
   t.input.key('KeyP', 1 / 30);
   t.assert(!U.menuOpen && !game.paused, 'P again goes on');
-  st.won = true;
-  st.wonHow = 'impress';
-  t.step(1 / 30);
-  t.assert(U.winOpen && U.last.win && st.uiCapture === true, 'won: the card is up');
-  await t.shot('win');
-  t.input.key('Enter', 1 / 30);
-  t.assert(!U.winOpen, 'Enter closes it');
   st.screen = 'title';
   t.step(1 / 30);
   t.assert(U.last.title && !U.last.play, 'the title alone over the island');

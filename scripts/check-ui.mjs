@@ -15,7 +15,7 @@ import { VERBS, TARGETS } from '../src/creature/brain.js';
 import { layout, panelRects, menuLayout, withRibbon, overlaps, contains, barFill, signedFill, beliefFill, pct, short } from '../src/ui/layout.js';
 import { layerScale } from '../src/ui/layer.js';
 import { textWidth, wrap, GOLD, RED, GREEN, PAPER } from '../src/ui/theme.js';
-import { titleRects, winRects } from '../src/ui/screens.js';
+import { titleRects } from '../src/ui/screens.js';
 import { thoughtView } from '../src/ui/bubble.js';
 import { drawText, measure } from '../src/ui/draw.js';
 import { FONTS } from 'pixelfx';
@@ -334,7 +334,7 @@ section('nothing happens behind the menu or the card', () => {
   run(game, DT);
   s.up(0);
   run(game, 0.2);
-  ok(ui.winOpen && casts.length === 0 && hand.state.held.length === 0, 'behind the win card it is not cast either');
+  ok(hand.state.held.length === 0, `the village being won does not lock the hand: the orb can be let go (${casts.length} cast)`);
 });
 
 section('a full hand still works the panels', () => {
@@ -351,20 +351,19 @@ section('a full hand still works the panels', () => {
   ok(ui.menuOpen && hand.state.held.length === 2, 'the pause button works and nothing is put down');
 });
 
-section('win card', () => {
+section('a village won', () => {
   const game = newGame(), ui = game.systems.ui, st = game.state;
   run(game, DT);
   st.belief = 1; st.beliefMix = { impress: 0.2, scare: 0.8 };
   run(game, 0.1);
-  ok(st.won && ui.winOpen && show(game).win && st.uiCapture === true, 'won: the card is up and holds the pointer');
+  ok(st.won && st.scene === 'win' && !show(game).play && !st.uiCapture && ui.hits().length === 0, 'won: the panels step aside and nothing holds the pointer');
+  run(game, 1);
+  show(game);
+  ok(ui.layer.data[0] !== 0 && ui.layer.data[ui.layer.w * (ui.layer.h - 1)] !== 0 && ui.layer.data[ui.layer.w * (ui.layer.h >> 1) + 9] === 0, 'two bands frame the scene and leave the middle clear');
+  click(game, { x: ui.layer.w >> 1, y: ui.layer.h >> 1, w: 4, h: 4 });
+  run(game, DT);
+  ok(!st.scene && show(game).play, 'a press anywhere brings the panels back at once');
   ok(ui.last.play.goal.fill === ui.last.play.goal.rect.w, 'the goal bar is full');
-  click(game, winRects(ui.layer.w, ui.layer.h).close);
-  ok(ui.winOpen, 'a click in the first second does not close it');
-  run(game, 1.1);
-  click(game, winRects(ui.layer.w, ui.layer.h).close);
-  ok(!ui.winOpen, 'its button closes it');
-  st.won = false; run(game, DT); st.won = true; run(game, DT);
-  ok(!ui.winOpen, 'it never comes back');
 });
 
 section('panels keep the pointer', () => {

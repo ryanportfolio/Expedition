@@ -28,7 +28,7 @@ const canPay = (s, miracle) => !!s.costs && s.power >= s.costs[miracle];
 const orb = (s, miracle) => at(s.orbs[miracle] ?? s.temple);
 
 const settled = (s) => s.step === null && !s.won; // first steps behind the player, the land not yet won
-const running = (s) => s.step === null;
+const running = (s) => s.step === null && !justWon(s);
 const bedsFull = (s) => running(s) && s.home && s.home.cap > 0 && s.home.pop >= s.home.cap && !s.home.houseSite;
 const bedsFew = (s) => running(s) && s.home && s.home.pop === s.home.cap - 1 && !s.home.houseSite;
 const grainLow = (s) => running(s) && s.home && s.home.store && s.home.grain < s.home.pop * 20;
@@ -36,7 +36,7 @@ const needsWood = (s) => running(s) && s.home && s.home.woodSite !== null;
 const storeFull = (s) => running(s) && s.home && s.home.fullOf !== null && !s.home.storeSite;
 const giantIs = (need, level) => (s) => running(s) && !!s.giant && !s.giant.sent && s.giant[need] >= level;
 const giantOk = (need, level) => (s) => !s.giant || s.giant.sent || s.giant[need] < level;
-const justWon = (s) => s.won && s.wonFor < 10; // the win has the stage to itself
+const justWon = (s) => s.won && s.wonFor < 80; // the feast has the stage to itself, and nobody talks over it
 const almost = (s) => settled(s) && s.belief >= 0.85;
 
 export const ADVICE = [
@@ -144,20 +144,6 @@ export const ADVICE = [
     when: (s) => !!s.fizzle && !justWon(s), done: (s) => !s.fizzle || s.power >= s.fizzle.cost,
     text: (s) => `Not enough worship. It takes ${s.fizzle.cost}.`,
     point: (s) => at(s.temple),
-  },
-  {
-    id: 'lamb-won', who: 'lamb', priority: 92, when: (s) => s.won && s.wonFor < 30, done: (s) => !s.won || s.wonFor >= 30,
-    text: (s) => (s.wonHow === 'scare'
-      ? 'All of them are yours. Be gentle now.'
-      : 'All of them came. You were kind.'),
-    point: () => null,
-  },
-  {
-    id: 'crow-won', who: 'crow', priority: 92, when: (s) => s.won && s.wonFor < 30, done: (s) => !s.won || s.wonFor >= 30,
-    text: (s) => (s.wonHow === 'scare'
-      ? 'All yours. Fear works. I did say.'
-      : 'All yours. With kindness. How dull.'),
-    point: () => null,
   },
 
   // ---- later, only from what is happening

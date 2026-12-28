@@ -246,10 +246,14 @@ function settle(game) {
   Object.assign(game.state, { belief: 1, won: true, wonHow: 'impress' });
   game.events.emit('village-converted', { village: 'rival', how: 'impress' });
   think(guide, 0.1);
-  check(said(guide) === '{"lamb":"lamb-won","crow":"crow-won"}', `the win takes the stage from an urgent line (${said(guide)})`);
+  think(guide, 7);
+  check(said(guide) === '{"lamb":null,"crow":null}', `nobody talks over the feast (${said(guide)})`);
   fail();
   think(guide, 5);
-  check(said(guide) === '{"lamb":"lamb-won","crow":"crow-won"}', 'and keeps it for its first 10 seconds');
+  check(said(guide) === '{"lamb":null,"crow":null}', 'not even about a miracle that failed');
+  think(guide, 75);
+  fail();
+  check(ids(guide).lamb === 'lamb-fizzle', 'after it they speak again');
   check(ADVICE.every((e) => e.priority < URGENT || !e.sticky), 'no urgent line stays for good');
 }
 
@@ -283,7 +287,7 @@ function heardAfter(change, { secs = 20, each = null, giant = false } = {}) {
     }],
     ['no one praying', ['lamb-no-prayer'], (g) => { g.state.power = 0; for (const v of own(g, 'villager')) Object.assign(v, { job: 'idle', byHand: false }); }],
     ['nearly won', ['lamb-almost', 'crow-almost'], (g) => { g.state.belief = 0.9; }],
-    ['won', ['lamb-won', 'crow-won'], (g) => Object.assign(g.state, { belief: 1, won: true, wonHow: 'scare' })],
+    ['won', [], (g) => Object.assign(g.state, { belief: 1, won: true, wonHow: 'scare' })],
     ['hungry giant', ['crow-giant-hungry'], ...need('hunger')],
     ['bored giant', ['lamb-giant-bored', 'crow-giant-bored'], ...need('boredom')],
     ['tired giant', ['lamb-giant-tired', 'crow-giant-tired'], ...need('fatigue')],

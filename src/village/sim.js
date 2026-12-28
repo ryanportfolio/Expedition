@@ -611,7 +611,7 @@ export function createVillageSim(game) {
     return false;
   }
   function speed(v) {
-    return T.walkSpeed * (v.hunger >= 1 ? T.hungrySpeed : 1) * (streets.on(tileOf(v)) ? T.streetSpeed : 1) * (v.migrant ? MIGRATION.speed[v.migrant.how] ?? 1 : 1);
+    return T.walkSpeed * (v.hunger >= 1 ? T.hungrySpeed : 1) * (streets.on(tileOf(v)) ? T.streetSpeed : 1) * (v.migrant ? (MIGRATION.speed[v.migrant.how] ?? 1) * (v.migrant.all ? MIGRATION.lastSpeed : 1) : 1);
   }
   /** Advance along the path. False once arrived. */
   function walk(v, dt) {
@@ -1341,14 +1341,14 @@ export function createVillageSim(game) {
     const n = all ? list.length : Math.min(list.length - M.keep, Math.max(M.least, Math.min(M.most, Math.round(list.length * M.share))) * Math.min(2, steps));
     if (n <= 0) return 0;
     list.sort((a, b) => d2(a, cx, cy) - d2(b, cx, cy) || a.id - b.id);
-    const group = { n, left: n, came: 0, how };
+    const group = { n, left: n, came: 0, how, all };
     groups.push(group);
     list.slice(0, n).forEach((v, i) => {
       dropCarry(v);
       setJob(v, 'idle');
       v.byHand = false;
       v.migrant = group;
-      v.wait = Math.min(i, 24) * M.gap;
+      v.wait = Math.min(i, 24) * (all ? M.lastGap : M.gap);
     });
     events.emit('migrants-leave', { count: n, from: 'rival', x: cx, y: cy, how });
     return n;
@@ -1773,6 +1773,20 @@ export function createVillageSim(game) {
   const api = {
     setup, update, save, load, placeBlueprint, validate, stats, lastReason: null,
     migrate, streets,
+    /** For a scene (src/voyage/): what a villager is made to feel (react.js), and send(v, tile), which
+     * walks v to a tile; the job waits as long as v.wait is kept above 0. False when there is no way. */
+    feel: feelings.feel,
+    send(v, tile) {
+      dropCarry(v);
+      v.work = null; v.react = null; v.path = null;
+      const s = tileOf(v);
+      if (s === tile) return true;
+      const p = paths.walkable(s % world.w, Math.floor(s / world.w)) ? paths.find(s, tile) : null;
+      if (!p) return false;
+      v.path = p; v.pi = 0;
+      return true;
+    },
+    buildingOn,
     /** People on their way over, not yet arrived. */
     get travellers() { return groups.reduce((n, g) => n + g.left, 0); },
     buildingAt, dropPlace, handSource, handTake, handSink, handPut, canGodBuild, godBuild, lendHand,

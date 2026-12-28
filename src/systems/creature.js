@@ -579,7 +579,7 @@ export function create(game) {
   function heedSite() {
     if (time < siteT) return;
     siteT = time + T.recheck;
-    if (!act || act.phase === 'do' || act.stage > 0 || act.hurry || act.key === 'build:building' || (act.key === 'haul:wood' && act.c.use > 0.9)) return;
+    if (!act || act.until > time || act.phase === 'do' || act.stage > 0 || act.hurry || act.key === 'build:building' || (act.key === 'haul:wood' && act.c.use > 0.9)) return;
     const uw = underWay();
     if (!world.query({ kind: 'building' }).some((b) => care.ours(b) && usableBuilding(b) && !(b.burning > 0) && ((b.stage === 'building' && !brain.isForbidden('build:building')) || (lacks(b, uw) >= 1 && !brain.isForbidden('haul:wood'))))) return;
     siteT = time + T.avoidTime; // one it cannot help at does not keep calling
@@ -591,7 +591,7 @@ export function create(game) {
   function heedFire() {
     if (time < alarmT) return;
     alarmT = time + T.recheck;
-    if (act?.key === 'water:building' || act?.key === 'tether' || time < (paused.get('water:building') ?? 0)) return;
+    if (act?.key === 'water:building' || act?.key === 'tether' || act?.until > time || time < (paused.get('water:building') ?? 0)) return;
     const fire = world.query({ kind: 'building', x: entity.x, y: entity.y, r: T.fireRange })
       .some((b) => b.burning > 0 && care.ours(b) && usableBuilding(b) && byTether(b) && !(time < (avoid.get(b.id) ?? 0)));
     if (!fire) return;
@@ -836,7 +836,7 @@ export function create(game) {
       return;
     }
     if (act.phase === 'walk') {
-      if (act.key !== 'tether' && (act.look -= dt) <= 0) {
+      if (act.key !== 'tether' && act.key !== 'dance' && (act.look -= dt) <= 0) {
         act.look = T.recheck;
         if (!stillNeeded()) return abort('not-needed');
       }
@@ -852,6 +852,7 @@ export function create(game) {
         setPose(brain.weak ? 'weak' : act.holdId != null ? 'haul' : 'walk');
         return;
       }
+      if (act.key === 'dance') { Object.assign(act, { key: 'play:villager', verb: 'play', target: 'villager', phase: 'do', t: Math.max(1, act.until - time) }); facing = `s${facing[1]}`; return; }
       if (act.key === 'tether') {
         tether.arrived = true;
         tether.until = time + T.tetherTime;
@@ -897,7 +898,7 @@ export function create(game) {
     // there, is broken off (abort() sets down what it holds) and is not taken up again for a while. With
     // nothing under way it is the act judged that is left for a while. The tether walk is the player's
     // order, not a brain choice, and has no verb:target key.
-    const doing = kind === 'slap' && act && act.key !== 'tether' ? act.key : null;
+    const doing = kind === 'slap' && act && act.key !== 'tether' && act.key !== 'dance' ? act.key : null;
     if (doing && !act.recorded) { brain.recordAction(doing, time); act.recorded = true; }
     const about = review?.key ?? null;
     if (about) brain.completeAction(about, {}, time); // however long it has waited, the lesson counts in full
@@ -936,7 +937,7 @@ export function create(game) {
 
   function writeThought() {
     const fb = feedbackShow && time < feedbackShow.until ? feedbackShow : null;
-    const key = act ? (act.key !== 'tether' ? act.key : null) : review?.key ?? null;
+    const key = act ? (act.key !== 'tether' && act.key !== 'dance' ? act.key : null) : review?.key ?? null;
     game.state.creatureThought = {
       key,
       judged: fb ? fb.judged ?? key : key,
@@ -1053,6 +1054,19 @@ export function create(game) {
     const load = act?.verb === 'haul' && act.holdId != null ? world.get(act.holdId) : null;
     if (load) { act.loadSprite = load.sprite; load.sprite = null; }
   }
+  /** Sends it to (x, y) to dance there with the people for `seconds` (grim if it leans that way). */
+  function dance(x, y, seconds) {
+    if (!sync()) return false;
+    abort('dance');
+    hello = 0; review = null; tether = null; wait = 0;
+    brain.needs.hunger = Math.min(brain.needs.hunger, 0.1); // nobody goes hungry at a feast
+    brain.needs.fatigue = Math.min(brain.needs.fatigue, 0.4);
+    const f = field(), g = paths.goalNear(f, x, y, 1.2);
+    if (g < 0 || !Number.isFinite(f.dist[g])) return false;
+    const quiet = { c: { target: null }, stage: 0, tries: 0, recorded: true, holdId: null, dest: null, from: null, look: T.recheck, step: 0, t: 0 };
+    act = { ...quiet, key: 'dance', verb: 'wander', target: 'none', phase: 'walk', path: paths.pathTo(f, g) ?? [], pi: 0, hurry: true, until: time + seconds };
+    return true;
+  }
   /** What it brings to a new island: its size. What it has learned stays in its brain. */
   const luggage = { get grown() { return grown; }, set grown(v) { grown = v; } };
 
@@ -1062,6 +1076,7 @@ export function create(game) {
     save,
     load,
     luggage,
+    dance,
     setup,
     debug,
     brain,

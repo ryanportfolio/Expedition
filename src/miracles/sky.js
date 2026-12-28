@@ -25,6 +25,8 @@ export function createSky(game) {
   const api = {
     get clouds() { return clouds; },
     get bows() { return bows; },
+    /** A colour that stays over the day ([r, g, b] shares) until it is set to null: a scene's sky. */
+    hold: null,
     clear() { clouds = []; bows = []; darks = []; level = 0; },
 
     /** A cloud over (x, y) that rains on r tiles until `secs` from now. */
@@ -49,7 +51,7 @@ export function createSky(game) {
       if (bows.length && bows[0].t > BOW_TIME) bows = [];
       if (darks.some((d) => d.t >= d.rise + d.hold + d.fall)) darks = darks.filter((d) => d.t < d.rise + d.hold + d.fall);
       // the darkest of them counts
-      color[0] = color[1] = color[2] = 1;
+      for (let i = 0; i < 3; i++) color[i] = api.hold ? api.hold[i] : 1;
       const soft = game.settings.effects ? 1 : 0.5;
       for (const d of darks) {
         const k = soft * (d.t < d.rise ? d.t / d.rise : d.t < d.rise + d.hold ? 1 : 1 - (d.t - d.rise - d.hold) / d.fall);
@@ -57,8 +59,8 @@ export function createSky(game) {
       }
       // in sixteenths: each step is one more recoloured palette
       for (let i = 0; i < 3; i++) color[i] = Math.round(color[i] * 16) / 16;
-      level = 1 - color[1];
-      game.renderer.light.weather(level > 0 ? color : null);
+      level = Math.abs(1 - color[1]);
+      game.renderer.light.weather(color.some((c) => c !== 1) ? color : null);
     },
 
     /** The cloud's shadow, on the bare ground. */

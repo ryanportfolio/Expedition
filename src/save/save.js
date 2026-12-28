@@ -22,7 +22,7 @@ export const KEY = 'expedition-save';
 /** Fields of entities that are only drawn, or put back by hand below. */
 const SKIP = new Set(['kind', 'sprite', 'lut', 'spriteGrowth', 'split', 'flipX', 'sortDepth', 'src']);
 /** Parts of game.state that belong to the visit, not to the game. */
-const VISIT = new Set(['uiCapture', 'screen', 'selectedCreature', 'creatureThought']);
+const VISIT = new Set(['uiCapture', 'screen', 'selectedCreature', 'creatureThought', 'scene']);
 
 /** What system `s` keeps, or undefined. */
 const partOf = (s) => (typeof s?.save === 'function' ? s.save() : undefined);
@@ -37,8 +37,9 @@ export function capture(game) {
   const body = pack({
     tables: toTables(list, SKIP), src: list.filter((e) => e.src).map((e) => [e.id, e.src.n]), state, systems,
   }, { isEntity });
+  const day = game.motion.enabled ? { day: game.motion.dayTime() } : null;
   return {
-    v: VERSION, island: world.island ?? 0, nextId: world.nextId, ticks: game.clock.ticks, rng: game.rng.state,
+    v: VERSION, ...day, island: world.island ?? 0, nextId: world.nextId, ticks: game.clock.ticks, rng: game.rng.state,
     people: world.query({ kind: 'villager' }).filter((v) => v.owner === 'player' && v.hp > 0).length, ...body,
   };
 }
@@ -81,7 +82,9 @@ export function restore(game, data) {
   Object.assign(state, body.state);
   state.selectedCreature = null;
   state.creatureThought = null;
+  state.scene = null;
   game.clock.ticks = data.ticks;
+  if (Number.isFinite(data.day)) game.motion.setDayTime(data.day);
   for (const name of game.systemOrder) game.systems[name].load?.(body.systems[name] ?? null);
   setDown(game);
   game.rng.state = data.rng;

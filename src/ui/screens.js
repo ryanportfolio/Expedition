@@ -1,14 +1,14 @@
 // Full screens on the interface layer: the title over the live island, the pause menu (how to play and
-// settings), and the card shown once when the other village is won.
+// settings), and the bands that frame a scene.
 import { getSprite } from '../art/registry.js';
 import { FONTS } from 'pixelfx';
-import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, wrap, LINE, paper, ribbon, button, tile, bar, knob, toggle, icon, picture } from './theme.js';
+import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, paper, ribbon, button, tile, bar, knob, toggle, icon, picture } from './theme.js';
 import { MENU, menuLayout } from './layout.js';
 
 export const TITLE = 'Expedition';
 export const TITLE_LINE = 'Be a kind god, or a terrible one.';
-export const WIN_HEAD = 'The village is yours';
-export const WIN_HOW = { impress: 'They kneel in awe of your kindness.', scare: 'They kneel in fear of your anger.' };
+/** The one line said when a village is won, after the feast has shown the rest. */
+export const WIN_LINE = { impress: 'One people', scare: 'All kneel' };
 const DIM = 0x8c000000;
 
 /** Carved title letters: each font pixel a scale x scale block, lit on top, shaded below, outlined. */
@@ -103,19 +103,8 @@ function half(c, sp, s) {
   }
 }
 
-export function winRects(W, H) {
-  const r = { x: (W >> 1) - 110, y: Math.round(H * 0.22), w: 220, h: 74 };
-  return { r, close: { x: (W >> 1) - 50, y: r.y + 42, w: 100, h: 20 } };
-}
-export function drawWin(c, how, hot) {
-  const R = winRects(c.w, c.h), { r } = R;
-  paper(c, r, { r: 6 });
-  ribbon(c, WIN_HEAD, c.w >> 1, r.y - 12, { k: textWidth(WIN_HEAD, 2) + 24 < c.w ? 2 : 1, align: 'c' });
-  const face = how === 'scare' ? 'skull' : 'sun';
-  wrap(WIN_HOW[how === 'scare' ? 'scare' : 'impress'], 180).forEach((l, i) => {
-    text(c, l, c.w >> 1, r.y + 20 + i * LINE, INK[1], { align: 'c' });
-    if (!i) { const w = textWidth(l) >> 1; icon(c, face, (c.w >> 1) - w - 14, r.y + 20); icon(c, face, (c.w >> 1) + w + 7, r.y + 20); }
-  });
-  button(c, R.close, 'Keep playing', hot === 'close');
-  return R;
+/** Two dark bands, h px each, along the top and bottom of a scene. */
+export function drawBands(c, h) {
+  rect(c, 0, 0, c.w, h, INK[0]);
+  rect(c, 0, c.h - h, c.w, h, INK[0]);
 }

@@ -12,8 +12,8 @@
 //   title     game.state.screen === 'title': a click, Enter or Space sets 'play', emits `game-start` once
 //   pause     Esc (with nothing to put away or drop), P or the pause button: game.paused stops the sim;
 //             how to play and settings (src/ui/screens.js). Mouse, or arrows and Enter
-//   win card  once, when game.state.won first turns true in play; its button or Enter closes it (a
-//             click only after a second, so a stray click mid-throw cannot)
+//   scene     while game.state.scene is set (src/voyage/) the panels are gone and two dark bands frame the
+//             view; the banner after a village is won comes when its feast is over
 //   debug     backquote: the creature's mind (src/ui/debug.js), PageUp / PageDown scroll it
 //
 // Keys: B opens the buildings, 1-9 pick one (the same key, right click or Esc puts it away), H goes
@@ -27,7 +27,7 @@
 // game.systems.creature (.entity, .brain, .state(); may be absent), miracles.costs(), alignment.state(),
 // village (validate, placeBlueprint, stats, lastReason, sim.buildingAt), hand.state.
 // Writes: game.state.screen, game.paused, game.settings, camera.edgeBlocked, and game.state.uiCapture,
-// an accessor that is true while the title, the menu or the win card is up, while a building is
+// an accessor that is true while the title or the menu is up, while a building is
 // picked, or while the pointer is over a panel; the hand starts nothing while it is true. It is
 // computed when read, so a press between ticks sees the pointer where it is. Assigning true or false
 // pins it (checks), null hands it back.
@@ -41,14 +41,14 @@ import { createGuide } from '../guide/guide.js';
 import { createLayer } from '../ui/layer.js';
 import { layout, panelRects, menuLayout, withRibbon, contains, overlaps } from '../ui/layout.js';
 import * as P from '../ui/panels.js';
-import { drawTitle, titleRects, drawMenu, drawWin, winRects } from '../ui/screens.js';
+import { drawTitle, titleRects, drawMenu, drawBands, WIN_LINE } from '../ui/screens.js';
 import { icon, textWidth } from '../ui/theme.js';
 import { drawGesture } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
 import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
 
-const WIN_CLICK_DELAY = 1; // sim seconds before a click may close the win card
+const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and seconds they take to close in
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
 const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks every villager)
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
@@ -83,8 +83,7 @@ export function create(game) {
 
   let titlePending = !!display.canvas; // browser boot: decided once a scenario has had its chance
   let time = 0;
-  let winSeen = st.won === true; // a game that starts already won shows no card
-  let win = null; // { since }
+  let bands = 0; // how far the bands have closed in, 0 to 1
   let menu = null; // { at: the item the keyboard is on, or -1; drag: the slider being dragged }
   let debugOpen = false, debugScroll = 0;
   let starts = 0;
@@ -101,6 +100,8 @@ export function create(game) {
   const build = { kind: null, placed: [], lastTry: null };
 
   const playing = () => st.screen === 'play';
+  /** A scene has the view: no panels, but the hand works as ever. */
+  const scene = () => !!st.scene;
   const village = () => game.systems.village;
 
   // ---------------------------------------------------------------- reads
@@ -220,9 +221,8 @@ export function create(game) {
       const T = titleRects(L.W, L.H, !!game.saved);
       return [{ id: 'play', rect: T.play }, ...(T.fresh ? [{ id: 'fresh', rect: T.fresh }] : [])];
     }
-    if (!playing()) return [];
+    if (!playing() || (scene() && !menu)) return [];
     if (menu) return menuLayout(L.W, L.H).items.map((i) => ({ id: i.id, rect: i }));
-    if (win) return [{ id: 'close', rect: winRects(L.W, L.H).close }];
     const out = [{ id: 'pause', rect: L.pause }, { id: 'sound', rect: L.sound }];
     for (const w of ['lamb', 'crow']) if (L.advice[w]?.box) out.push({ id: `hide:${w}`, rect: L.advice[w].close });
     for (const e of L.edges) out.push({ id: `go:${e.who}`, rect: e.rect });
@@ -240,21 +240,21 @@ export function create(game) {
     return panelRects(L).some((r) => contains(r, p.x, p.y)) || L.edges.some((e) => contains(e.rect, p.x, p.y))
       || ['lamb', 'crow'].some((w) => L.advice[w] && ((L.advice[w].box && contains(L.advice[w].box, p.x, p.y)) || contains(L.advice[w].face, p.x, p.y)));
   }
-  const overPanel = () => playing() && onPanel(currentLayout(), pointer());
+  const overPanel = () => playing() && !scene() && onPanel(currentLayout(), pointer());
 
   function capture() {
     if (pinned != null) return pinned;
     if (st.screen === 'title') return true;
     if (!playing()) return false;
-    return !!(menu || win || build.kind) || overPanel();
+    return !!(menu || build.kind) || overPanel();
   }
   Object.defineProperty(st, 'uiCapture', {
     configurable: true, enumerable: true, get: capture, set(v) { pinned = v == null ? null : !!v; },
   });
   // A panel by the window's edge: overshooting it by a few px must not slide the view away.
   camera.edgeBlocked = () => {
-    if (st.screen === 'title' || menu || win) return true;
-    if (!playing()) return false;
+    if (st.screen === 'title' || menu) return true;
+    if (!playing() || scene()) return false;
     const p = pointer();
     if (!p) return false;
     const L = currentLayout(), near = 8;
@@ -279,16 +279,14 @@ export function create(game) {
     news = judge = dropped = null; // the village has been living behind the title: its news is old
     return true;
   }
-  function closeWin() { const was = !!win; win = null; return was; }
   function openMenu(on = true) {
-    if (!playing() || win) return false;
+    if (!playing()) return false;
     if (on && !menu) { menu = { at: -1, drag: null }; cancelBuild(); } else if (!on) menu = null;
     game.paused = !!menu;
     return !!menu;
   }
-  function checkWon() {
-    if (playing() && st.won === true && !winSeen) { winSeen = true; openMenu(false); win = { since: time }; cancelBuild(); }
-  }
+  events.on('village-converted', () => { cancelBuild(); tray = false; });
+  events.on('feast-over', ({ how }) => proclaim(WIN_LINE[how === 'scare' ? 'scare' : 'impress'], ''));
   /** A moment worth a banner; two at once take turns. */
   function proclaim(title, text) { banners.push({ title, text }); }
   function tell(title, text, bad = false) { news = { title, text, bad, until: time + NEWS_TIME }; }
@@ -341,19 +339,21 @@ export function create(game) {
   /** Banners: the town reaching a size worth a word, and whatever else asked for one. */
   function celebrate() {
     const n = counts().population;
+    // the last neighbours have just moved in: the feast is the news, not the head count
+    if (st.won && game.systems.voyage?.feast.state) while (size < SIZES.length && n >= SIZES[size][0]) size++;
     while (size < SIZES.length && n >= SIZES[size][0]) {
       const [at, title, text] = SIZES[size++];
       if (n < at + 10) proclaim(title, text); // a town that starts bigger has no news in it
     }
     if (banner && time >= banner.until) banner = null;
-    if (!banner && !win && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
+    if (!banner && !scene() && banners.length) banner = { ...banners.shift(), until: time + BANNER_TIME };
   }
 
   // ---------------------------------------------------------------- build
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
   function hoverPlacement() {
     const p = input.pointer;
-    if (!build.kind || !playing() || win || menu || !p.inside || !p.hit || overPanel()) return null;
+    if (!build.kind || !playing() || scene() || menu || !p.inside || !p.hit || overPanel()) return null;
     const tx = Math.floor(p.x), ty = Math.floor(p.y);
     const v = village()?.validate?.(build.kind, tx, ty, 'player') ?? { ok: false, reason: 'no village' };
     return { kind: build.kind, tx, ty, ok: !!v.ok, reason: v.ok ? null : v.reason };
@@ -362,7 +362,7 @@ export function create(game) {
   /** Picks a kind for placing (the picked kind again puts it away). Returns the picked kind. */
   function pickBuild(kind) {
     // with a full hand a click puts down what it holds, so it cannot also place a building
-    if (!playing() || win || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
+    if (!playing() || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
     build.kind = build.kind === kind ? null : kind;
     tray = false; // out of the way of the ground
     return build.kind;
@@ -444,15 +444,13 @@ export function create(game) {
       // Esc first undoes what is in progress; the hand, whose listener runs before this one, has
       // already dropped what it held or let go of the giant
       const busy = code === 'Escape' && !!game.systems.hand?.state?.escaped;
-      if (win) closeWin();
-      else if (menu) openMenu(false);
+      if (menu) openMenu(false);
       else if (code === 'Escape' && cancelBuild()) return;
       else if (code === 'Escape' && tray) tray = false;
       else if (!busy) openMenu();
       return;
     }
     if (menu) { menuKey(code); return; }
-    if (win) { if (enter) closeWin(); return; }
     if (code in BUILD_KEYS) pickBuild(BUILD_KINDS[BUILD_KEYS[code]]);
     else if (code === 'KeyB') click('tray');
     else if (code === 'KeyH') travel('home');
@@ -470,7 +468,6 @@ export function create(game) {
     }
     if (!playing()) return;
     const L = currentLayout(), p = pointer();
-    if (win) { if (button === 0 && time - win.since >= WIN_CLICK_DELAY && hitAt(L, p) === 'close') closeWin(); return; }
     if (menu) {
       const item = button === 0 && p && menuLayout(L.W, L.H).items.find((i) => contains(i, p.x, p.y));
       if (item) useItem(item, p.x);
@@ -562,7 +559,7 @@ export function create(game) {
   function gesture(L) {
     const step = guide.step;
     if (step !== stepSeen.step) stepSeen = { step, since: time };
-    if (!step || menu || win || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
+    if (!step || menu || scene() || time - stepSeen.since < 1.2 || game.systems.hand?.state?.held?.length || input.pointer.buttons) return null;
     const mid = (r) => r && { x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) };
     const ground = (e, up = 0) => {
       if (!e) return null;
@@ -648,7 +645,7 @@ export function create(game) {
     return out;
   }
   function currentTip(L, hot) {
-    if (menu || win) return null;
+    if (menu || scene()) return null;
     const t = hot && panelTip(hot);
     if (t) {
       // beside the thing itself, but clear of the card it sits in
@@ -665,45 +662,51 @@ export function create(game) {
     // an orb on its way out of the card: the panels lie over the world, so this layer draws it there
     const held = playing() && overPanel() ? game.world.get(game.systems.hand?.state?.heldId) : null, at = pointer();
     const orb = held?.kind === 'orb' && at ? { miracle: held.miracle, x: at.x, y: at.y } : null;
-    const base = { layout: L, hot, title: null, menu: null, win: null, play: null, tip: null };
+    const base = { layout: L, hot, title: null, menu: null, play: null, tip: null };
     let key = 'off', paint = () => {};
     if (st.screen === 'title') {
       if (hot !== 'fresh') sure = false;
       key = `title ${hot} ${sure} ${game.saved?.people ?? ''}`;
       paint = (c) => { base.title = drawTitle(c, hot, game.saved ?? null, sure); };
+    } else if (playing() && !menu && scene()) {
+      const h = bandHeight();
+      key = `scene ${h}`;
+      paint = (c) => drawBands(c, h);
     } else if (playing()) {
-      const v = model(L), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
+      const v = model(L), h = bandHeight(), tip = currentTip(L, hot), g = gesture(L), beat = Math.floor((time - stepSeen.since) * 20) / 20;
       base.model = v;
       base.tip = tip;
       const mind = debugOpen ? `${Math.floor(time * 4)} ${debugScroll}` : '';
       const set = menu && [settings.volume, settings.music, settings.uiSize, settings.hints, settings.effects, settings.edgePan, menu.at];
-      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, !!win, st.wonHow, banner && [banner.title, banner.text], orb, g && beat]);
+      key = JSON.stringify([v, hot, tip, L.edges, L.advice, mind, set, h, banner && [banner.title, banner.text], orb, g && beat]);
       paint = (c) => {
+        if (h) drawBands(c, h);
         base.play = paintPlay(c, L, v, hot, tip);
         if (g) base.gesture = drawGesture(c, g, beat - 1.2);
         if (orb) { const sp = getSprite('orb', { miracle: orb.miracle }); c.blit(sp, orb.x - (sp.w >> 1) + sp.ax, orb.y - (sp.h >> 1) + sp.ay); }
         if (menu) base.menu = drawMenu(c, settings, hot, menu.at);
-        if (win) base.win = drawWin(c, st.wonHow, hot);
       };
     }
     const drew = layer.draw(`${key} ${lutId(ctx.lut)}`, ctx.lut, paint);
     // a frame that changed nothing keeps what the last redraw reported
-    last = drew ? base : { ...base, title: last?.title ?? null, menu: last?.menu ?? null, win: last?.win ?? null, play: last?.play ?? null };
+    last = drew ? base : { ...base, title: last?.title ?? null, menu: last?.menu ?? null, play: last?.play ?? null };
   }
   const lutIds = new WeakMap();
   let lutCount = 0;
   const lutId = (lut) => { if (!lutIds.has(lut)) lutIds.set(lut, ++lutCount); return lutIds.get(lut); };
 
+  const bandHeight = () => Math.round(BANDS * bands * bands * (3 - 2 * bands));
+
   /** What belongs to a spot in the world, into the game's own view. */
   let world = { bubble: null, ghost: null, arrows: [] };
   function paintWorld(ctx) {
     world = { bubble: null, ghost: null, arrows: [] };
-    if (!playing()) return;
+    if (!playing() || scene()) return;
     const hover = hoverPlacement();
     if (hover) world.ghost = { ...hover, ...drawGhost(ctx, hover, game.world.heightAt) };
     const cs = creatureSys();
     if (cs) world.bubble = drawThought(ctx, cs.entity, st.creatureThought);
-    if (menu || win) return;
+    if (menu || scene()) return;
     const say = guide.current();
     for (const who of ['lamb', 'crow']) {
       const at = say[who]?.point;
@@ -731,11 +734,10 @@ export function create(game) {
       }
       if (dropped) tellJob();
       if (playing()) { guide.update(dt); celebrate(); }
-      checkWon();
+      bands = Math.max(0, Math.min(1, bands + (playing() && scene() ? dt : -dt) / BAND_TIME));
     },
     draw(ctx) {
       resolveTitle();
-      checkWon();
       if (menu?.drag) { // a slider follows the mouse; the sim is stopped, so this runs with the frames
         if (input.pointer.buttons & 1) followSlider(); else menu.drag = null;
       }
@@ -743,10 +745,10 @@ export function create(game) {
     },
     layer,
     guide,
-    save: () => ({ size, came, won: winSeen, guide: guide.save() }),
+    save: () => ({ size, came, guide: guide.save() }),
     load(s) {
-      size = s?.size ?? 0; came = s?.came ?? 0; winSeen = s?.won ?? st.won === true;
-      win = news = banner = judge = dropped = stats = null;
+      size = s?.size ?? 0; came = s?.came ?? 0;
+      news = banner = judge = dropped = stats = null;
       banners = []; tray = false; lifted.clear(); cancelBuild();
       guide.load(s?.guide ?? {});
     },
@@ -755,15 +757,13 @@ export function create(game) {
     hits: () => hits(currentLayout()),
     /** Game view px of a layer px (scenarios aim the pointer with it). */
     toView: (x, y) => layer.toView(display, x, y),
-    /** What is on screen: { layout, hot, model, title, menu, win, play, tip, bubble, ghost, arrows }. */
+    /** What is on screen: { layout, hot, model, title, menu, play, tip, bubble, ghost, arrows }. */
     get last() { return last && { ...last, ...world }; },
     overPanel,
     get debugOpen() { return debugOpen; },
     set debugOpen(v) { debugOpen = !!v; },
     get menuOpen() { return !!menu; },
     openMenu,
-    get winOpen() { return !!win; },
-    closeWin,
     /** Times the title screen handed over to play (game-start emitted). */
     get starts() { return starts; },
     /** Build state: { kind (picked or null), open, hover (what a click would plan now), lastTry, placed }. */

@@ -11,6 +11,7 @@ import { createVillageSim } from '../village/sim.js';
 import { createSigns, HAPPY } from '../village/signs.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
+import { idx } from '../art/palette.js';
 import { spriteInView } from '../render/renderer.js';
 
 /** Px round the view inside which sprites are picked afresh: more than any village sprite grows by
@@ -22,6 +23,15 @@ const riseOf = (b) => Math.min(2, Math.floor((3 * b.progress) / (KINDS[b.type]?.
 /** How much of its wood and ore a blueprint has, 0 to 3, for the pile on its plot. */
 const fedOf = (b) => { const need = b.woodCost + b.oreCost; return need > 0 ? Math.ceil((3 * (b.woodHave + b.oreHave)) / need) : 0; };
 /** What the player's statues show: a kind god, a cruel one, or one not sure yet. */
+/** A building of a village won over keeps its shape and takes the player's colours: roof, cloth and flags. */
+const TURNS = new Uint8Array(256).map((_, i) => i);
+for (const [from, to] of [['copper', 'tile'], ['cloth-rival', 'cloth-player']]) for (let s = 0; s < 8; s++) TURNS[idx(from, s)] = idx(to, s);
+const turned = new WeakMap(); // sprite -> the same in the player's colours
+function inOurColours(s) {
+  let t = turned.get(s);
+  if (!t) turned.set(s, (t = { ...s, data: s.data.map((v) => TURNS[v]) }));
+  return t;
+}
 const godLook = (a) => (a > 0.25 ? 'kind' : a < -0.25 ? 'cruel' : 'calm');
 
 export function create(game) {
@@ -94,8 +104,9 @@ export function create(game) {
             // under the corner, so a villager standing exactly on it still draws on top.
             e.sortDepth = e.tx + e.ty - 1e-3;
           }
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${e.flagged ?? 0}`)) continue;
           e.sprite = getSprite(e.type, opts);
+          if (e.flagged) e.sprite = inOurColours(e.sprite);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
           // Saplings grow (step 3): the sprite follows the growth stage the painter draws (quarters).
           // A plain number compare first: the island holds over a thousand trees, nearly all grown.

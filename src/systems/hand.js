@@ -171,8 +171,8 @@ export function create(game) {
     else if (button === 2) rightDown();
     updatePose();
   });
-  /** The pause menu or the win card is up: the hand does nothing behind it. */
-  const covered = () => game.paused || !!game.systems?.ui?.winOpen;
+  /** The pause menu is up: the hand does nothing behind it. */
+  const covered = () => game.paused;
   let lateUp = false; // the button came up behind one of them: it counts at the next tick
   events.on('pointer-up', ({ button }) => {
     if (button === 0 && covered()) lateUp = true;
@@ -748,7 +748,7 @@ export function create(game) {
       const e = world.get(id);
       if (e) shadow(e);
     }
-    const visible = list.length > 0 || (p.inside && !overPanel());
+    const visible = list.length > 0 || (p.inside && !overPanel() && !game.state.scene); // a scene plays without it
     // the hand is the pointer over the world; the arrow comes back over the interface
     const page = game.display?.canvas?.parentElement, arrow = visible && !overPanel() && !covered() ? 'none' : '';
     if (page && page.style.cursor !== arrow) page.style.cursor = arrow;

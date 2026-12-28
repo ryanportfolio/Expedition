@@ -139,13 +139,14 @@ export function createSigns(game, sim) {
           const d = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
           const p = ctx.toView(a.x + ux * REACH, a.y + uy * REACH, a.z + px(EAVES)), q = ctx.toView(b.x - ux * REACH, b.y - uy * REACH, b.z + px(EAVES));
           // Over the far house, behind the near one.
-          push(ctx, a.x + ux * REACH, a.y + uy * REACH, a.z + px(EAVES), b.x + b.y - 0.02, pennants, { dx: q.vx - p.vx, dy: q.vy - p.vy, owner, seed: a.id & 3 });
+          push(ctx, a.x + ux * REACH, a.y + uy * REACH, a.z + px(EAVES), b.x + b.y - 0.02, pennants, { dx: q.vx - p.vx, dy: q.vy - p.vy, owner: a.flagged ? 'player' : owner, seed: a.id & 3 });
         }
         // ---- proud
-        if (t.splendour > other.splendour && t.pop > 0) for (const b of tall[owner]) {
-          if (!b.sprite || !inView(ctx, b.x, b.y, b.z, 80)) continue;
+        const proud = t.splendour > other.splendour && t.pop > 0;
+        for (const b of tall[owner]) {
+          if (!(proud || b.flagged) || !b.sprite || !inView(ctx, b.x, b.y, b.z, 80)) continue;
           const top = topOf(b.sprite), x = b.x + top.dx / 32, y = b.y - top.dx / 32, z = b.z - top.dy / 8, depth = b.x + b.y + 0.01;
-          push(ctx, x, y, z, depth, flag, { owner, seed: b.id });
+          push(ctx, x, y, z, depth, flag, { owner: b.flagged ? 'player' : owner, seed: b.id });
           const beat = time * 0.45 + (hash32(b.id, 3, 9) & 255) / 256, part = beat % 1;
           if (part < 0.2) {
             const h = hash32(b.id, Math.floor(beat), 11), gx = (h % 25) - 12, gy = 8 + ((h >>> 8) % 12);
@@ -177,7 +178,7 @@ export function createSigns(game, sim) {
       }
       // ---- wants
       const want = towns.player.want;
-      if (!want || game.state.screen === 'title') return;
+      if (!want || game.state.screen === 'title' || game.state.scene) return;
       const turn = Math.floor(time / THINK);
       if (turn !== thinkTurn) { thinkTurn = turn; thinking = thinkers(sim.village('player'), 1 + Math.round(want.urgency * (MAX_THINKERS - 1))); }
       if (time % THINK > THINK - 1.5) return;

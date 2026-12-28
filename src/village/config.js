@@ -149,6 +149,7 @@ export const MIGRATION = {
   keep: 4, // people who stay until belief is full
   arrive: 7, // tiles from the town centre at which a newcomer has arrived
   speed: { awe: 1.15, fear: 0.9 },
+  lastSpeed: 1.8, lastGap: 0.25, // the last of them, once the village is won, come running and all together
 };
 
 /** Building kinds: footprint (fw x fh tiles), wood and ore cost, build time, beds (cap), splendour and

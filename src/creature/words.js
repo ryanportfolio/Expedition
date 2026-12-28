@@ -16,7 +16,7 @@ const GOING = {
   'build:building': 'off to help the builders', 'haul:wood': 'off to fetch wood', 'haul:rock': 'off to fetch ore',
   'play:villager': 'looking for a dance', 'eat:grain': 'off to find a snack', 'eat:tree': 'off to find a snack', 'sleep:none': 'going to bed',
   'throw:rock': 'eyeing a rock', 'throw:tree': 'eyeing a tree', 'eat:villager': 'eyeing somebody', 'throw:villager': 'eyeing somebody', 'smash:building': 'eyeing a house',
-  'wander:none': 'having a wander', 'idle:none': 'looking about', 'play:none': 'playing ball', 'poop:none': 'feeding the soil', tether: 'going where you said',
+  'wander:none': 'having a wander', 'idle:none': 'looking about', 'play:none': 'playing ball', 'poop:none': 'feeding the soil', tether: 'going where you said', dance: 'off to the feast',
 };
 
 /** Words for something it can like or dislike, or null for what is not worth a lesson. */

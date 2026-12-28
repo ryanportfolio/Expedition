@@ -31,7 +31,7 @@
 // one, never below the last step (one of tuning.steps) it reached nor by more than tuning.beliefSlip (the
 // floor). A value written to game.state.belief by a scenario or debug panel is taken up with the floor of
 // that value, also when it is lower. Each step belief crosses sends a group of the rival's people over
-// (migrate in src/village/sim.js), glad or cowed after the larger total. When belief reaches 1 the last of them follow and the village converts, once: every rival
+// (migrate in src/village/sim.js), glad or cowed after the larger total. When belief reaches 1 the village converts, once (the last of them set off a little later, src/voyage/feast.js): every rival
 // villager and building becomes the player's, game.state.won = true, game.state.wonHow is the
 // larger total ('impress' on a tie), and `village-converted { village: 'rival', how }` is emitted.
 // A building the village sim places as 'rival' after that is handed to the player as it is placed.
@@ -163,7 +163,6 @@ export function create(game) {
     st.wonHow = m.scare > m.impress ? 'scare' : 'impress';
     claimRival();
     quietRival();
-    game.systems.village?.sim?.migrate?.({ how: st.wonHow === 'scare' ? 'fear' : 'awe', all: true });
     events.emit('village-converted', { village: 'rival', how: st.wonHow });
   }
 
@@ -279,6 +278,7 @@ export function create(game) {
       if (!ringCache || ringCache.key !== key || ringCache.height !== world.height) {
         ringCache = { key, height: world.height, samples: buildRing(world, r) };
       }
+      if (converted && st.screen === 'play') return; // won: there is nothing left to fill
       const b = converted ? 1 : belief();
       drawRing(ctx, ringCache.samples, b, converted);
       const temple = rivalTemple(r);

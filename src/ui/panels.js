@@ -160,6 +160,7 @@ export function drawTray(c, r, slots, v, hot) {
 
 /** Big news, for a few seconds in the middle: the moments worth stopping for. */
 export function drawBanner(c, L, b) {
+  if (!b.text) { ribbon(c, b.title, L.W >> 1, L.goal.y + L.goal.h + 16, { k: 2, align: 'c' }); return; }
   const w = Math.max(textWidth(b.title, 2) + 24, textWidth(b.text) + 40), x = L.W >> 1, y = L.goal.y + L.goal.h + 22;
   paper(c, { x: x - (w >> 1), y: y + 10, w, h: 28 }, { rule: false });
   ribbon(c, b.title, x, y - 6, { k: 2, align: 'c' });
