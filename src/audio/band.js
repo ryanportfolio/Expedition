@@ -1,22 +1,20 @@
-// The players: how each instrument of a piece (src/audio/score.js) sounds. Strings, bars and drums come
-// from the bank; the flute, the reed and the held notes are oscillators shaped while they play.
+// The players: how each instrument of a piece (src/audio/score.js) sounds. Everything but the held
+// chords comes from the bank; here a note gets its length, its strength and its way of starting.
 import { bankOf } from './bank.js';
-import { noiseBuffers } from './synth.js';
+import { HELD } from './breath.js';
+import { TAKES } from './matter.js';
 
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const waves = new WeakMap();
-const HARMONICS = {
-  flute: [0, 1, 0.34, 0.12, 0.03, 0.01],
-  reed: [0, 1, 0.3, 0.42, 0.16, 0.14, 0.08, 0.05, 0.03],
-  held: [0, 1, 0.42, 0.24, 0.1, 0.07, 0.04, 0.025, 0.012],
-};
+const HARMONICS = { held: [0, 1, 0.42, 0.24, 0.1, 0.07, 0.04, 0.025, 0.012] };
 function wave(ctx, name) {
   let w = waves.get(ctx);
   if (!w) waves.set(ctx, (w = {}));
   return (w[name] ??= ctx.createPeriodicWave(new Float32Array(HARMONICS[name].length), Float32Array.from(HARMONICS[name])));
 }
-const LEVEL = { harp: 0.58, lute: 0.56, thumb: 0.42, glass: 0.3, slats: 0.44, doum: 0.42, tak: 0.24, seeds: 0.09, flute: 0.12, reed: 0.11, pad: 0.021 };
-const WET = { harp: 0.4, lute: 0.26, thumb: 0.34, glass: 0.6, slats: 0.3, doum: 0.16, tak: 0.24, seeds: 0.12, flute: 0.55, reed: 0.5, pad: 0.55 };
+const LEVEL = { harp: 0.5, lute: 0.5, thumb: 0.4, glass: 0.28, slats: 0.44, bowl: 0.34, doum: 0.42, tak: 0.17, seeds: 0.09, bells: 0.07, claps: 0.36, flute: 0.17, reed: 0.15, fiddle: 0.15, pad: 0.021 };
+const WET = { harp: 0.4, lute: 0.26, thumb: 0.34, glass: 0.6, slats: 0.3, bowl: 0.55, doum: 0.16, tak: 0.24, seeds: 0.12, bells: 0.3, claps: 0.2, flute: 0.5, reed: 0.45, fiddle: 0.3, pad: 0.55 };
+const HOLDS = new Set(['flute', 'reed', 'fiddle']);
 
 /** A few numbers in 0..1 from a note, so no two notes are blown or plucked alike and a render repeats. */
 const unit = (n, k) => { const x = Math.sin(n.t * 91.7 + n.midi * 3.1 + k * 17.3) * 43758.5; return x - Math.floor(x); };
@@ -30,25 +28,27 @@ export function playNote(ctx, desk, n, t) {
   panner.connect(desk.dry);
   panner.connect(send);
   send.connect(desk.room);
-  if (n.inst === 'flute' || n.inst === 'reed') blow(ctx, amp, n, t, level);
+  if (HOLDS.has(n.inst)) blow(ctx, amp, n, t, level);
   else if (n.inst === 'pad') hold(ctx, amp, n, t, level);
+  else if (n.inst === 'claps') claps(ctx, amp, n, t, level);
   else strike(ctx, amp, n, t, level);
 }
 
 function strike(ctx, amp, n, t, level) {
   const s = ctx.createBufferSource(), drum = n.midi === 0, f = ctx.createBiquadFilter();
-  const { buffer, rate } = drum ? { buffer: bankOf(ctx).get(n.inst), rate: 1 + (n.vel - 0.4) * 0.06 } : bankOf(ctx).note(n.inst, n.midi);
+  const { buffer, rate } = drum ? { buffer: bankOf(ctx).get(n.inst), rate: 1 + (n.vel - 0.4) * 0.06 } : bankOf(ctx).note(n.inst, n.midi, unit(n, 13));
   s.buffer = buffer;
-  s.playbackRate.value = rate;
+  s.playbackRate.value = rate * (drum ? 1 : 1 + (unit(n, 14) - 0.5) * 0.0035); // nobody is quite in tune
   f.type = 'lowpass'; // a soft pluck is duller, not just quieter
-  f.frequency.value = drum ? 4200 : (n.dark ? 420 + hz(n.midi) * 2 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5) * (0.8 + 0.4 * unit(n, 12));
+  f.frequency.value = drum ? 4200 : (n.dark ? 420 + hz(n.midi) * 2 : 1400 + 7600 * n.vel + hz(n.midi) * 1.5) * (0.8 + 0.4 * unit(n, 12)) * (n.midi < 53 && !drum ? 0.6 : 1);
   f.Q.value = 0.3;
   if (n.inst === 'harp' || n.inst === 'lute') { // the box answers each note a little differently
     const box = ctx.createBiquadFilter();
     box.type = 'peaking';
-    box.frequency.value = 170 + 420 * unit(n, 9);
-    box.Q.value = 1.4;
-    box.gain.value = -4 + 8 * unit(n, 10);
+    const deep = n.midi < 53; // a small box is thin down there: give the low strings their body back
+    box.frequency.value = deep ? hz(n.midi) : 170 + 420 * unit(n, 9);
+    box.Q.value = deep ? 0.6 : 1.4;
+    box.gain.value = deep ? 5.5 : -4 + 8 * unit(n, 10);
     s.connect(box);
     box.connect(f);
   } else s.connect(f);
@@ -58,58 +58,46 @@ function strike(ctx, amp, n, t, level) {
   s.start(t);
 }
 
+/** A bar of clapping: a handful of people, not quite together. */
+function claps(ctx, amp, n, t, level) {
+  amp.gain.value = level;
+  for (let i = 0; i < 8; i++) {
+    const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
+    s.buffer = bankOf(ctx).get(`clap:${Math.floor(unit(n, 40 + i) * TAKES.clap)}`);
+    s.playbackRate.value = 0.62 + 0.62 * unit(n, 50 + i);
+    g.gain.value = 0.15 + 0.7 * unit(n, 60 + i) ** 1.5;
+    p.pan.value = (i / 7) * 1.5 - 0.75;
+    s.connect(g); g.connect(p); p.connect(amp);
+    s.start(t + 0.1 * unit(n, 70 + i) ** 1.2);
+  }
+}
+
+/** A held note. One that runs on from the note before starts past the breath or the bite of the bow. */
 function blow(ctx, amp, n, t, level) {
-  const f = hz(n.midi), reed = n.inst === 'reed', long = n.len > 0.7, slur = n.from != null, end = t + Math.max(0.16, n.len * (long ? 0.94 : 0.99)), o = ctx.createOscillator();
-  const wait = Math.min(0.62, n.len * 0.55), high = Math.max(0, (n.midi - 72) / 12);
-  level *= 10 ** (-0.22 * high); // the top of a flute is thin, not loud
-  o.setPeriodicWave(wave(ctx, n.inst));
-  // from the note before when it runs on, else from a shade under
-  o.frequency.setValueAtTime(slur ? hz(n.from) : f * (0.975 + 0.012 * unit(n, 1)), t);
-  o.frequency.exponentialRampToValueAtTime(f, t + (slur ? 0.045 : 0.08));
-  const vib = ctx.createOscillator(), depth = ctx.createGain(), sway = ctx.createGain();
-  vib.frequency.setValueAtTime(4.1 + 0.7 * unit(n, 2), t);
-  vib.frequency.linearRampToValueAtTime(4.9 + 0.7 * unit(n, 3), end);
-  depth.gain.setValueAtTime(0, t);
-  depth.gain.setValueAtTime(0, t + wait);
-  depth.gain.linearRampToValueAtTime(f * 0.0045 * (0.8 + 0.7 * unit(n, 4)), t + wait + 0.6);
-  sway.gain.setValueAtTime(0, t);
-  sway.gain.setValueAtTime(0, t + wait);
-  sway.gain.linearRampToValueAtTime(level * 0.1, t + wait + 0.6); // a flute's vibrato is mostly breath
-  vib.connect(depth);
-  depth.connect(o.frequency);
-  vib.connect(sway);
-  sway.connect(amp.gain);
-  // the tone opens as the note swells and closes with it
-  const low = ctx.createBiquadFilter(), dark = reed ? 520 + f * 0.8 : 700 + f * 0.7, open = reed ? 620 + f * 2 : 900 + f * 1.25, crest = t + n.len * (0.35 + 0.25 * unit(n, 5));
-  low.type = 'lowpass';
-  low.Q.value = 0.5;
-  low.frequency.setValueAtTime(dark, t);
-  low.frequency.linearRampToValueAtTime(open * (0.85 + 0.3 * n.vel), crest);
-  low.frequency.linearRampToValueAtTime(dark, end + 0.1);
-  o.connect(low);
+  const slur = n.from != null, end = t + Math.max(0.1, n.len * (n.inst === 'fiddle' ? (n.len < 0.4 ? 0.62 + 0.36 * unit(n, 7) : 0.95) : n.len > 0.7 ? 0.95 : 0.93)), s = ctx.createBufferSource();
+  const { buffer, rate } = bankOf(ctx).note(n.inst, n.midi, unit(n, 13)), tune = rate * (1 + (unit(n, 14) - 0.5) * 0.005), low = ctx.createBiquadFilter(), crest = t + n.len * (0.3 + 0.3 * unit(n, 5));
+  s.buffer = buffer;
+  s.loop = true;
+  s.loopStart = HELD[0];
+  s.loopEnd = HELD[1];
+  s.playbackRate.setValueAtTime(slur ? tune * 2 ** ((n.from - n.midi) / 12) : tune, t);
+  if (slur) s.playbackRate.exponentialRampToValueAtTime(tune, t + 0.05);
+  low.type = 'lowpass'; // stronger is brighter, and a long note opens and closes
+  low.Q.value = 0.3;
+  const open = (n.inst === 'fiddle' ? 1700 + 2600 * n.vel : 1500 + 3600 * n.vel) * (0.85 + 0.3 * unit(n, 6));
+  low.frequency.setValueAtTime(open * 0.7, t);
+  low.frequency.linearRampToValueAtTime(open, crest);
+  low.frequency.linearRampToValueAtTime(open * 0.6, end);
+  s.connect(low);
   low.connect(amp);
-  // breath: a soft chiff as the note is tongued, then air round it that comes and goes
-  const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), puff = ctx.createGain(), hush = reed ? 0.1 : 0.11;
-  air.buffer = noiseBuffers(ctx).white;
-  air.loop = true;
-  band.type = 'bandpass';
-  band.frequency.value = Math.min(3800, reed ? 900 : f * 1.5 + 500);
-  band.Q.value = 0.8;
-  puff.gain.setValueAtTime(slur ? hush : 0, t);
-  puff.gain.linearRampToValueAtTime(slur ? hush : (reed ? 0.12 : 0.36) * (0.7 + 0.6 * unit(n, 6)), t + 0.035);
-  puff.gain.setTargetAtTime(hush, t + 0.05, 0.05);
-  for (let x = t + 0.25, i = 0; x < end - 0.1; x += 0.22, i++) puff.gain.setTargetAtTime(hush * (0.6 + 1.5 * unit(n, 20 + i)), x, 0.09); // never the same twice
-  air.connect(band);
-  band.connect(puff);
-  puff.connect(amp);
-  const g = amp.gain;
+  const g = amp.gain, long = n.len > 0.6;
   g.setValueAtTime(0, t);
-  g.linearRampToValueAtTime(level * (long ? 0.72 : 0.95), t + (slur ? 0.03 : 0.05 + 0.03 * unit(n, 7)));
+  g.linearRampToValueAtTime(level * (long ? 0.78 : 1), t + (slur ? 0.035 : 0.012));
   if (long) g.linearRampToValueAtTime(level, crest);
-  g.linearRampToValueAtTime(level * (long ? 0.55 : 0.8), Math.max(crest + 0.01, end - 0.06));
-  g.setTargetAtTime(0, end - 0.05, long ? 0.09 : 0.035);
-  o.start(t); vib.start(t); air.start(t, unit(n, 8) * 1.9);
-  for (const x of [o, vib, air]) x.stop(end + 0.6);
+  g.linearRampToValueAtTime(level * (long ? 0.6 : 0.85), Math.max((long ? crest : t + 0.035) + 0.01, end - 0.05));
+  g.setTargetAtTime(0, Math.max(t + 0.05, end - 0.04), n.inst === 'fiddle' ? 0.03 : long ? 0.075 : 0.035);
+  s.start(t, slur ? 0.16 : 0);
+  s.stop(end + 0.5);
 }
 
 function hold(ctx, amp, n, t, level) {

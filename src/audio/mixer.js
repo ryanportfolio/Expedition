@@ -48,7 +48,7 @@ export function createMixer(ctx, { volume = 1, music = 1, later = false } = {}) 
   const sfx = node(muffle, MIX.sfx), ambience = node(muffle, MIX.ambience), ui = node(master, MIX.ui);
   // the music leaves the floor to thunder and footsteps, and keeps some air on top
   const shelf = (type, hz, db, dest) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.gain.value = db; f.connect(dest); return f; };
-  const dip = node(master), song = node(shelf('lowshelf', 170, -5, shelf('highshelf', 1800, 5, dip)), music * MIX.music);
+  const aside = node(master), dip = node(aside), song = node(shelf('lowshelf', 170, -5, shelf('highshelf', 1800, 5, dip)), music * MIX.music);
 
   const makeRoom = (dest, level) => {
     const send = ctx.createGain(), conv = ctx.createConvolver(), low = ctx.createBiquadFilter();
@@ -61,8 +61,15 @@ export function createMixer(ctx, { volume = 1, music = 1, later = false } = {}) 
     conv.connect(node(dest, level));
     return send;
   };
+  // the tavern's band: heard through its door, brighter the closer the view is
+  const door = ctx.createBiquadFilter(), inn = node(muffle, 0), innSide = ctx.createStereoPanner(), band = node(door, MIX.music);
+  door.type = 'lowpass';
+  door.frequency.value = 600;
+  door.Q.value = 0.4;
+  door.connect(innSide);
+  innSide.connect(inn);
   const songRoom = makeRoom(song, MIX.songRoom), worldRoom = makeRoom(muffle, MIX.worldRoom);
-  let paused = false;
+  let paused = false, leanTill = 0;
 
   return {
     /** Opens the next silent room. False when there is none left. */
@@ -71,7 +78,7 @@ export function createMixer(ctx, { volume = 1, music = 1, later = false } = {}) 
       if (conv) conv.buffer = bankOf(ctx).get('room');
       return !!conv;
     },
-    ctx, master, out, sfx, ambience, ui, song, songRoom, worldRoom,
+    ctx, master, out, band, bandRoom: band, sfx, ambience, ui, song, songRoom, worldRoom,
     setMusic(v) { song.gain.setTargetAtTime(v * MIX.music, ctx.currentTime, 0.05); },
     /** The world goes quiet and dull while the game stands still; the music steps back. */
     setPaused(p) {
@@ -82,6 +89,22 @@ export function createMixer(ctx, { volume = 1, music = 1, later = false } = {}) 
       worldGain.gain.setTargetAtTime(p ? 0.45 : 1, t, p ? 0.2 : 0.6);
       dip.gain.cancelScheduledValues(t);
       dip.gain.setTargetAtTime(p ? 0.6 : 1, t, 0.2);
+    },
+    /** How near the tavern is, 0..1, and on which side. The music gives way to its band: two tunes at once are none. */
+    setTavern(level, pan) {
+      const t = ctx.currentTime, k = Math.min(1, level);
+      inn.gain.setTargetAtTime(k * MIX.tavern, t, 0.8);
+      door.frequency.setTargetAtTime(500 + 5200 * k * k, t, 0.8);
+      innSide.pan.setTargetAtTime(pan * 0.6, t, 0.8);
+      aside.gain.setTargetAtTime(1 - 0.96 * Math.min(1, k * 2.2), t, 1.1);
+    },
+    /** The island's own noise steps back while something close by is heard. */
+    lean(t = ctx.currentTime) {
+      if (t < leanTill) return;
+      leanTill = t + 0.5;
+      ambience.gain.cancelScheduledValues(t);
+      ambience.gain.setTargetAtTime(MIX.ambience * 0.55, t, 0.06);
+      ambience.gain.setTargetAtTime(MIX.ambience, t + 0.9, 0.7);
     },
     /** The music makes way for a big moment. */
     duck(t = ctx.currentTime, depth = 0.45, hold = 1.2) {

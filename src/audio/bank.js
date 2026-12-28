@@ -1,6 +1,6 @@
 // Sounds worked out once and kept as buffers: plucked strings, struck bars, drums, the room, the long
-// loops of sea, wind, leaves, voices, crickets, fire and rain, spoken words (src/audio/throats.js) and
-// blows on wood, stone, grain and water (src/audio/matter.js). Everything is computed from
+// loops of sea, wind, leaves, voices, crickets, fire and rain, spoken words (src/audio/throats.js),
+// held notes (src/audio/breath.js) and blows on wood, stone, grain and water (src/audio/matter.js). Everything is computed from
 // seeded noise and small models of strings and bars; there are no recordings.
 //
 // Each recipe is a generator that yields now and then, so warm(ms) can build the bank a slice per
@@ -8,6 +8,7 @@
 import { createRng } from '../engine/rng.js';
 import { person, giant, PEOPLE_WORDS, GIANT_WORDS, SPEAKERS } from './throats.js';
 import { matter, TAKES } from './matter.js';
+import { sustain, BLOWN } from './breath.js';
 
 const TAU = Math.PI * 2;
 const RATE = 32000; // strings, bars, drums
@@ -25,47 +26,55 @@ function normalize(chans, peak) {
 }
 function fadeEnd(d, n) { for (let i = 0; i < n; i++) d[d.length - 1 - i] *= i / n; }
 
-/** A plucked string: a pluck-shaped pulse with a little noise in it runs round a damped loop, then through a wooden body. */
-function* string(midi, { ring, damp, noisy, pick, seconds, body, scratch }) {
-  const f = hz(midi), n = Math.round(seconds * RATE), out = new Float32Array(n), rng = createRng(midi * 977 + 5);
-  const period = RATE / f, rem = period - damp;
-  let whole = Math.floor(rem), frac = rem - whole;
-  if (frac < 0.1) { whole--; frac++; }
-  const ap = (1 - frac) / (1 + frac), g = 10 ** (-3 / (f * ring * (1 - 0.35 * Math.min(1, Math.max(0, (midi - 50) / 40)))));
-  const size = whole + 2, line = new Float32Array(size), P = Math.max(4, Math.round(period));
-  const burst = new Float32Array(P);
-  let lp = 0;
-  for (let i = 0; i < P; i++) { // the shape a finger leaves, a peak at the pick point
-    const u = i / P, tri = u < pick ? u / pick : (1 - u) / (1 - pick);
-    lp += 0.7 * ((rng.next() * 2 - 1) - lp);
-    burst[i] = (tri * 2 - 1) * (1 - noisy) + lp * 2 * noisy;
+/** The box of a plucked instrument, as what is heard when somebody taps it: the air inside, the plates, and dozens
+ * of small resonances above them. Every pluck passes through it before it goes round the string. */
+const boxes = {};
+function boxOf(kind) {
+  if (boxes[kind]) return boxes[kind];
+  const lute = kind === 'lute', n = Math.round((lute ? 0.12 : 0.16) * RATE), d = new Float32Array(n), r = createRng(lute ? 404 : 505);
+  const modes = lute ? [[104, 1, 0.17], [207, 1.1, 0.12], [243, 0.6, 0.1], [391, 0.7, 0.08], [512, 0.5, 0.07]] : [[82, 0.9, 0.2], [148, 0.8, 0.18], [226, 0.7, 0.15], [330, 0.5, 0.12]];
+  for (let k = 0; k < 44; k++) { const f = 560 * (5200 / 560) ** ((k + r.next()) / 44); modes.push([f, (0.4 + 0.5 * r.next()) * (560 / f) ** (lute ? 0.35 : 0.6), 0.055 * (560 / f) ** 0.6]); }
+  for (const [f, a, t60] of modes) {
+    const w = (TAU * f) / RATE, k = 10 ** (-3 / (t60 * RATE)), ph = r.next() * TAU;
+    let e = a * 0.035;
+    for (let i = 0; i < n; i++) { d[i] += e * Math.sin(w * i + ph); e *= k; }
   }
-  let mean = 0;
-  for (const v of burst) mean += v / P;
-  let w = 0, last = 0, apx = 0, apy = 0;
-  // two broad resonances of a small wooden box
-  const res = [[118, 0.992], [236, 0.986]].map(([rf, r]) => ({ a: 2 * r * Math.cos((TAU * rf) / RATE), b: -r * r, y1: 0, y2: 0 }));
-  for (let i = 0; i < n; i++) {
-    const d = line[(w - whole + size) % size];
-    const soft = (1 - damp) * d + damp * last;
-    last = d;
-    const a = ap * soft + apx - ap * apy;
-    apx = soft; apy = a;
-    const v = (i < P ? burst[i] - mean : 0) + g * a;
-    line[w] = v;
-    w = (w + 1) % size;
-    let box = 0;
-    for (const q of res) { const y = v * 0.02 + q.a * q.y1 + q.b * q.y2; q.y2 = q.y1; q.y1 = y; box += y; }
-    out[i] = v + box * body;
-    if (i % YIELD === 0) yield;
+  d[0] += 1;
+  return (boxes[kind] = d);
+}
+/** A plucked string: the push of a fingertip, coloured by the box, runs round two damped loops a hair apart, as a
+ * string swings in two planes. The first part of the sound dies fast and the rest sings on. */
+function* string(midi, { kind, ring, damp, pick, seconds, tip }) {
+  const f = hz(midi), n = Math.round(seconds * RATE), out = new Float32Array(n), rng = createRng(midi * 977 + 5), box = boxOf(kind);
+  // a fingertip lets go over a moment: soft and wide for a harp, quicker for a lute
+  const w = Math.max(6, Math.round(tip * RATE)), push = new Float32Array(box.length + w + Math.ceil(RATE / f) + 2);
+  for (let i = 0; i < w; i++) {
+    const p = Math.sin((Math.PI * i) / w) ** 2 * (0.82 + 0.36 * rng.next());
+    for (let j = 0; j < box.length; j++) push[i + j] += p * box[j];
+    if (i % 12 === 0) yield;
   }
-  const attack = Math.round(0.0015 * RATE);
-  for (let i = 0; i < attack; i++) out[i] *= i / attack;
-  let hp = 0, top = 0; // the finger leaving the string
-  for (const v of out) top = Math.max(top, Math.abs(v));
-  const nail = Math.round(0.022 * RATE);
-  for (let i = 0; i < nail; i++) { const w = rng.next() * 2 - 1; hp += 0.3 * (w - hp); out[i] += (w - hp) * scratch * top * Math.min(1, i / 30) * Math.exp((-3.5 * i) / nail); }
-  fadeEnd(out, Math.round(0.25 * RATE));
+  const comb = Math.max(1, Math.round((RATE / f) * (pick * (0.9 + 0.2 * rng.next()))));
+  for (let i = push.length - 1; i >= comb; i--) push[i] -= 0.92 * push[i - comb];
+  const long = ring * (1 - 0.4 * Math.min(1, Math.max(0, (midi - 48) / 42)));
+  for (const [cents, share, life] of [[-0.7, 0.55, 1], [0.9, 0.45, 0.32]]) {
+    const F = f * 2 ** (cents / 1200), rem = RATE / F - damp;
+    let whole = Math.floor(rem), frac = rem - whole;
+    if (frac < 0.1) { whole--; frac++; }
+    const ap = (1 - frac) / (1 + frac), g = 10 ** (-3 / (F * long * life)), size = whole + 2, line = new Float32Array(size);
+    let at = 0, last = 0, apx = 0, apy = 0;
+    for (let i = 0; i < n; i++) {
+      const d = line[(at - whole + size) % size], soft = (1 - damp) * d + damp * last;
+      last = d;
+      const a = ap * soft + apx - ap * apy;
+      apx = soft; apy = a;
+      const v = (i < push.length ? push[i] : 0) + g * a;
+      line[at] = v;
+      at = at + 1 === size ? 0 : at + 1;
+      out[i] += v * share;
+      if (i % YIELD === 0) yield;
+    }
+  }
+  fadeEnd(out, Math.round(0.3 * RATE));
   normalize([out], 0.8);
   return { rate: RATE, chans: [out] };
 }
@@ -182,8 +191,8 @@ function reson() {
 
 const LOOPS = {
   /** Waves that come in at uneven times, darken as they draw back, over a low bed. */
-  sea: () => loop(19, 0.7, (c) => {
-    const rng = createRng(610 + c), waves = [[0.4, 5.6, 1], [4.1, 6.4, 0.75], [8.9, 5.2, 0.95], [12.2, 6.8, 0.65], [16.3, 5.4, 0.85], [19.4, 5.6, 1]];
+  sea: () => loop(31, 0.7, (c) => {
+    const rng = createRng(610 + c), waves = [[0.4, 7.1, 0.8], [6.2, 5.0, 0.45], [9.3, 8.2, 1], [15.9, 6.1, 0.6], [18.2, 5.2, 0.35], [22.8, 7.6, 0.85], [27.7, 5.4, 0.5], [31.4, 7.1, 0.8]];
     let lp = 0, lo = 0, hi = 0;
     return (t) => {
       let e = 0;
@@ -195,7 +204,7 @@ const LOOPS = {
       lp += pole(350 + 2300 * e) * (w - lp);
       hi += pole(180) * (lp - hi);
       lo += pole(150) * (w - lo);
-      return (lp - hi) * (0.12 + 0.9 * e) + lo * 0.55;
+      return (lp - hi) * (0.1 + 0.72 * e) + lo * 0.5;
     };
   }),
   /** Wind over open ground: two bands that wander, no whistle. */
@@ -282,14 +291,69 @@ const LOOPS = {
   }),
 };
 
+Object.assign(LOOPS, {
+  /** A blizzard: a great weight of air, and two voices in it that rise and sink. */
+  gale: () => loop(18, 0.65, (c) => {
+    const rng = createRng(1310 + c), gust = wander(createRng(1313), 1.5), w1 = wander(createRng(1314), 2.2), w2 = wander(createRng(1315 + c), 1.7), a = reson(), b = reson(), h = reson();
+    let lp = 0, hi = 0;
+    return (t) => {
+      const w = rng.next() * 2 - 1, g = gust(t);
+      lp += pole(700) * (w - lp); hi += pole(3000) * (w - hi);
+      return a(lp, 150 + 90 * g, 160) * 1.5 * (0.5 + 0.5 * g) + b(hi, 420 + 330 * w1(t) * g, 60) * 0.9 * g * g + h(hi, 760 + 420 * w2(t), 110) * 0.35 * g ** 3 + (hi - lp) * 0.06 * g;
+    };
+  }),
+  /** A hot wind: dry, with sand in it that hisses along the ground. */
+  hot: () => loop(17, 0.55, (c) => {
+    const rng = createRng(1410 + c), gust = wander(createRng(1413), 2.1), sand = wander(createRng(1415 + c), 0.7), a = reson();
+    let l1 = 0, l2 = 0, b = 0;
+    return (t) => {
+      const w = rng.next() * 2 - 1, g = gust(t);
+      l1 += pole(3600) * (w - l1); l2 += pole(3600) * (l1 - l2); b += pole(1500) * (l2 - b);
+      return a(w, 230 + 150 * g, 300) * (0.4 + 0.7 * g) * 1.4 + (l2 - b) * 0.75 * (0.08 + g * sand(t));
+    };
+  }),
+  /** Under a mountain that is not asleep. */
+  rumble: () => loop(16, 0.75, (c) => {
+    const rng = createRng(1510 + c), roll = wander(createRng(1513), 1.1), deep = wander(createRng(1514 + c), 0.33);
+    let a = 0, b = 0, d = 0;
+    return (t) => {
+      const w = rng.next() * 2 - 1;
+      a += pole(115) * (w - a); b += pole(115) * (a - b); d += pole(28) * (b - d);
+      return (b - d) * (0.35 + 0.65 * roll(t)) * (0.6 + 0.4 * deep(t));
+    };
+  }),
+  /** Small things in dry grass that sing in the sun. */
+  cicadas: () => loop(14, 0.3, (c) => {
+    const rng = createRng(1610), wave = [0, 1, 2].map(() => wander(createRng(rng.int(1e6)), 1.9)), noise = createRng(1620 + c), rs = [reson(), reson(), reson()];
+    return (t) => {
+      let out = 0;
+      [[3300, 31, 0.25], [3900, 37, 0.8], [2900, 27, 0.55]].forEach(([f, beat, pan], i) => { const e = Math.max(0, wave[i](t) - 0.3) * (0.55 + 0.45 * Math.sin(TAU * beat * t)) ** 2; out += rs[i](noise.next() * 2 - 1, f, 210) * e * (c ? pan : 1 - pan); });
+      return out;
+    };
+  }),
+});
+
 const TONES = {
-  lute: (m) => string(m, { ring: 2.4, damp: 0.21, noisy: 0.5, pick: 0.16, seconds: 2.4, body: 1.5, scratch: 0.13 }),
-  harp: (m) => string(m, { ring: 4.4, damp: 0.17, noisy: 0.3, pick: 0.3, seconds: 3.6, body: 0.8, scratch: 0.06 }),
+  bowl: (m) => bar(m, { modes: [[1, 1, 4.2], [1.004, 0.6, 3.6], [2.71, 0.45, 2.4], [5.18, 0.16, 1.1], [8.2, 0.05, 0.4]], tap: 0.12, seconds: 4, attack: 0.012 }),
+  lute: (m) => string(m, { kind: 'lute', ring: 3.4, damp: 0.24, pick: 0.17, seconds: 2.6, tip: 0.0011 }),
+  harp: (m) => string(m, { kind: 'harp', ring: 5.4, damp: 0.2, pick: 0.36, seconds: 3.6, tip: 0.0017 }),
   thumb: (m) => bar(m, { modes: [[1, 1, 1.0], [1.006, 0.3, 1.3], [2.72, 0.13, 0.3], [5.42, 0.09, 0.12], [6.3, 0.05, 0.08]], tap: 0.5, seconds: 1.4, attack: 0.005 }),
   slats: (m) => bar(m, { modes: [[1, 1, 0.55], [2.76, 0.12, 0.16], [3.93, 0.2, 0.14], [9.1, 0.04, 0.05]], tap: 0.7, seconds: 1.0 }),
   glass: (m) => bar(m, { modes: [[1, 1, 3.2], [1.004, 0.4, 2.6], [2.76, 0.1, 0.9], [5.4, 0.03, 0.4]], tap: 0.08, seconds: 3.2, attack: 0.012 }),
 };
 const HITS = {
+  /** A strap of small bells on a sledge. */
+  *bells() {
+    const n = Math.round(0.42 * RATE), out = new Float32Array(n), r = createRng(61);
+    for (let k = 0; k < 9; k++) {
+      const at = Math.round(r.next() ** 1.6 * 0.09 * RATE), f = 2300 + 2300 * r.next(), a = 0.4 + 0.6 * r.next(), ph = r.next() * TAU;
+      for (let i = 0; at + i < n; i++) out[at + i] += a * (Math.sin((TAU * f * i) / RATE + ph) + 0.5 * Math.sin((TAU * f * 1.48 * i) / RATE)) * Math.exp((-i / RATE) * 21) * Math.min(1, i / 60);
+      yield;
+    }
+    fadeEnd(out, 800);
+    normalize([out], 0.6);
+    return { rate: RATE, chans: [out] };
+  },
   doum: () => skin({ f: 72, drop: 0.35, ring: 0.7, slap: 0.35, slapTone: 0.12, seconds: 0.8 }),
   tak: () => skin({ f: 215, drop: 0.12, ring: 0.2, slap: 0.8, slapTone: 0.3, seconds: 0.25 }),
   seeds,
@@ -297,14 +361,20 @@ const HITS = {
 };
 
 /** Notes each string or bar is built for (the range the themes use), highest priority first. */
-export const RANGES = { harp: [36, 87], lute: [36, 84], thumb: [54, 96], glass: [60, 96], slats: [48, 90] };
+export const RANGES = { harp: [36, 87], lute: [36, 84], thumb: [54, 96], glass: [60, 96], slats: [48, 90], bowl: [36, 84], flute: [57, 87], reed: [45, 75], fiddle: [55, 91] };
+const HOLDS = new Set(BLOWN);
 export const near = (tone, midi) => { const [lo, hi] = RANGES[tone]; return Math.min(hi, Math.max(lo, lo + Math.round((midi - lo) / NOTE_STEP) * NOTE_STEP)); };
+
+const STRUNG = new Set(['harp', 'lute']);
+/** Name in the bank of `tone` at built note m. */
+export const nameOf = (tone, m, turn = 0.5) => (HOLDS.has(tone) ? `${tone}:${m}/${turn < 0.5 ? 0 : 1}` : `${tone}:${m}`);
 
 function recipe(name, rate) {
   const [kind, m] = name.split(':');
   if (kind === 'say') { const [word, i] = m.split('/'); return person(word, +i); }
   if (kind === 'giant') { const [word, i] = m.split('/'); return giant(word, +i); }
   if (kind in TAKES) return matter(kind, +m);
+  if (HOLDS.has(kind)) { const [note, take] = m.split('/'); return sustain(kind, +note, +(take ?? 0)); }
   if (m !== undefined) return TONES[kind](+m);
   return (LOOPS[kind] ?? HITS[kind])(rate);
 }
@@ -326,9 +396,9 @@ export function bakeAhead(rate) {
   if (ahead || typeof Worker === 'undefined') return;
   try {
     const worker = new Worker(new URL('./bank-worker.js', import.meta.url), { type: 'module' });
-    const mine = ahead = { rate, made: new Map(), done: false, first: (names) => worker.postMessage({ first: names }) };
+    const mine = ahead = { rate, made: new Map(), done: false, first: (names) => { mine.done = false; worker.postMessage({ first: names }); } };
     worker.onmessage = ({ data }) => {
-      if (data.done) { mine.done = true; worker.terminate(); } else mine.made.set(data.name, data);
+      if (data.done) mine.done = true; else mine.made.set(data.name, data);
     };
     worker.onerror = () => { worker.terminate(); ahead = null; };
     worker.postMessage({ rate, names: wholeBank() });
@@ -347,7 +417,7 @@ function wholeBank() {
   for (const [id, n] of Object.entries(TAKES)) for (let i = 0; i < n; i++) todo.push(`${id}:${i}`);
   for (const w of PEOPLE_WORDS) for (let i = 0; i < SPEAKERS; i++) todo.push(`say:${w}/${i}`);
   for (const w of GIANT_WORDS) for (let i = 0; i < 2; i++) todo.push(`giant:${w}/${i}`);
-  todo.push('sea', 'leaves', 'murmur', 'crickets', 'fire', 'rain');
+  todo.push('sea', 'leaves', 'murmur', 'crickets', 'fire', 'rain'); // the storms of far islands are asked for when they come
   for (const tone of ['thumb', 'glass', 'slats']) for (let m = RANGES[tone][0]; m <= RANGES[tone][1]; m += NOTE_STEP) todo.push(`${tone}:${m}`);
   return todo;
 }
@@ -380,17 +450,20 @@ export function bankOf(ctx) {
       while (!r.done) r = g.next();
       return finish(name, r.value);
     },
-    /** { buffer, rate } to play `midi` on `tone`. */
-    note(tone, midi) {
-      let m = near(tone, midi);
+    /** { buffer, rate } to play `midi` on `tone`. `turn` (0..1) moves plucks between neighbouring strings and held
+     * notes between two takes, so a repeated note is never the same twice. */
+    note(tone, midi, turn = 0.5) {
+      const own = near(tone, midi), ready = (k) => k >= RANGES[tone][0] && k <= RANGES[tone][1] && bank.has(nameOf(tone, k, turn));
+      let m = own;
+      if (STRUNG.has(tone) && turn < 0.3 && ready(own - NOTE_STEP)) m = own - NOTE_STEP; else if (STRUNG.has(tone) && turn > 0.7 && ready(own + NOTE_STEP)) m = own + NOTE_STEP;
       // a neighbour that is ready beats a note that would hold up the frame
-      if (!bank.has(`${tone}:${m}`)) m = [m - NOTE_STEP, m + NOTE_STEP, m - 2 * NOTE_STEP, m + 2 * NOTE_STEP].find((k) => bank.has(`${tone}:${k}`)) ?? m;
-      return { buffer: bank.get(`${tone}:${m}`), rate: 2 ** ((midi - m) / 12) };
+      if (!bank.has(nameOf(tone, m, turn))) m = [m - NOTE_STEP, m + NOTE_STEP, m - 2 * NOTE_STEP, m + 2 * NOTE_STEP].find(ready) ?? m;
+      return { buffer: bank.get(nameOf(tone, m, turn)), rate: 2 ** ((midi - m) / 12) };
     },
     /** One of these buffers: `first` when it is there, else any that is, else `first` built now. */
     oneOf(names, first) { return bank.get(bank.has(first) ? first : names.find(bank.has) ?? first); },
     /** These next: what the coming piece of music needs. */
-    want(names) { const now = [...new Set(names)].filter((n) => !done.has(n)); todo.unshift(...now); if (now.length && helper() && !helper().done) helper().first(now); },
+    want(names) { const now = [...new Set(names)].filter((n) => !done.has(n)); todo.unshift(...now); const h = helper(), ask = h ? now.filter((n) => !h.made.has(n)) : []; if (ask.length) h.first(ask); },
     /** Spends about `ms` on what is not built yet. Returns whether everything is. */
     warm(ms) {
       const end = performance.now() + ms, h = helper();

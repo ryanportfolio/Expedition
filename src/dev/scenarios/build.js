@@ -9,7 +9,6 @@
 // then Esc puts the plan away. The hand must not grab anything during the flow.
 // Works at any window size.
 import { buildTerrainCache, surfaceHeights, PART } from '../../terrain/cache.js';
-import { BUILD_KINDS } from '../../ui/build.js';
 
 export default async function build(t, game) {
   const { world, camera, events, systems } = game;
@@ -28,7 +27,7 @@ export default async function build(t, game) {
   t.input.move(button.sx, button.sy);
   t.input.down(0); t.input.up(0);
   t.step(1 / 30);
-  t.assert(U.last.play && BUILD_KINDS.every((k) => U.hits().some((h) => h.id === `build:${k}`)), `play: the build card offers its ${BUILD_KINDS.length} kinds`);
+  t.assert(U.last.play && U.build.offer.length === 4 && U.build.offer.every((k) => U.hits().some((h) => h.id === `build:${k}`)), `play: a small town is offered four buildings (${U.build.offer.join(', ')})`);
 
   // open: a click on the house slot
   const slot = U.layout().buildSlots[0], over = U.toView(slot.x + 8, slot.y + 8);
