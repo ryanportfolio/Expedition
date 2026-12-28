@@ -13,6 +13,7 @@ export const AUDIO_EVENTS = [
   'building-placed', 'building-complete', 'building-destroyed', 'tree-felled', 'mine-empty', 'villager-died', 'village-converted',
   'tale-open', 'tale-done', 'tale-honk', 'tale-pin',
   'reaction', 'migrants-leave', 'migrants-arrive', 'town-want',
+  'rival-come', 'rival-beaten', 'rival-away', 'rival-act',
 ];
 
 const clamp01 = (v) => Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), 1);
@@ -20,6 +21,12 @@ const speedK = (s) => clamp01(s / AUDIO.fullSpeed);
 const PILES = new Set(['grain', 'wood', 'ore']);
 const GRAB = { villager: 'grab-person', rock: 'grab-rock', orb: 'orb-pick' };
 const LAND = { villager: 'landed-person', rock: 'landed-rock', tree: 'landed-tree', grain: 'landed-pile', wood: 'landed-pile', ore: 'landed-pile' };
+
+/** What the other god does -> [sound, gain]. */
+const RIVAL = {
+  laugh: ['rival-laugh', 0.6], grumble: ['rival-grumble', 0.6], yelp: ['rival-yelp', 0.7], bonk: ['rival-bonk', 0.8], snap: ['rival-snap', 0.7], tug: ['rival-tug', 0.55],
+  bolt: ['rival-zap', 0.7], frog: ['rival-frog', 0.5], baa: ['rival-baa', 0.6], squeeze: ['rival-squeeze', 0.5], splash: ['splash', 0.6], help: ['voice-wail', 0.55], bow: ['rival-bow', 0.6],
+};
 
 /** World position for a payload: explicit x/y wins, else the entity with id `id`. */
 function where(world, p, id) {
@@ -113,6 +120,14 @@ export function mapEvent(type, p = {}, world) {
     case 'migrants-leave': return req('voice-leave', 0.6, 0.5, where(world, p), type);
     case 'migrants-arrive': return req('voice-cheer', 0.7, 1, where(world, p), type, { delay: 0.35 });
     case 'town-want': return req('want', 0.45, 0.5, null, type);
+    // the other god (src/rival/): it cannot help being heard
+    case 'rival-come': return req(type, 0.75, 0.5, null, type);
+    case 'rival-beaten': return req(type, 0.8, 0.5, where(world, p), type);
+    case 'rival-away': return req('rival-laugh', 0.5, 1, null, type);
+    case 'rival-act': {
+      const o = RIVAL[p.what];
+      return o ? req(o[0], o[1], 0.5, where(world, p), type) : null;
+    }
     default:
       return null;
   }

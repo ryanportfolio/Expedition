@@ -250,9 +250,10 @@ export function createTaleDraw(game, director) {
   function badges(L, layer) {
     const out = [], sign = L.edges.find((e) => e.side === 'right')?.rect ?? { x: L.W - 6, y: L.edgeY, h: 20 };
     let x = sign.x - 12 - (2 * R + 1);
-    for (const t of director.live) {
+    const rival = game.systems.rival?.focus(); // the other god about its mischief gets a marker like a tale's
+    for (const t of rival ? [{ id: 'rival', rival, def: { mark: ['rival-mark', {}] } }, ...director.live] : director.live) {
       if (t.ended) continue;
-      const f = director.focus(t), v = camera.worldToView(f.x, f.y, f.z ?? world.heightAt(f.x, f.y));
+      const f = t.rival ?? director.focus(t), v = camera.worldToView(f.x, f.y, f.z ?? world.heightAt(f.x, f.y));
       if (v.sx > 6 && v.sx < display.w - 6 && v.sy > 10 && v.sy < display.h - 4) continue;
       const p = layer.fromView(display, v.sx, v.sy), r = { x, y: sign.y + (sign.h >> 1) - R, w: 2 * R + 1, h: 2 * R + 1 };
       const dx = p.x - r.x - R, dy = p.y - r.y - R, len = Math.hypot(dx, dy) || 1;

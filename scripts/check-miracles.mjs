@@ -388,7 +388,7 @@ function fireRun(seed, { rainAt = null } = {}) {
     if (owner === 'rival') {
       assert(temple.stage === 'wrecked' && temple.hp === 0 && temple.ruin === 'rubble', `their temple collapses (${temple.stage}, ${temple.ruin})`);
       assert(now <= was * 0.8, `their splendour falls clearly (${was} -> ${now})`);
-      assert(early === 0 && gains.length === 1 && gains[0].how === 'scare' && gains[0].amount > 0.12, `belief is paid on impact, not before (${early} then ${JSON.stringify(gains)})`);
+      assert(early === 0 && gains.length === 1 && gains[0].how === 'scare' && gains[0].amount > 0.07, `belief is paid on impact, not before (${early} then ${JSON.stringify(gains)})`);
       t.step(20);
       assert(game.state.town[key] <= was * 0.85, `and it stays down (${game.state.town[key]} after 20 s)`);
     } else {

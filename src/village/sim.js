@@ -1528,8 +1528,8 @@ export function createVillageSim(game) {
       if (pop[v.owner] !== undefined && !v.migrant) pop[v.owner]++;
       v.hunger = Math.min(1, v.hunger + (dt / T.eatInterval) * (v.inside || v.job === 'child' ? 0.5 : 1)); // sleepers and children get by on half
       if (v.hunger >= 1 && takeGrain(v.owner, T.mealGrain)) v.hunger = 0;
-      if (v.held || air.has(v.id)) {
-        if (v.held) { dropCarry(v); v.path = null; v.work = null; v.plan = null; v.task = null; v.hop = -1; v.pose = 'idle'; }
+      if (v.held || v.taken || air.has(v.id)) { // taken: in the other god's fingers (src/rival/)
+        if (v.held || v.taken) { dropCarry(v); v.path = null; v.work = null; v.plan = null; v.task = null; v.hop = -1; v.pose = 'idle'; }
         else { const left = air.get(v.id) - dt; if (left <= 0) { air.delete(v.id); if (!keepJob.has(v.id)) dropAssign(v, v.x, v.y); } else air.set(v.id, left); }
         continue;
       }

@@ -28,11 +28,24 @@ export const TUNING = {
   ringRadius: 10,
   /** Belief added per unit of |weight| for an act inside the ring: 26 full-weight acts fill it
    * (fewer with a crowd watching: TUNING.awe in src/miracles/tuning.js). Good acts impress, evil acts scare; both count. The fast road. */
-  beliefGain: 0.038,
+  beliefGain: 0.044,
+  /** The same deed again soon counts for less, and the others of its kind a little less too: each deed adds 1
+   * to its own tiredness and `tiredSide` to that of the rest of its side (kind or cruel). A deed counts for
+   * 1 / (1 + tired * its tiredness), which halves every `tiredHalf` seconds. */
+  tired: 0.4, tiredSide: 0.35, tiredHalf: 80,
+  /** Tiredness from which their people shake their fists at a scare, and wave at a gift instead of kneeling. */
+  hardened: 1.2,
+  /** Tiles from which somebody of theirs sees a deed. One that nobody saw does not count. */
+  sight: 10,
+  /** Weight of a gift set down among them with the hand: for any gift, and for each unit in it, at most `max`. */
+  gift: { any: 0.12, unit: 0.0016, max: 0.45 },
   /** The slow road: belief a second while the player's town is the more splendid one, at its most once
    * it is better by the share splendourLead (from nothing to full in about 8 minutes). */
-  splendourPull: 0.0022,
+  splendourPull: 0.00195,
   splendourLead: 0.55,
+  /** Nobody admires a town they are afraid of: at its most fear takes this share of the slow road, once their
+   * tiredness of some scare has reached `fearFull`. */
+  fearDims: 0.6, fearFull: 1.2,
   /** Each of these equal parts of belief that fills sends a group of the rival's people over. */
   steps: 8,
   /** After the conversion, how often stray rival-owned villagers and buildings are claimed too. */

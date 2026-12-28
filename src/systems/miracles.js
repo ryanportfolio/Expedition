@@ -57,6 +57,7 @@ export function create(game) {
     return true;
   }
 
+  game.events.on('unseen', ({ x, y } = {}) => show.unseen(x, y));
   const orbs = createOrbs(game, { resolve: (miracle, x, y, z, force) => cast(miracle, x, y, { z, force }), show });
 
   return {

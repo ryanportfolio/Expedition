@@ -323,7 +323,7 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps()] : []),
+    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps()].filter((l) => !game.systems.rival?.snuffed(l.x, l.y)) : []),
     wild, life, motes,
     clear() { items.length = lampList.length = 0; mapHeight = null; job = null; wait = 0; wild.clear(); life.clear(); motes.clear(); },
     /** Once per sim tick. Lays the props out afresh when the buildings changed, looked at once a

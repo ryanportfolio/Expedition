@@ -45,14 +45,25 @@ export function createReactions(game, { scare, hurry = () => true }) {
   }
   const tell = (x, y, mood, count) => { if (count >= CROWD) events.emit('reaction', { x, y, mood, count }); };
 
+  /** Theirs who sleep within r of a miracle get up and come out to see. */
+  function rouse(x, y, r) {
+    const sim = game.systems.village?.sim;
+    for (const v of world.query({ kind: 'villager', x, y, r })) if (v.owner === 'rival' && v.inside && v.hp > 0) { sim.wake(v, 22); v.react = null; v.reactAt = undefined; }
+  }
+  /** Have the people of the other village seen too much of this lately? (src/systems/alignment.js) */
+  const jaded = (what) => !!what && !!game.systems.alignment?.jaded?.(what);
+
   /** Nobody only watches a kindness from afar: those farther off run in, take a place round the spot, and
    * kneel or dance there. */
-  function awe(x, y, r) {
+  function awe(x, y, r, what = null) {
     turn++;
-    const list = crowd(x, y, r + SEE + 3);
+    rouse(x, y, r + SEE);
+    const list = crowd(x, y, r + SEE + 3, 2), blase = jaded(what);
+    let hearts = 0;
     list.forEach((v, i) => {
       const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn), wait = 0.25 + d * RIPPLE + k * 0.25;
-      const joy = k < 0.3 ? 'heart' : k < 0.6 ? 'note' : k < 0.8 ? 'spark' : null;
+      if (blase && v.owner === 'rival') { feel(v, x, y, [['wave', 1.4, hearts++ < 2 || k < 0.2 ? 'heart' : null]], wait); return; } // very nice, again
+      const joy = k < 0.3 || (v.owner === 'rival' && hearts++ < 3) ? 'heart' : k < 0.6 ? 'note' : k < 0.8 ? 'spark' : null;
       const then = k < 0.45 ? [['kneel', 2.6, joy], ['cheer', 1, null]] : [['dance', 3.2, joy]];
       if (d <= 2.6 || v.migrant || v.carry) feel(v, x, y, [['point', 0.4, 'wonder'], ...then], wait);
       else {
@@ -65,14 +76,19 @@ export function createReactions(game, { scare, hurry = () => true }) {
   }
 
   /** `run`: those within r + 2 flee at once; false when the sim has already sent them running. */
-  function dread(x, y, r, run = true) {
+  function dread(x, y, r, run = true, what = null) {
     turn++;
+    rouse(x, y, r + SEE);
+    const hard = jaded(what);
     let n = 0;
     for (const v of world.query({ kind: 'villager', x, y, r: r + SEE })) {
       if (!free(v)) continue;
       const d = Math.hypot(v.x - x, v.y - y), k = pick(v.id, turn);
       n++;
-      if (d <= r + 2.5 || v.flee > 0) {
+      if (hard && v.owner === 'rival' && d > r * 0.7) { // not this again: they stand and shake their fists
+        v.flee = 0;
+        feel(v, x, y, [['angry', 2.2 + k, 'anger']], d * RIPPLE);
+      } else if (d <= r + 2.5 || v.flee > 0) {
         if (run && !(v.flee > 0)) { v.react = null; scare(v, x, y); }
         sign(v, k < 0.5 ? 'shouts' : k < 0.8 ? 'shout' : null, { life: 1.6, wait: k * 0.3 });
       } else if (time - (v.reactAt ?? -99) >= 1.5) feel(v, x, y, k < 0.4 ? [['point', 0.6, 'shout'], ['run', 0]] : [['cower', 1.8 + k, k < 0.75 ? 'shout' : null]], d * RIPPLE);
@@ -83,15 +99,16 @@ export function createReactions(game, { scare, hurry = () => true }) {
   events.on('miracle-cast', ({ miracle, x, y } = {}) => {
     const m = BY_ID.get(miracle);
     if (!m) return;
-    if (m.kind) awe(x, y, m.radius);
-    else if (miracle === 'fire') dread(x, y, m.radius);
+    if (m.kind) awe(x, y, m.radius, miracle);
+    else if (miracle === 'fire') dread(x, y, m.radius, true, 'fire');
     else if (miracle === 'meteor') { // they see it coming
       turn++;
       const list = crowd(x, y, m.radius + SEE, 0);
       for (const v of list) feel(v, x, y, [['point', 0.4 + pick(v.id, turn) * 0.3, 'shouts'], ['run', 0]], 0.2 + pick(v.id, turn + 9) * 0.25);
     }
   });
-  events.on('strike', ({ x, y, r = 1 } = {}) => dread(x, y, r, false));
+  events.on('strike', ({ x, y, r = 1, power = 1 } = {}) => dread(x, y, r, false, power > 1 ? 'meteor' : 'lightning'));
+  events.on('act', (p) => { if (p?.verb === 'gift') awe(p.x, p.y, 1.5, 'gift'); });
   events.on('bounty', ({ x, y, r } = {}) => {
     turn++;
     for (const v of crowd(x, y, r + 5, 1.5)) feel(v, x, y, [['cheer', 1.2 + pick(v.id, turn) * 0.8, pick(v.id, turn) < 0.6 ? 'heart' : 'note']], pick(v.id, turn + 3) * 0.4);

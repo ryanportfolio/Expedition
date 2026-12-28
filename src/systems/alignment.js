@@ -27,7 +27,10 @@
 // |weight| * beliefGain to game.state.belief (0..1), good acts as `impress`, evil acts as `scare` (game.state.beliefMix
 // totals). A player's town more splendid than the rival's (game.state.town) adds to belief slowly, as `impress`. Miracles count through the `act` they emit. An act with owner 'rival' (the hand killed one
 // of the rival's villagers) counts wherever it happens: the village hears of its dead. What is
-// won stays won: belief never falls by itself. A value written to game.state.belief by a scenario or
+// won stays won: belief never falls by itself. A deed counts only when somebody of theirs is near enough to
+// see it (tuning.sight; sleepers wake, src/village/react.js), inside the ring or out of it; one that nobody
+// saw emits `unseen { x, y }`. The same deed again soon counts for less (tuning.tired, state().tired), and
+// a pile the hand sets down gently among them is a gift. A value written to game.state.belief by a scenario or
 // debug panel is taken up as it is. Each step belief crosses sends a group of the rival's people over
 // (migrate in src/village/sim.js), glad or cowed after the larger total. When belief reaches 1 the village converts, once (the last of them set off a little later, src/voyage/feast.js): every rival
 // villager and building becomes the player's, game.state.won = true, game.state.wonHow is the
@@ -44,7 +47,7 @@
 // and no influence. The belief bar sits above the rival temple's sprite top (else above the ring
 // center) and is lifted further over any building sprite it would overlap, so it clears roofs.
 import { TUNING } from '../alignment/tuning.js';
-import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull } from '../alignment/model.js';
+import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull, freshness } from '../alignment/model.js';
 import { buildRing, drawRing } from '../alignment/ring.js';
 import { makeLut, alignmentStep } from '../art/lut.js';
 
@@ -86,6 +89,7 @@ export function create(game) {
   const belief = () => readNumber(st.belief, 0, 1);
   let known = belief(); // belief as this system last left it
   let reached = beliefStep(known, tuning.steps);
+  let tired = {}; // deed -> how tired their people are of it
   let finest = 0; // the most splendid the rival's town has been
   /** Takes up a value written to game.state.belief from outside. */
   const syncBelief = () => {
@@ -158,14 +162,34 @@ export function create(game) {
   /** A bigger village takes more convincing: on the islands after home a deed there counts for less. */
   const patience = () => (world.start?.rival?.pop ? Math.max(0.55, 18 / world.start.rival.pop) : 1);
 
+  /** How tired they are of deed `key` by now. */
+  const tiredOf = (key) => tired[key]?.n ?? 0;
+  function tire(key, side) {
+    tired[key] ??= { n: 0, side };
+    for (const [k, o] of Object.entries(tired)) if (k === key) o.n += 1; else if (o.side === side) o.n += tuning.tiredSide;
+    if (tired[key].n <= 1) { // a new deed: what they know of the others of its side counts a little
+      const most = Math.max(0, ...Object.entries(tired).filter(([k, o]) => k !== key && o.side === side).map(([, o]) => o.n - tuning.tiredSide));
+      tired[key].n += Math.min(1, most * tuning.tiredSide);
+    }
+  }
+  const watched = (x, y) => world.query({ kind: 'villager', x, y, r: tuning.sight }).some((v) => v.owner === 'rival' && !(v.hp <= 0) && !(v.dying > 0));
+
   function influence(p, weight) {
     if (converted) return;
     const r = ring();
-    if (!r || (p.owner !== 'rival' && !insideRing(r, p.x, p.y))) return;
+    if (!r || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+    const inside = insideRing(r, p.x, p.y);
+    if (p.owner !== 'rival' && p.verb === 'cast' && !watched(p.x, p.y)) {
+      if (Math.hypot(p.x - r.x, p.y - r.y) < r.r + 1.7 * tuning.sight) events.emit('unseen', { x: p.x, y: p.y, miracle: p.target });
+      return;
+    }
+    if (p.owner !== 'rival' && !inside && p.verb !== 'cast') return;
     // p.awe: how much of a show it was (src/miracles/effects.js): a temple brought down says more than a bang
-    const add = Math.abs(weight) * tuning.beliefGain * patience() * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
+    const key = p.verb === 'cast' || p.verb === 'gift' ? p.target : `${p.verb}:${p.target}`;
+    const add = Math.abs(weight) * tuning.beliefGain * patience() * freshness(tiredOf(key), tuning.tired) * (Number.isFinite(p.awe) && p.awe > 0 ? p.awe : 1);
     if (!(add > 0) || !Number.isFinite(add)) return;
     const how = weight > 0 ? 'impress' : 'scare', before = known;
+    tire(key, how);
     gain(add, how);
     if (known > before) events.emit('belief-gain', { x: p.x, y: p.y, amount: known - before, how });
   }
@@ -176,6 +200,15 @@ export function create(game) {
     if (weight === null) return;
     if (p.actor === 'player') { syncBank(); setBank(addAct(bank, weight, tuning.scale, tuning.headroom)); }
     if (p.actor === 'player' || p.actor === 'creature') influence(p, weight);
+  });
+
+  // A pile set down gently among them is a gift, once.
+  events.on('release', (p) => {
+    const e = p && !p.thrown && !p.shaken && !p.by ? world.get(p.entityId) : null, r = ring();
+    if (converted || !r || !e || !(e.amount > 0) || e.gift || !insideRing(r, p.x, p.y) || !watched(p.x, p.y)) return;
+    const G = tuning.gift;
+    e.gift = true;
+    events.emit('act', { actor: 'player', verb: 'gift', target: 'gift', weight: Math.min(G.max, G.any + e.amount * G.unit), x: p.x, y: p.y });
   });
 
   // After the conversion a building placed as 'rival' (a village sim without the record above, or a
@@ -197,6 +230,7 @@ export function create(game) {
       won: st.won === true,
       wonHow: st.wonHow ?? null,
       ring: ring(),
+      tired: Object.fromEntries(Object.entries(tired).map(([k, o]) => [k, o.n])),
     };
   }
 
@@ -205,13 +239,24 @@ export function create(game) {
     state,
     ring,
     get converted() { return converted; },
-    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest }),
+    /** Adds to belief from elsewhere (the other god was made a fool of, src/rival/). It never wins the village by itself. */
+    nudge(amount, how, x, y) {
+      syncBelief();
+      const add = Math.min(amount, 0.98 - known);
+      if (converted || !(add > 0) || !ring()) return;
+      gain(add, how);
+      events.emit('belief-gain', { x, y, amount: add, how });
+    },
+    /** True when their people have had enough of this deed for now. */
+    jaded: (key) => tiredOf(key) >= tuning.hardened,
+    save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest, tired }),
     /** Takes save()'s state back. With null it starts afresh from what game.state holds. */
     load(s) {
       ({ display, lutTimer, converted, sweepT, bank, known, reached, finest } = s ?? {
         display: alignmentStep(st.alignment), lutTimer: tuning.lutStepTime, converted: false, sweepT: 0, bank: alignment(), known: belief(),
         reached: beliefStep(belief(), tuning.steps), finest: 0,
       });
+      tired = s?.tired ?? {};
       ringCache = null;
     },
 
@@ -227,15 +272,18 @@ export function create(game) {
         if (sweepT >= tuning.sweepInterval) { sweepT = 0; claimRival(); }
         return;
       }
+      for (const k of Object.keys(tired)) if ((tired[k].n *= Math.pow(0.5, dt / tuning.tiredHalf)) < 0.02) delete tired[k];
       syncBelief();
       const b = known;
       if (st.belief !== b) st.belief = b; // a corrupt value, read as a number
       mix(); // repairs a corrupt beliefMix
       if (b >= 1 && ring()) { convert(); return; } // belief written to state directly
+      let afraid = 0;
+      for (const o of Object.values(tired)) if (o.side === 'scare' && o.n > afraid) afraid = o.n;
       const town = game.systems.village?.ready ? st.town : null;
       // Against the best their town has been: burning it down is feared, not admired.
       if (town) finest = Math.max(finest, town.rivalSplendour ?? 0);
-      const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) : 0;
+      const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) * (1 - tuning.fearDims * Math.min(1, afraid / tuning.fearFull)) : 0;
       if (pull > 0) gain(pull * dt, 'impress'); // what is won stays won
     },
 

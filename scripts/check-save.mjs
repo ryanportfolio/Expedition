@@ -58,7 +58,7 @@ for (const [seed, warm] of [[1, 30], [2, 200], [5, 420]]) {
   const house = buildings(a).find((b) => b.type === 'house' && b.stage === 'done');
   M.cast('fire', house.x, house.y, { free: true });
   M.cast('rain', site.x + 8, site.y, { free: true });
-  a.state.belief = 0.3;
+  a.state.belief = 0.35;
   a.events.emit('act', { actor: 'player', verb: 'cast', target: 'heal', weight: 1, x: world.sites.rival.x, y: world.sites.rival.y });
   a.events.emit('act', { actor: 'player', verb: 'cast', target: 'heal', weight: 1, x: world.sites.rival.x, y: world.sites.rival.y });
   run(a, 4);
