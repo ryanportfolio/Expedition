@@ -67,7 +67,7 @@ const WANT = { homes: ['More beds!', 'house'], food: ['More food!', 'field'], fu
 /** Sizes of the player's town worth stopping for. */
 const SIZES = [[20, 'A village', 'Twenty people call you their god.'], [35, 'A big village', 'Smoke from every chimney.'], [50, 'A town', 'Fifty people. They argue about parking carts.'], [75, 'A proud town', 'Travellers slow down to look.'], [100, 'A city', 'One hundred people, one god.']];
 const JOB = { farmer: 'Farmer', forester: 'Forester', miner: 'Miner', builder: 'Builder', worshipper: 'Worshipper', breeder: 'Parent', idle: 'Villager' };
-const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering' };
+const DOING = { eat: 'eating', throw: 'throwing', smash: 'smashing', haul: 'carrying', water: 'watering', play: 'playing with', sleep: 'sleeping', poop: 'fertilising', idle: 'resting', wander: 'wandering', build: 'putting up' };
 const THING = { grain: 'grain', villager: 'villagers', tree: 'trees', rock: 'rocks', wood: 'wood', field: 'fields', building: 'buildings' };
 /** What a villager says yes to when the hand sets them down by a workplace: the job stays until shaken off. */
 const NEW_JOB = { farmer: 'A new farmer', forester: 'A new woodcutter', miner: 'A new miner', builder: 'A new builder', worshipper: 'A new believer', breeder: 'A new parent' };

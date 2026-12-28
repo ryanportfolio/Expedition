@@ -62,10 +62,11 @@ export const RAMPS = Object.freeze([
     ['#141c48', '#1f2f6e', '#2b4796', '#3b65b8', '#5486d2', '#78a5e2', '#a3c4ee', '#cfe1f8'],
     ['#1e0008', '#350813', '#52111b', '#711c21', '#8b3029', '#9c4d3c', '#a66b58', '#b6856f']),
   neutral('cloth-rival', ['#04191e', '#142f33', '#244749', '#35605f', '#4d7974', '#6d9288', '#91a99f', '#b1c3b8']),
-  // Creature (21): cracked slate. Good: cool slate grey. Evil: darker, near-black stone.
+  // The giant's stone. Good: field stone, dusky violet in shade to warm cream where the evening sun
+  // lands. Evil: soot-stained basalt, still light enough on top to keep its shape against scorched land.
   shifting('creature-hide',
-    ['#090b12', '#1a1d25', '#2c313b', '#3f4752', '#535e69', '#6a757e', '#848d92', '#9ea6a9'],
-    ['#05060b', '#101217', '#1c1f25', '#292c33', '#373b42', '#454a50', '#55595f', '#65696f']),
+    ['#1c1722', '#39313d', '#594c53', '#7b6b69', '#9e8c80', '#c0ac94', '#dfcba9', '#f7e8c6'],
+    ['#07060b', '#1a181f', '#2e2b32', '#434046', '#59555a', '#706b6e', '#888282', '#a19a97']),
   // Creature seams and chest light (21). Good: soft amber ember. Evil: hot red-orange.
   shifting('creature-accent',
     ['#3f1000', '#5d290a', '#80410b', '#a35c07', '#c07d21', '#d1a35b', '#dfc89b', '#f6ebc9'],

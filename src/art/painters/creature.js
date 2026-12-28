@@ -1,810 +1,521 @@
-// Creature painter: the slate giant (spec "Creature design (v3)", user direction v4). An original
-// gaunt humanoid giant of heavy stone: tall and stooped with the hood forward of the hips, long
-// arms whose fingertips hang below mid-thigh, and real stone mass. The torso is the heaviest part:
-// a stone collar of three slabs (a boulder over each shoulder joint and a yoke between them that
-// the hood sits low in) stacked on a broad chest of chipped boulder slabs, narrowing to a stone
-// waist. Every limb is a stack of
-// irregular chipped boulders (each its own length, width, shift and tone; chip notches along the
-// outline; hairline cracks; a darker inner face), tapering from the shoulder or hip to a narrow
-// wrist or ankle, and the left and right limbs are cut differently. Joints are two stones meeting
-// at an angle with a dark gap; roots wrap diagonally across joints and slabs (never a band), moss
-// sits in the crevices. Heavy blunt stone hands with two or three thick finger lumps (no claws).
-// The hood hollow is pure shadow (no eyes, no mouth). Ember light (`creature-accent`: soft amber
-// when good, hot red when evil, through the LUT only) shows only in the chest and joint seams.
+// Creature painter: the giant, a hill that got up one morning. A few big shapes that read at any zoom:
+// a round boulder of a body, a wide head with two lit eyes, long arms ending in heavy fists, short
+// thick legs. Moss lies over its head and shoulders, and one sprout grows from its crown: it stands up
+// when the giant is pleased and hangs when it is not. Kind (`lean` 1): thick moss, flowers, a sprout in
+// bloom. Cruel (-1): bare stone, glowing cracks, a burnt twig.
 //
-//   creature { pose, frame, facing: 'se'|'sw'|'ne'|'nw', lean: -1|0|1 }
-//   creature { pose, ph, facing, lean, dir?, to?, toPh?, toDir?, mix?, arms?, armsPh?, bare? }
-//            the in-between form, chosen by the presence of `ph` (see sampleOpts below)
-//   dung     {}  (item: the creature's droppings, fertilises fields)
+//   creature { pose, ph | frame, facing: 'se'|'sw'|'ne'|'nw', lean: -1|0|1, size: 0|1|2,
+//              look: [x, y], blink, night, dir?, to?, toPh?, toDir?, mix?, arms?, armsPh?, bare? }
+//   dung     {}                          what it leaves behind; feeds fields
+//   giant-bed { lean }                   the nest of straw and moss it sleeps in
+//   giant-note { kind }  what floats by its head: 'want' (hollow heart: it hopes for a stroke), 'heart', 'frown',
+//              'up', 'down', 'spark' when it is taught, 'grow'
 //
-// Anchors and the `contact` field: every creature sprite carries `contact: 'feet' | 'seat'` next
-// to { w, h, ax, ay, data }. 'feet' (standing, walking, crouching poses): the anchor sits on the
-// sole row, midway between the two feet. 'seat' (`sleep`, sitting slumped on the ground): the
-// anchor sits where the pelvis touches the ground, and the feet stick out forward of it. The
-// creature system can read `sprite.contact` (or CREATURE_CONTACT[pose]) to place a seated body by
-// its seat rather than its feet. In both cases the anchor row is the lowest body row.
+//   ph      position in the pose, 0 to CREATURE_FRAMES[pose], fractional (`frame` is the same, whole)
+//   night   eyes and cracks shine like lit windows
+//   size    how far it has grown; look: where the eyes point, each -1, 0 or 1
+//   dir     walking poses: screen heading. 'a' along a tile axis (2:1, default), 'h' level, 'v' up or down
+//   to, toPh, toDir, mix   blend from pose at ph (mix 0) to `to` at toPh (mix 1)
+//   arms, armsPh           arms and face of another pose over these legs (petted while walking)
+//   bare    leave out what the hands hold
+// Every distinct set of options is one more sprite in the registry's cache, so callers round ph and mix.
 //
-// Every pose frame is a set of rig targets (pelvis offset, stoop, head nod, hand and ankle
-// positions); two-bone IK places elbows and knees with fixed bone lengths, so the body keeps its
-// proportions in every pose. `se` is drawn front three-quarter, `ne` back three-quarter; `sw` and
-// `nw` are their mirrors. `lean` changes shape details only: +1 fuller moss and a few pale blooms;
-// -1 withered moss, wider cracks, charred root ends.
-
+// The anchor sits on the ground row midway between the feet (`contact` 'feet'), or under the body when
+// it lies curled up asleep ('seat'). `se` shows the face, `ne` the back; `sw` and `nw` are mirrors.
 import { idx } from '../palette.js';
 import { createSprite, mirror } from '../sprite.js';
-import {
-  W, H, OX, OY, HIDE, ACC, BARK, MOSS, INK, add, sub, mul, len, unit, perp, dot, litSide, hash, ik,
-  newCanvas, put, deco, plate, inPoly, slabs, rootWrap, tuft, bloom, seam, polyline, rimOver, snapshot, chipEdges,
-} from './creature-body.js';
+import { W, H, OX, OY, STONE, GLOW, lerp, add, reach, newCanvas, put, mark, ownerAt, boulder, limb, stroke, ring } from './creature-body.js';
 
 export const CREATURE_FRAMES = Object.freeze({
-  idle: 4, walk: 8, eat: 5, throw: 5, smash: 5, haul: 6, water: 4, play: 6, sleep: 3, poop: 3, weak: 6, happy: 4, hurt: 3,
+  idle: 4, walk: 8, eat: 5, throw: 5, smash: 5, haul: 8, water: 4, play: 6, sleep: 4, poop: 3, weak: 8, happy: 4, hurt: 3,
+  think: 4, ask: 4, offer: 4, wave: 4, scratch: 4, watch: 8, build: 4, uproot: 4, stomp: 4, dance: 8, load: 2, grump: 4, stretch: 4,
 });
-/** Ground contact per pose (see the header): where the anchor sits. */
 export const CREATURE_CONTACT = Object.freeze(Object.fromEntries(Object.keys(CREATURE_FRAMES).map((p) => [p, p === 'sleep' ? 'seat' : 'feet'])));
+/** How big it is drawn at each size. It is born small and grows with good work. */
+export const CREATURE_SIZES = Object.freeze([0.82, 0.92, 1.03]);
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
-
-// ---- body measurements (px): about 77 px tall standing, legs nearly half of it.
-const PELVIS_Y = -39, SPINE = 20, UPPER = 16, FORE = 15, THIGH = 17, SHIN = 18, ANKLE_Y = -4;
-// Limb widths in px (full width at the start and end of each bone). Side B (the creature's left)
-// is cut a little differently from side A so the two sides never mirror each other.
-// Side B's forearm starts wider (8.32): at 7.4 its seam pinch and chip bites left the stretch
-// next to the elbow at a median 5 px on final pixels; now it reads 6-7 px there, like side A.
-// Its wrist end (4.68) and side A's ankle end (4.6) are trimmed so, with the offset limb boulders
-// (slabs `uneven`), no screen row at the wrist / ankle reads over 5 px.
-const LIMB_W = {
-  A: { upper: [7.4, 6.8], fore: [7, 4.8], thigh: [8.4, 7.6], shin: [7.4, 4.6] },
-  B: { upper: [7.2, 7], fore: [8.32, 4.68], thigh: [8.2, 7.8], shin: [7.2, 4.6] },
-};
-// Heavy blunt hands: finger lumps [width, length] from the hand's dark edge to its lit edge.
-const FINGERS = { A: [[2, 2], [2, 3], [3, 3]], B: [[3, 3], [3, 2]] };
-const PALM = 4;
-// Part ids (pixel owners). A = the creature's right side (screen-left in se), B = its left.
-export const PART = Object.freeze({
-  upperA: 1, foreA: 2, handA: 3, upperB: 4, foreB: 5, handB: 6,
-  thighA: 7, shinA: 8, footA: 9, thighB: 10, shinB: 11, footB: 12,
-  pelvis: 13, spine: 14, chest: 15, hood: 16, prop: 17, collar: 18,
-});
-const P_ = PART;
-const ARM = { A: [P_.upperA, P_.foreA, P_.handA], B: [P_.upperB, P_.foreB, P_.handB] };
-const LEG = { A: [P_.thighA, P_.shinA, P_.footA], B: [P_.thighB, P_.shinB, P_.footB] };
-
-// ---- poses: (f, n) -> rig targets in `se` terms (+x = forward, y up negative)
-const BASE = {
-  root: [0, 0], lean: 0.3, nod: 0.5, hA: 'rest', hB: 'rest', fA: [-5, ANKLE_Y], fB: [6, ANKLE_Y],
-  poleA: [-1, 0.2], poleB: [-1, 0.2], kpA: [0.6, 0], kpB: [0.6, 0], glow: 5, prop: null, farOver: false, bloom: false,
-};
 const TAU = Math.PI * 2;
+const sizeOf = (s) => CREATURE_SIZES[Math.max(0, Math.min(2, Math.round(Number(s) || 0)))];
 
-/**
- * Walking legs and arm swing shared by walk, haul and weak: a slow, heavy stride. The body sinks
- * `sink` px on the contact frames (both feet down, legs spread: frame 0 and n/2) and rises at
- * the passing frames; the swing foot lifts low and plants early.
- */
-function stride(f, n, { reach = 6, lift = 3, sink = 2, armSwing = 4 } = {}) {
-  const ph = (f / n) * TAU, c = Math.cos(ph);
-  const leg = (phase, base) => [base + reach * Math.cos(phase), ANKLE_Y - Math.max(0, -Math.sin(phase) - 0.25) * lift * 1.33];
-  return {
-    root: [0, sink * c * c - 0.4],
-    fA: leg(ph, -2), fB: leg(ph + Math.PI, 3),
-    hA: [-12 - armSwing * c, -27], hB: [15 + armSwing * c, -27],
-  };
-}
+// ---- measurements, in px at scale 1 (about 76 px from soles to crown)
+const BODY = { y: -34, rx: 20, ry: 18.5 }, HEAD = { up: 28, rx: 16.5, ry: 13.5 };
+const SHOULDER = { x: 17.5, y: -8 }, UPPER = 14, FORE = 13, HIP = { x: 9, y: 12 };
+const ID = { legA: 1, legB: 2, footA: 3, footB: 4, body: 5, head: 6, armA: 7, armB: 8, handA: 9, handB: 10, prop: 11, sprout: 12, air: 64 };
 
-const POSES = {
-  idle(f) {
-    const dy = [0, -1, -1, 0][f]; // slow breathing sway
-    return { root: [0, dy * 0.6], lean: 0.3 - 0.03 * dy, nod: f === 2 ? 1.1 : 0.5 };
+// ---- poses: rig targets in `se` terms (+x forward, up negative). Hands: rA / rB are measured from the
+// shoulder, hA / hB from the ground.
+const BASE = {
+  root: [0, 0], lean: 0.06, head: [0, 0], tilt: 0, rA: [-8, 24], rB: [7, 24], hA: null, hB: null, fA: [-10, 0], fB: [10, 0],
+  poleA: [-1, 0.2], poleB: [1, 0.2], eyes: 'open', mouth: 'calm', brow: 0, sprout: 0.6, front: '', prop: null, k: 0, look: null, blush: false, seat: false,
+};
+const wave = (ph, n, off = 0) => Math.sin(((ph / n) + off) * TAU);
+
+const LOOPS = {
+  idle(p) { const b = 0.5 - 0.5 * wave(p, 4, 0.25); return { root: [0, 0.8 - 1.6 * b], head: [0, -0.6 * b], rA: [-8 - b, 24], rB: [7 + b, 24], mouth: 'smile' }; },
+  // chin on fist, looking at what it means to do
+  think(p) { return { head: [2, 1], tilt: 0.1, hB: [15, -46], poleB: [0.3, 1], front: 'B', mouth: 'flat', brow: 1, sprout: 0.5 + 0.4 * wave(p, 4), look: [1, 0], rA: [-2, 21] }; },
+  // stoops with its hands on its knees and holds out its head, eyes up, sprout wagging: was that good?
+  ask(p) { const b = Math.abs(wave(p, 4)); return { root: [-2, 7 - b], lean: 0.34, head: [3, 6 - b], tilt: 0.12 + 0.05 * wave(p, 4), hA: [-10, -15], hB: [19, -16], poleA: [-1, -0.3], poleB: [1, -0.3], front: 'AB', eyes: 'wide', look: [0, -1], mouth: 'smile', sprout: 0.55 + 0.45 * wave(p, 1), fA: [-13, 0], fB: [10, 0] }; },
+  // the hand is close: shuts its eyes and pushes its head into it
+  offer(p) { const b = wave(p, 4); return { root: [0, 8], lean: 0.42, head: [5 + b, 4 - 1.2 * Math.abs(b)], tilt: 0.2 + 0.09 * b, hA: [-8, -14], hB: [21, -15], poleA: [-1, -0.3], poleB: [1, -0.3], front: 'AB', eyes: 'glad', mouth: 'smile', sprout: 0.5 + 0.5 * wave(p, 1), blush: true, fA: [-13, 0], fB: [10, 0] }; },
+  wave(p) { return { lean: -0.04, tilt: 0.1, hB: [30 + 5 * wave(p, 2), -66 + 1.5 * wave(p, 1)], poleB: [1, 0.4], eyes: 'glad', mouth: 'grin', sprout: 1, blush: true }; },
+  scratch(p) { return { head: [-1, 0], tilt: -0.14, hA: [-16 + 2 * wave(p, 1), -63 + 1.5 * wave(p, 1, 0.25)], poleA: [-1, 0.2], front: 'A', eyes: 'half', mouth: 'flat', sprout: 0.4 + 0.4 * wave(p, 1) }; },
+  // a butterfly dances round it and settles on its raised fist
+  watch(p) {
+    const near = p > 4 && p < 7, x = near ? 26 : 22 + 12 * wave(p, 4), y = near ? -56 : -66 - 7 * wave(p, 2.66);
+    return { hB: [26, near || p > 3 ? -47 : -30], poleB: [1, 0.5], tilt: near ? 0.1 : -0.05, eyes: near ? 'wide' : 'open', mouth: near ? 'o' : 'smile', look: [1, near ? 0 : -1], fly: [x, y, p], sprout: 0.9 };
   },
-  walk(f, n) {
-    return { ...stride(f, n), lean: 0.3, nod: 1 };
+  stretch(p) { const u = Math.sin((p / 4) * Math.PI); return { root: [0, -1.5 * u], lean: -0.1 * u, head: [0, -u], hA: [-24 - 4 * u, -40 - 30 * u], hB: [24 + 4 * u, -40 - 32 * u], poleA: [-1, 0], poleB: [1, 0], eyes: u > 0.4 ? 'shut' : 'half', mouth: u > 0.4 ? 'o' : 'flat', sprout: 1 }; },
+  // arms folded, foot tapping: what it does with its spare time when raised cruel
+  grump(p) { return { head: [0, 1], hA: [8, -35], hB: [-7, -31], poleA: [-1, 1], poleB: [1, 1], front: 'AB', eyes: 'half', mouth: 'frown', brow: 2, sprout: 0.2, fB: [11, Math.min(0, -2.5 * wave(p, 2))] }; },
+  sleep(p) { const b = 0.5 - 0.5 * wave(p, 4, 0.25); return { seat: true, root: [-4, 11 - b * 1.2], lean: 0.35, head: [12, 27 - b * 0.5], tilt: 0.3, hA: [13, -9], hB: [24, -10], poleA: [-1, 1], poleB: [1, -0.5], front: 'A', fA: [-15, 0], fB: [2, 0], eyes: 'shut', mouth: 'smile', sprout: 0.1 + 0.2 * b, z: p }; },
+  water(p) { const s = wave(p, 4); return { lean: 0.14, head: [2, 1.5], tilt: 0.1, hA: [-24, -31], poleA: [-1, -0.2], hB: [31, -38 + s], poleB: [0.4, 1], front: 'B', prop: 'pot', k: p, look: [1, 1], mouth: 'smile' }; },
+  // fists on the site, one after the other
+  build(p) {
+    // 0 down on the work, 1 raised high
+    const blow = (q) => { q = ((q % 4) + 4) % 4; return q < 2 ? lerp(0.3, 1, Math.sin((q / 2) * Math.PI / 2)) : q < 2.4 ? 1 - ((q - 2) / 0.4) ** 2 : lerp(0, 0.3, (q - 2.4) / 1.6); };
+    const a = blow(p), b = blow(p + 2);
+    return { root: [2, 1 + (Math.min(a, b) < 0.15 ? 1.5 : 0)], lean: 0.2, head: [2, 1], tilt: 0.08, hA: [lerp(7, -19, a), lerp(-19, -68, a)], hB: [lerp(34, 27, b), lerp(-16, -70, b)], poleA: [-1, 0.2], poleB: [1, 0], front: a < 0.6 ? 'A' : '', look: [1, 1], mouth: 'flat', brow: 1, fA: [-12, 0], fB: [10, 0] };
   },
-  eat(f) {
-    const K = [
-      { root: [1, 5], lean: 0.4, nod: 1, hB: [17, -10], prop: 'food' },
-      { root: [1, 2], lean: 0.22, nod: 0, hB: [17, -34], prop: 'food' },
-      { lean: 0.12, nod: 0, hB: [13, -52], prop: 'food', farOver: true },
-      { lean: 0.16, nod: 1.5, hB: [9, -60], farOver: true, glow: 6 },
-      { lean: 0.12, nod: 0.5, hB: [15, -42], farOver: true },
-    ];
-    return K[f];
+  play(p) { const s = wave(p, 6); return { root: [0, -1], tilt: 0.08 * s, hA: [-18, -48 - 9 * s], hB: [22, -48 + 9 * s], front: 'AB', eyes: 'glad', mouth: 'grin', prop: 'ball', k: p, sprout: 1, blush: true }; },
+  dance(p) {
+    const s = wave(p, 4), up = Math.abs(wave(p, 4)), side = p < 4 ? 1 : -1;
+    return { root: [3 * s, -2.5 * up], lean: 0.1 * s, tilt: -0.14 * s, hA: [-27 + 3 * s, side > 0 ? -64 : -34], hB: [28 + 3 * s, side > 0 ? -34 : -64], poleA: [-1, 0.4], poleB: [1, 0.4], fA: [-10, s > 0.2 ? -5 * s : 0], fB: [10, s < -0.2 ? 5 * s : 0], eyes: 'glad', mouth: 'grin', sprout: 0.6 + 0.4 * s, blush: true };
   },
-  throw(f) {
-    const K = [
-      { root: [-1, 1], lean: -0.05, hA: [-16, -46], hB: [17, -30], poleA: [0, 1] },
-      { root: [-2, 0], lean: -0.2, hA: [-13, -70], hB: [19, -34], poleA: [-1, -0.2] },
-      { root: [0, 0], lean: 0.02, hA: [0, -82], hB: [17, -30], poleA: [-1, 0] },
-      { root: [2, 1], lean: 0.28, hA: [18, -62], hB: [7, -32], poleA: [0, -1], prop: 'flying' },
-      { root: [3, 2], lean: 0.38, hA: [20, -36], hB: [2, -26], poleA: [-0.3, -1] },
-    ];
-    return { fA: [-8, ANKLE_Y], fB: [8, ANKLE_Y], prop: f < 3 ? 'rock' : null, ...K[f] };
-  },
-  smash(f) {
-    const K = [
-      { root: [0, 0], lean: -0.12, hA: [-3, -80], hB: [3, -80], pole: [-1, 0] },
-      { root: [-1, -1], lean: -0.25, hA: [-6, -84], hB: [0, -84], pole: [-1, 0.2] },
-      { root: [1, 3], lean: 0.25, hA: [13, -60], hB: [17, -60], pole: [-1, -0.4] },
-      { root: [2, 10], lean: 0.62, hA: [19, -6], hB: [23, -6], pole: [-0.2, -1], prop: 'impact' },
-      { root: [2, 8], lean: 0.52, hA: [18, -10], hB: [22, -10], pole: [-0.2, -1] },
-    ];
-    const k = K[f];
-    return { fA: [-8, ANKLE_Y], fB: [8, ANKLE_Y], poleA: k.pole, poleB: k.pole, ...k };
-  },
-  haul(f, n) {
-    const s = stride(f, n, { reach: 5, lift: 2.5, sink: 2, armSwing: 3 });
-    return { ...s, lean: 0.26, nod: 1, hB: [6, -64], poleB: [0.2, 1], prop: 'logs' };
-  },
-  water(f) {
-    const tilt = [0, 1, 2, 1][f];
-    return {
-      lean: 0.22, nod: 1, hA: [6 + tilt, -40 + tilt], hB: [12 + tilt, -40 + tilt], poleA: [-1, 0.6], poleB: [-1, 0.6],
-      prop: 'water', farOver: true, drip: f,
-    };
-  },
-  play(f) {
-    const hand = [[17, -32], [17, -45], [16, -38], [16, -36], [16, -38], [17, -42]][f];
-    const pebble = [null, [18, -53], [18, -63], [18, -69], [18, -61], [17, -51]][f];
-    return { lean: 0.08, nod: f >= 2 && f <= 3 ? -1.5 : -0.5, hB: hand, pebble, prop: 'pebble' };
-  },
-  sleep(f) {
-    const dy = [0, -1, 0][f];
-    return {
-      // Breathing moves the back; the seat stays on the ground.
-      root: [-4, 33], lean: 0.5 - dy * 0.05, nod: 3, fA: [16, ANKLE_Y], fB: [21, ANKLE_Y], kpA: [0.2, -1], kpB: [0.2, -1],
-      hA: [5, -12 + dy], hB: [14, -13 + dy], poleA: [-1, 0], poleB: [-1, 0], glow: 2, seat: true,
-    };
-  },
-  poop(f) {
-    const dy = [0, 1, 0][f];
-    return {
-      root: [-1, 13 + dy], lean: 0.34, nod: 1 + dy, fA: [-7, ANKLE_Y], fB: [7, ANKLE_Y], kpA: [1, -0.2], kpB: [1, -0.2],
-      hA: [3, -22 + dy], hB: [13, -21 + dy], poleA: [-1, 0], poleB: [-1, 0],
-    };
-  },
-  weak(f, n) {
-    const s = stride(f, n, { reach: 3.5, lift: 1, sink: 1, armSwing: 2 });
-    return { ...s, root: [s.root[0], s.root[1] + 3], lean: 0.45, nod: 3, hA: [s.hA[0] + 4, -16], hB: [s.hB[0] + 2, -16], glow: 3 };
-  },
-  happy(f) {
-    const dy = [0, -2, -1, 0][f];
-    return {
-      root: [0, dy], lean: -0.04, nod: -1, hA: [-22, -62 + dy * 2], hB: [23, -66 + dy * 2], poleA: [0, 1], poleB: [0, 1],
-      glow: 7, bloom: true,
-    };
-  },
-  hurt(f) {
-    const K = [
-      { root: [-3, 1], lean: -0.32, nod: -1, hA: [4, -66], hB: [19, -50], poleA: [0, 1], glow: 7 },
-      { root: [-2, 1], lean: -0.22, nod: 1, hA: [1, -60], hB: [17, -40], poleA: [0, 1], glow: 6 },
-      { root: [-1, 0], lean: 0, nod: 1, glow: 5 },
-    ];
-    return { fA: [-8, ANKLE_Y], fB: [6, ANKLE_Y], ...K[f] };
-  },
+  happy(p) { const u = Math.abs(wave(p, 4)); return { root: [0, -2.5 * u], lean: -0.05, head: [0, -1 - u], tilt: 0.1 * wave(p, 4), hA: [-22, -48 - 7 * u], hB: [24, -48 - 7 * u], poleA: [-1, 0.6], poleB: [1, 0.6], eyes: 'glad', mouth: 'grin', sprout: 1, blush: true }; },
+  poop(p) { const d = 0.5 + 0.5 * wave(p, 3); return { root: [-2, 11 + d], lean: 0.12, hA: [-13, -20], hB: [16, -20], front: 'AB', eyes: 'shut', mouth: 'flat', brow: 1, sprout: 0.4 + 0.4 * d, fA: [-13, 0], fB: [12, 0] }; },
 };
 
-// ---- in-between poses (opts with `ph`; the plain { pose, frame } sprites never come through here)
-//   ph      position on the pose's keyframes, fractional, wraps at the pose's frame count
-//           (walking poses: 0..8 is one stride cycle)
-//   dir     walking poses: screen heading. 'a' along a tile axis (2:1 slope, default), 'h' level, 'v' up or down
-//   to, toPh, toDir, mix   blend from pose at ph (mix 0) to `to` at toPh (mix 1)
-//   arms, armsPh           arms, nod and glow of another pose over these legs (petted while walking)
-//   bare    leave the hand prop out
-// The caller quantises ph and mix: every distinct value is one more sprite in the registry's cache.
-const PLANTED = 0.6; // share of a stride cycle each foot spends on the ground
-const CYCLE = 8; // ph per stride cycle, the same for every walking pose
-const FOOT_A = -1.5, FOOT_B = 2.5;
+// One-shot poses: keyframes the caller plays through once.
+const KEYS = {
+  eat: [
+    { lean: 0.3, root: [2, 4], hB: [30, -14], poleB: [1, -0.5], prop: 'leaves', look: [1, 1], mouth: 'calm' },
+    { lean: 0.1, hB: [27, -38], front: 'B', prop: 'leaves', mouth: 'o', look: [1, 0] },
+    { hB: [17, -50], poleB: [1, 0.8], front: 'B', prop: 'leaves', mouth: 'grin' },
+    { hB: [16, -47], poleB: [1, 0.8], front: 'B', eyes: 'shut', mouth: 'munch', sprout: 0.9 },
+    { hB: [14, -30], front: 'B', eyes: 'glad', mouth: 'munch', sprout: 1 },
+  ],
+  throw: [
+    { lean: -0.05, hA: [-24, -46], hB: [22, -34], prop: 'stone', look: [1, 0] },
+    { root: [-2, 1], lean: -0.2, hA: [-26, -66], hB: [26, -42], prop: 'stone', look: [1, -1], mouth: 'flat' },
+    { lean: 0, hA: [-6, -78], hB: [24, -36], prop: 'stone', look: [1, -1], mouth: 'flat' },
+    { root: [3, 1], lean: 0.22, hA: [28, -56], front: 'A', hB: [12, -28], look: [1, -1], mouth: 'o' },
+    { root: [4, 2], lean: 0.28, hA: [26, -28], front: 'A', look: [1, 0], mouth: 'smile' },
+  ].map((k) => ({ fA: [-12, 0], fB: [11, 0], ...k })),
+  smash: [
+    { lean: -0.12, hA: [-16, -72], hB: [16, -74], brow: 2, mouth: 'frown' },
+    { root: [-1, -1], lean: -0.2, hA: [-14, -78], hB: [12, -80], brow: 2, mouth: 'o' },
+    { root: [2, 3], lean: 0.2, hA: [18, -52], hB: [30, -52], front: 'AB', brow: 2, mouth: 'o' },
+    { root: [4, 9], lean: 0.42, hA: [22, -8], hB: [34, -8], poleA: [0, -1], poleB: [1, -1], front: 'AB', brow: 2, mouth: 'frown', eyes: 'shut' },
+    { root: [3, 7], lean: 0.36, hA: [22, -12], hB: [32, -12], front: 'AB', brow: 2, mouth: 'frown' },
+  ].map((k) => ({ fA: [-12, 0], fB: [11, 0], ...k })),
+  // wraps both arms round a trunk, heaves, and has it
+  uproot: [
+    { root: [3, 5], lean: 0.24, head: [2, 2], hA: [9, -22], hB: [33, -26], front: 'AB', look: [1, 0], mouth: 'flat' },
+    { root: [0, 7], lean: 0.1, tilt: -0.1, hA: [8, -21], hB: [32, -25], front: 'AB', eyes: 'shut', mouth: 'flat', brow: 1, sprout: 0.3 },
+    { root: [-3, 4], lean: -0.14, tilt: -0.16, hA: [6, -25], hB: [29, -29], front: 'AB', eyes: 'shut', mouth: 'grit', brow: 2, sprout: 0.9 },
+    { root: [-2, 0], lean: -0.1, hA: [6, -36], hB: [26, -44], front: 'AB', eyes: 'wide', mouth: 'grin', sprout: 1 },
+  ].map((k) => ({ fA: [-13, 0], fB: [10, 0], poleA: [-1, 1], poleB: [1, 1], ...k })),
+  // a foot raised high and brought down flat
+  stomp: [
+    { root: [-3, 0], lean: -0.06, hA: [-28, -44], hB: [26, -46], fB: [16, -14], look: [1, 1], brow: 1, mouth: 'flat' },
+    { root: [-4, -1], lean: -0.1, hA: [-29, -52], hB: [26, -54], fB: [18, -19], look: [1, 1], brow: 1, mouth: 'o' },
+    { root: [2, 3], lean: 0.14, hA: [-26, -28], hB: [28, -26], fB: [17, 0], look: [1, 1], brow: 1, mouth: 'grit' },
+    { root: [1, 1], lean: 0.08, fB: [16, 0], look: [1, 1], mouth: 'smile' },
+  ],
+  hurt: [
+    { root: [-3, 1], lean: -0.14, head: [-1, 0], hA: [-4, -58], hB: [18, -56], front: 'AB', eyes: 'shut', mouth: 'o', sprout: 0 },
+    { root: [-1, 3], lean: 0.14, head: [1, 4], tilt: 0.12, hA: [0, -26], hB: [9, -25], front: 'AB', eyes: 'sad', mouth: 'frown', look: [0, 1], sprout: -0.6 },
+    { root: [0, 3], lean: 0.16, head: [1, 5], tilt: 0.14, hA: [0, -25], hB: [9, -24], front: 'AB', eyes: 'sad', mouth: 'frown', look: [0, 1], sprout: -0.8 },
+  ],
+  // bending for a load (0) and standing with it hugged to the belly (1)
+  load: [
+    { root: [3, 8], lean: 0.34, head: [2, 2], hA: [14, -9], hB: [32, -9], poleA: [-1, 0], poleB: [1, 0], front: 'AB', look: [1, 1], fA: [-12, 0], fB: [11, 0] },
+    { root: [0, 1], lean: 0, hA: [-13, -29], hB: [22, -29], poleA: [-1, 0.6], poleB: [1, 0.6], front: 'AB', prop: 'load', mouth: 'smile', fA: [-11, 0], fB: [11, 0] },
+  ],
+};
+
+// ---- walking
+const PLANTED = 0.6; // share of a stride each foot spends on the ground
+const CYCLE = 8; // ph per stride (two steps), the same for every walking pose
 const GAIT = {
-  walk: { reach: 1, lift: 5, sink: 2, swing: 7, lean: 0.3, nod: 1 },
-  haul: { reach: 0.9, lift: 4, sink: 2.4, swing: 3, lean: 0.26, nod: 1 },
-  weak: { reach: 0.62, lift: 2, sink: 1.2, swing: 3, lean: 0.45, nod: 3 },
+  walk: { reach: 1, lift: 7, sink: 2.4, roll: 2.4, swing: 8 },
+  haul: { reach: 0.9, lift: 5, sink: 3, roll: 2.8, swing: 0 },
+  weak: { reach: 0.6, lift: 2, sink: 1.2, roll: 1.4, swing: 3 },
 };
-// Half of the planted foot's path under the body, per heading, in screen px (for facing south).
-const HEADING = { a: [9, 4.5], h: [11.5, 0], v: [2.4, 6] };
+// Half of the planted foot's way under the body, by heading, in screen px (for facing south).
+const HEADING = { a: [10, 5], h: [12, 0], v: [2.4, 6.5] };
 
-/** Screen px of ground one stride cycle (two steps) covers, so a planted foot stays where it is. */
-export function strideLength(pose, dir = 'a') {
+/** Screen px of ground one stride covers, so a planted foot stays where it is. */
+export function strideLength(pose, dir = 'a', size = 0) {
   const [x, y] = HEADING[dir];
-  return (2 * GAIT[pose].reach * (dir === 'v' ? y : Math.hypot(x, y))) / PLANTED;
+  return (2 * GAIT[pose].reach * sizeOf(size) * (dir === 'v' ? y : Math.hypot(x, y))) / PLANTED;
 }
 
-/** Where a foot lands, in screen px from the sprite's anchor. A lands at ph 0, B half a cycle later. */
-export function plantOffset(pose, dir, facing, side) {
-  const [x, y] = HEADING[dir], r = GAIT[pose].reach;
-  const sx = (side === 'A' ? FOOT_A : FOOT_B) + 0.5 + x * r;
+/** Where a foot lands, in screen px from the anchor. A lands at ph 0, B half a stride later. */
+export function plantOffset(pose, dir, facing, side, size = 0) {
+  const [x, y] = HEADING[dir], r = GAIT[pose].reach * sizeOf(size);
+  const sx = (side === 'A' ? -7 : 7) * sizeOf(size) + x * r;
   return [facing[1] === 'w' ? -sx : sx, facing[0] === 'n' ? -y * r : y * r];
 }
 
-/** Longer, heavier stride for the in-between form: constant-speed planted foot, body dropping onto it. */
+/** A slow rolling walk: the weight goes over onto each foot as it lands. */
 function gait(pose, t, dir, back) {
   const g = GAIT[pose], vx = HEADING[dir][0] * g.reach, vy = HEADING[dir][1] * g.reach * (back ? -1 : 1);
   const foot = (t0, base) => {
     const p = t0 - Math.floor(t0);
-    if (p < PLANTED) { const k = 1 - (2 * p) / PLANTED; return [base + vx * k, ANKLE_Y + vy * k]; }
+    if (p < PLANTED) { const k = 1 - (2 * p) / PLANTED; return [base + vx * k, vy * k]; }
     const u = (p - PLANTED) / (1 - PLANTED), k = -1 + 2 * u * u * (3 - 2 * u);
-    return [base + vx * k, ANKLE_Y + vy * k - g.lift * Math.sin(Math.PI * u ** 0.8)];
+    return [base + vx * k, vy * k - g.lift * Math.sin(Math.PI * u ** 0.8)];
   };
-  const fA = foot(t, FOOT_A), fB = foot(t + 0.5, FOOT_B);
-  // The body is lowest just after a foot lands; it also drops as far as the spread legs need.
-  let drop = g.sink * (0.5 + 0.5 * Math.cos((t - 0.06) * 2 * TAU)) - 0.4 + (pose === 'weak' ? 3 : 0);
-  for (const [f, hx] of [[fA, -4.2], [fB, 4.4]]) {
-    const dx = Math.min(30, Math.abs(f[0] - hx));
-    drop = Math.max(drop, f[1] - Math.sqrt(34.4 * 34.4 - dx * dx) - PELVIS_Y - 1.5);
-  }
-  const c = Math.cos((t - 0.05) * TAU) * g.swing;
+  const over = Math.cos((t - 0.2) * TAU), drop = 0.5 + 0.5 * Math.cos((t - 0.07) * 2 * TAU), c = Math.cos((t - 0.05) * TAU) * g.swing;
   const q = {
-    ...BASE, root: [0, drop], lean: g.lean + 0.02 * Math.cos((t - 0.1) * 2 * TAU), nod: g.nod, fA, fB,
-    relA: [-5 - c, 29.5 - Math.abs(c) * 0.25], relB: [4 + c, 29 - Math.abs(c) * 0.25],
+    ...BASE, root: [-over * g.roll * 0.6, g.sink * drop - 1], lean: 0.1 - 0.05 * over, tilt: 0.05 * over, head: [1, 0.8 * drop],
+    fA: foot(t, -7), fB: foot(t + 0.5, 7), rA: [-6 - c, 23 - Math.abs(c) * 0.3], rB: [6 + c, 23 - Math.abs(c) * 0.3], mouth: 'smile', sprout: 0.5 + 0.35 * Math.cos((t - 0.2) * 2 * TAU),
   };
-  if (pose === 'haul') Object.assign(q, { relB: null, hB: [6, -64 + drop], poleB: [0.2, 1], prop: 'logs' });
-  if (pose === 'weak') Object.assign(q, { relA: [-1 - c, 30], relB: [6 + c, 30], glow: 3 });
+  if (pose === 'haul') { const dy = q.root[1]; Object.assign(q, { lean: -0.02 - 0.04 * over, hA: [-13, -29 + dy], hB: [22, -29 + dy], poleA: [-1, 0.6], poleB: [1, 0.6], front: 'AB', prop: 'load' }); }
+  if (pose === 'weak') Object.assign(q, { root: [q.root[0], q.root[1] + 4], lean: 0.26, head: [3, 4], tilt: 0.16, rA: [0 - c, 23], rB: [8 + c, 23], eyes: 'half', mouth: 'frown', sprout: -0.5 });
   return q;
 }
 
-const SMOOTH = {
-  // Slow breath: the chest fills and the shoulders rise, once per 4 keys.
-  idle: { n: 4, at: (ph) => { const b = 0.5 - 0.5 * Math.cos((ph / 4) * TAU); return { ...BASE, root: [0, 0.6 - 1.6 * b], lean: 0.32 - 0.06 * b, nod: 0.3 + 0.8 * b }; } },
-  // Bending to pick a load up (key 0) and standing with it on the shoulder (key 1).
-  load: {
-    n: 2, key: (i) => ({ ...BASE, fA: [-7, ANKLE_Y], fB: [7, ANKLE_Y], ...(i
-      ? { root: [0, 1], lean: 0.24, nod: 1, hB: [6, -63], poleB: [0.2, 1], prop: 'logs' }
-      : { root: [0, 9], lean: 0.6, nod: 1.5, hA: [13, -10], hB: [21, -10], poleA: [-1, 0], poleB: [-1, 0] }) }),
-  },
-};
-
-/** Turns 'rest' and shoulder-relative hands into points and notes where the body's anchor is. */
-function settle(q) {
-  const R = solve(q), out = { ...q };
-  out.hA = q.relA ? add(R.SA, q.relA) : q.hA === 'rest' ? add(R.SA, [-5, 31]) : q.hA;
-  out.hB = q.relB ? add(R.SB, q.relB) : q.hB === 'rest' ? add(R.SB, [4, 30]) : q.hB;
-  out.ax = q.ax ?? (q.seat ? R.P[0] : (q.fA[0] + q.fB[0]) / 2 + 1.7);
-  out.relA = out.relB = null;
-  return out;
+function sample(pose, ph, dir, back) {
+  if (!CREATURE_FRAMES[pose]) pose = 'idle';
+  const n = GAIT[pose] ? CYCLE : CREATURE_FRAMES[pose];
+  let p = Number(ph) || 0;
+  p -= Math.floor(p / n) * n;
+  if (GAIT[pose]) return settle(gait(pose, p / n, HEADING[dir] ? dir : 'a', back));
+  if (LOOPS[pose]) return settle({ ...BASE, ...LOOPS[pose](p) });
+  const keys = KEYS[pose], i = Math.floor(p), u = p - i, a = settle({ ...BASE, ...keys[i] });
+  return u ? blend(a, settle({ ...BASE, ...keys[(i + 1) % n] }), u) : a;
 }
 
-const LERPED = ['root', 'lean', 'nod', 'hA', 'hB', 'fA', 'fB', 'poleA', 'poleB', 'kpA', 'kpB', 'glow', 'ax'];
+const turn = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+const bodyAt = (q) => [q.root[0], BODY.y + q.root[1]];
+const shoulders = (q) => [-1, 1].map((s) => add(bodyAt(q), turn([s * SHOULDER.x, SHOULDER.y], q.lean)));
+
+/** Hands measured from the shoulder become points, so any two poses can be mixed. */
+function settle(q) {
+  const [A, B] = shoulders(q);
+  return { ...q, hA: q.hA ?? add(A, q.rA), hB: q.hB ?? add(B, q.rB) };
+}
+const MIXED = ['root', 'lean', 'head', 'tilt', 'hA', 'hB', 'fA', 'fB', 'poleA', 'poleB', 'sprout'];
 function blend(a, b, t) {
   if (t <= 0) return a;
   if (t >= 1) return b;
-  const mixed = (p, r) => (Array.isArray(p) ? [p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t] : p + (r - p) * t);
-  const out = { ...(t < 0.5 ? a : b) }; // prop, layering flags and drip come from the nearer pose
-  for (const k of LERPED) out[k] = mixed(a[k], b[k]);
-  if (a.pebble && b.pebble) out.pebble = mixed(a.pebble, b.pebble);
+  const out = { ...(t < 0.5 ? a : b) }; // face, what it holds and what is in front come from the nearer pose
+  for (const k of MIXED) out[k] = Array.isArray(a[k]) ? [lerp(a[k][0], b[k][0], t), lerp(a[k][1], b[k][1], t)] : lerp(a[k], b[k], t);
   return out;
 }
 
-function samplePose(pose, ph, dir, back) {
-  if (!POSES[pose] && !SMOOTH[pose]) pose = 'idle';
-  const n = GAIT[pose] ? CYCLE : SMOOTH[pose]?.n ?? CREATURE_FRAMES[pose];
-  let p = Number(ph) || 0;
-  p -= Math.floor(p / n) * n;
-  if (GAIT[pose]) return settle({ ...gait(pose, p / n, HEADING[dir] ? dir : 'a', back), ax: 2.2 });
-  if (SMOOTH[pose]?.at) return settle(SMOOTH[pose].at(p));
-  const key = (i) => settle(SMOOTH[pose]?.key(i) ?? { ...BASE, ...POSES[pose](i, n) });
-  const i = Math.floor(p), u = p - i;
-  return u ? blend(key(i), key((i + 1) % n), u) : key(i);
-}
-
-function sampleOpts(o, back) {
-  let q = samplePose(o.pose ?? 'idle', o.ph, o.dir, back);
+function poseOf(o, back) {
+  const pose = o.pose ?? 'idle', ph = o.ph ?? (((Math.floor(Number(o.frame) || 0) % (CREATURE_FRAMES[pose] ?? 4)) + 99 * (CREATURE_FRAMES[pose] ?? 4)) % (CREATURE_FRAMES[pose] ?? 4));
+  let q = sample(pose, ph, o.dir, back);
   if (o.arms) {
-    const a = samplePose(o.arms, o.armsPh, 'a', back), dy = q.root[1] - a.root[1];
-    q = { ...q, hA: add(a.hA, [0, dy]), hB: add(a.hB, [0, dy]), poleA: a.poleA, poleB: a.poleB, nod: a.nod, glow: a.glow, bloom: a.bloom, prop: null };
+    const a = sample(o.arms, o.armsPh, 'a', back), dy = q.root[1] - a.root[1];
+    q = { ...q, hA: add(a.hA, [0, dy]), hB: add(a.hB, [0, dy]), poleA: a.poleA, poleB: a.poleB, front: a.front, eyes: a.eyes, mouth: a.mouth, sprout: a.sprout, blush: a.blush, look: a.look, prop: null };
   }
-  if (o.to) q = blend(q, samplePose(o.to, o.toPh, o.toDir ?? o.dir, back), Math.min(1, Math.max(0, Number(o.mix) || 0)));
-  return { ...q, glow: Math.round(q.glow), prop: o.bare ? null : q.prop };
+  if (o.to) q = blend(q, sample(o.to, o.toPh, o.toDir ?? o.dir, back), Math.min(1, Math.max(0, Number(o.mix) || 0)));
+  if (o.bare) q = { ...q, prop: null };
+  return q;
 }
 
-/** Middle of a hand in screen px from the sprite's anchor, for in-between opts. */
+/** Middle of a hand in screen px from the anchor, for the opts of a drawn sprite. */
 export function creatureHand(opts, side = 'A') {
-  const q = sampleOpts(opts, opts.facing?.[0] === 'n'), R = solve(q), arm = side === 'A' ? R.armA : R.armB;
-  const p = add(arm.end, mul(unit(sub(arm.end, arm.joint)), 4)), x = p[0] - q.ax;
-  return [opts.facing?.[1] === 'w' ? -x : x, p[1]];
+  const k = sizeOf(opts.size), q = poseOf(opts, opts.facing?.[0] === 'n'), [A, B] = shoulders(q);
+  const p = side === 'A' ? reach(A, q.hA, UPPER, FORE, q.poleA).end : reach(B, q.hB, UPPER, FORE, q.poleB).end;
+  return [(opts.facing?.[1] === 'w' ? -p[0] : p[0]) * k, p[1] * k];
 }
 
-// ---- rig
-const rot = (a) => [Math.cos(a), Math.sin(a)];
-const downOf = (r) => [-r[1], r[0]];
-function solve(q) {
-  const P = [q.root[0], PELVIS_Y + q.root[1]];
-  const up = [Math.sin(q.lean), -Math.cos(q.lean)];
-  // Three-quarter view: the stoop moves the chest forward, the shoulder line tilts only a little.
-  const r = rot(q.lean * 0.25), dn = downOf(r);
-  const C = add(P, mul(up, SPINE));
-  const at2 = (o, a, b, lx, ly) => add(o, add(mul(a, lx), mul(b, ly)));
-  // Shoulders sit under the collar's shoulder boulders: the arms hang from its edges.
-  // The hood sits low between them, its lower half flanked by the shoulder boulders.
-  const SA = at2(C, r, dn, -10, 1.5), SB = at2(C, r, dn, 9.5, 2);
-  const Hd = at2(C, r, dn, 5.5 + q.nod * 0.8, 0.8 * q.nod - 7.5);
-  const rp = rot(q.lean * 0.2), dp = downOf(rp);
-  const HA = at2(P, rp, dp, -4.2, 1.5), HB = at2(P, rp, dp, 4.4, 1.5);
-  // 'rest': the arm hangs nearly straight beside the body, wherever the stoop puts the shoulder.
-  const hA = q.hA === 'rest' ? add(SA, [-5, 31]) : q.hA, hB = q.hB === 'rest' ? add(SB, [4, 30]) : q.hB;
-  const armA = ik(SA, hA, UPPER, FORE, q.poleA), armB = ik(SB, hB, UPPER, FORE, q.poleB);
-  const legA = ik(HA, q.fA, THIGH, SHIN, q.kpA), legB = ik(HB, q.fB, THIGH, SHIN, q.kpB);
-  return { P, C, up, r, dn, rp, dp, SA, SB, Hd, HA, HB, armA, armB, legA, legB };
+// ---- skins
+const MOSS = (s) => idx('foliage', Math.max(1, Math.min(6, s)));
+const FRINGE = [0.1, 0.24, 0.02, 0.3, 0.14, 0.2, 0, 0.26, 0.08, 0.22, 0.04, 0.16];
+const hang = (u) => FRINGE[Math.floor((u + 1) * 7 + 12) % 12];
+/** Moss from the top of a boulder down to `line` (v), hanging in tufts. */
+const mossy = (line) => (u, v, t) => {
+  const e = line + hang(u) - v;
+  return e > 0 ? MOSS(e < 0.09 ? t - 1 : t) : undefined;
+};
+/** Glowing cracks across a boulder: [u, v] corners. */
+const CRACKS = {
+  body: [[[-0.75, -0.35], [-0.4, -0.1], [-0.5, 0.2], [-0.15, 0.5]], [[0.35, -0.75], [0.25, -0.4], [0.5, -0.15]], [[-0.5, 0.2], [-0.8, 0.35]]],
+  head: [[[-0.45, -0.95], [-0.3, -0.6], [-0.5, -0.35]], [[0.35, -0.95], [0.25, -0.65]]],
+};
+const PITS = { body: [[-0.55, 0.42], [-0.45, 0.5], [0.6, 0.35], [-0.2, 0.72]], head: [[-0.72, 0.3], [-0.66, 0.42]] };
+
+const LAMP = (s) => idx('glass', s); // the ramp the light pass lights up after dark
+function flower(cv, x, y, kind) {
+  const petal = idx(['plaster', 'rose', 'grain'][kind % 3], 6);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) put(cv, x + dx, y + dy, petal, ID.sprout);
+  put(cv, x, y, idx('fire', 5), ID.sprout);
 }
 
-// ---- parts
-/**
- * Heavy blunt stone hand from the wrist w0 along u: a palm boulder PALM px long, then the finger
- * lumps side by side with a dark crease between them (closed over the knuckles, open between the lumps). Hands
- * within about 43 degrees of an axis snap to the nearest of up, down, left or right so the lumps stay crisp at native size.
- */
-function drawHand(cv, id, S, w0, u0, tone) {
-  let u = u0;
-  { const a = Math.atan2(u0[1], u0[0]), q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2); if (Math.abs(a - q) < 0.75) u = [Math.round(Math.cos(q)), Math.round(Math.sin(q))]; }
-  const n = litSide([0, 0], u);
-  const lumps = FINGERS[S];
-  const Wd = lumps.reduce((s, [w]) => s + w, 0) + lumps.length - 1;
-  // Pixel centers fall on whole lump columns: an odd-width hand sits half a pixel across.
-  const o = add([Math.round(w0[0]), Math.round(w0[1])], mul(n, Wd % 2 ? 0.5 : 0));
-  // Lump spans across the hand (s from the dark edge -Wd/2 to the lit edge +Wd/2).
-  const spans = [];
-  let s0 = -Wd / 2;
-  for (const [w, L] of lumps) { spans.push([s0, s0 + w, L]); s0 += w + 1; }
-  const long = PALM + Math.max(...lumps.map(([, L]) => L));
-  if (cv.slabLog) (cv.hands ??= {})[S] = { o, u, n, width: Wd, palm: PALM };
-  const R = long + Wd;
-  for (let y = Math.floor(o[1] - R); y <= o[1] + R; y++) for (let x = Math.floor(o[0] - R); x <= o[0] + R; x++) {
-    const rel = [x + 0.5 - o[0], y + 0.5 - o[1]], t = dot(rel, u), s = dot(rel, n);
-    if (t < 0 || t >= long || Math.abs(s) >= Wd / 2) continue;
-    const lump = spans.findIndex(([a, b]) => s > a && s < b);
-    const sh = (s + Wd / 2) / Wd; // 0 dark edge .. 1 lit edge
-    let c;
-    if (t < PALM) {
-      // Palm: rounded back corners, a lit top, a crease starting into the knuckles.
-      if (t < 1 && (s < -Wd / 2 + 1 || s > Wd / 2 - 1)) continue;
-      if (lump < 0 && t >= PALM - 1.5) c = HIDE(0);
-      else if (t < 1) c = HIDE(sh > 0.4 ? 6 : 4);
-      else c = HIDE(sh < 0.18 ? 1 : sh < 0.45 ? 3 : sh < 0.8 ? 4 : 5);
-      if (t >= 1.5 && t < 2.5 && Math.abs(s - (hash(id, S === 'A' ? 1 : 2) - 0.5) * 2) < 0.5) c = HIDE(2);
-    } else {
-      const tt = t - PALM;
-      if (lump < 0) { if (tt < 1) put(cv, x, y, HIDE(0), id); continue; } // the crease closes over the knuckles
-      const [a, b, L] = spans[lump];
-      if (tt >= L) continue;
-      // A blunt lump: the last row loses its outer corner on wider lumps only.
-      if (tt >= L - 1 && b - a > 2 && s > b - 1) continue;
-      const ls = (s - a) / (b - a);
-      c = tt < 1 && ls > 0.3 ? HIDE(6) : HIDE(sh < 0.18 || ls < 0.3 ? 2 : tt >= L - 1 ? 3 : 4);
+// ---- the face
+const FACE = {
+  smile: ['#.....#', '.#...#.', '..###..'],
+  calm: ['.#...#.', '..###..'],
+  flat: ['.#####.'],
+  frown: ['..###..', '.#...#.'],
+  o: ['..##..', '.#oo#.', '.#oo#.', '..##..'],
+  grin: ['#######', '#ooooo#', '.#rrr#.', '..###..'],
+  munch: ['.#####.', '#.....#', '.#####.'],
+  grit: ['.#####.', '#w#w#w#', '.#####.'],
+};
+function mouth(cv, x, y, kind) {
+  const rows = FACE[kind] ?? FACE.calm, w = rows[0].length, ink = STONE(0);
+  rows.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (ch !== '.') mark(cv, x - (w >> 1) + i, y + j, ch === '#' ? ink : ch === 'r' ? idx('rose', 3) : ch === 'w' ? idx('plaster', 6) : idx('ink', 1), ID.head);
+  }));
+}
+/** One eye, its middle at (x, y), w x h px. `out` is the side away from the nose: -1 or 1. */
+function eye(cv, x, y, w, h, kind, look, out, lean, brow, shine) {
+  const x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2), ink = STONE(0), dot = (dx, dy, c) => mark(cv, x0 + dx, y0 + dy, c, ID.head);
+  if (kind === 'glad' || kind === 'shut') {
+    const m = h >> 1;
+    for (let i = -1; i <= w; i++) dot(i, kind === 'glad' ? m + (i < 1 || i >= w - 1 ? 1 : 0) + (i < 0 || i >= w ? 1 : 0) - 1 : m + (i < 1 || i >= w - 1 ? 0 : 1), ink);
+    return;
+  }
+  const lid = kind === 'half' ? Math.round(h * 0.45) : lean < 0 && kind !== 'wide' ? 1 : 0;
+  for (let j = -1; j <= h; j++) for (let i = -1; i <= w; i++) {
+    const edge = i < 0 || j < 0 || i >= w || j >= h, side = i <= 0 || i >= w - 1;
+    if ((i < 0 || i >= w) && (j < 1 || j >= h - 1)) continue;
+    // a round eye: the white stops a pixel short in its corners, under a dark upper lid
+    if (!edge && side && (j === 0 || j === h - 1)) { dot(i, j, j ? STONE(2) : ink); continue; }
+    if (edge) { if (j < 0 ? !side : true) dot(i, j, j < 0 ? ink : STONE(2)); continue; }
+    dot(i, j, shine(j === h - 1 ? 6 : lean < 0 ? 6 : 7));
+  }
+  const pw = kind === 'wide' ? w - 2 : w - 2, ph = Math.min(h - 1, kind === 'wide' ? h - 2 : h - 2);
+  const px = 1 + look[0], py = Math.max(0, Math.min(h - ph, 1 + look[1]));
+  for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) if (px + i >= 0 && px + i < w) dot(px + i, py + j, lean < 0 ? idx('ink', 0) : idx('ink', j > ph - 2 ? 1 : 0));
+  dot(Math.max(0, px), py, shine(7)); // the light in it
+  for (let j = -1; j < lid; j++) for (let i = -1; i <= w; i++) dot(i, j, j === lid - 1 ? ink : STONE(4));
+  // sad and angry lids slope across the eye
+  const slope = kind === 'sad' ? out : brow > 1 || lean < 0 ? -out : 0;
+  if (slope) for (let i = 0; i < w; i++) { const d = Math.round(((slope > 0 ? i : w - 1 - i) / (w - 1)) * 2); for (let j = -1; j < d; j++) dot(i, j, j === d - 1 ? ink : STONE(4)); }
+}
+
+/** A brow ridge: a lit ledge over the eyes. Raised (1) or drawn down (2). */
+function drawFace(cv, c, q, o, k) {
+  const at = (x, y) => add(c, turn([x * k, y * k], q.tilt)), look = q.look ?? o.look ?? [0, 0];
+  const L = at(-2.5, 1.5), R = at(9, 1.5), w = k < 1 ? 5 : 6, h = k < 0.9 ? 6 : k < 1 ? 7 : 8;
+  const kind = o.blink && (q.eyes === 'open' || q.eyes === 'wide' || q.eyes === 'sad') ? 'shut' : q.eyes;
+  eye(cv, L[0], L[1], w, h, kind, look, -1, o.lean, q.brow, o.shine);
+  eye(cv, R[0], R[1], w, h, kind, look, 1, o.lean, q.brow, o.shine);
+  if (q.brow) for (const [p, s] of [[L, -1], [R, 1]]) for (let i = -3; i <= 3; i++) {
+    const y = p[1] - h / 2 - 2.5 + (q.brow > 1 ? -s * i * 0.4 : s * i * 0.2) + (q.brow > 1 ? 1 : 0);
+    mark(cv, p[0] + i, y, STONE(1), ID.head); mark(cv, p[0] + i, y - 1, STONE(6), ID.head);
+  }
+  if (q.blush && o.lean >= 0) for (const p of [at(-7.5, 6.5), at(13, 6.5)]) for (let i = 0; i < 3; i++) mark(cv, p[0] + i - 1, p[1], idx('rose', 5), ID.head);
+  const m = at(3.4, 7.4);
+  mouth(cv, Math.round(m[0]), Math.round(m[1]), o.lean < 0 && (q.mouth === 'smile' || q.mouth === 'calm') ? 'flat' : q.mouth);
+}
+
+/** The sprout on its crown. v 1: straight up; 0: leaning; -1: hanging. */
+function drawSprout(cv, root, v, o, k) {
+  const a = lerp(2.5, 0.12, (v + 1) / 2), L = 9 * k, pts = [root];
+  for (let i = 1; i <= 4; i++) { const b = a * (i / 4) ** 0.8, p = pts[i - 1]; pts.push([p[0] + Math.sin(b) * (L / 4), p[1] - Math.cos(b) * (L / 4)]); }
+  const tip = pts[4], burnt = o.lean < 0;
+  stroke(pts, (x, y, i) => { put(cv, x, y, burnt ? idx('bark', 1) : idx('foliage', 4), ID.sprout); if (i < 4) put(cv, x + 1, y, burnt ? idx('bark', 2) : idx('foliage', 3), ID.sprout); });
+  if (burnt) {
+    stroke([pts[2], add(pts[2], [-3 * k, -3 * k])], (x, y) => put(cv, x, y, idx('bark', 1), ID.sprout));
+    put(cv, tip[0], tip[1], GLOW(5), ID.sprout); put(cv, tip[0], tip[1] - 1, GLOW(6), ID.sprout);
+    return;
+  }
+  const leaf = (p, dx, dy, len) => {
+    const n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n;
+    for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) {
+      const t = (x * ux + y * uy) / len, s = (y * ux - x * uy) / (len * 0.36);
+      if (t < 0 || t > 1 || Math.abs(s) > Math.sin(Math.PI * t ** 0.8)) continue;
+      put(cv, p[0] + x, p[1] + y, idx('foliage', Math.abs(s) < 0.3 ? 5 : s * (ux > 0 ? 1 : -1) < 0 ? 7 : 6), ID.sprout);
     }
-    put(cv, x, y, c + (tone && c > HIDE(1) ? tone : 0), id);
+  };
+  const d = 0.9 * v;
+  leaf(tip, 1, -0.5 * d + 0.25, 7 * k); leaf(tip, -1, -0.5 * d + 0.25, 7 * k);
+  if (o.lean > 0) flower(cv, Math.round(tip[0]), Math.round(tip[1] - 2), 1);
+}
+
+// ---- what it holds and what is in the air round it
+function drawLoad(cv, c, k, kind) {
+  if (kind === 'rock') { boulder(cv, ID.prop, c[0], c[1] - 4 * k, 13 * k, 11 * k, { n: 2.8, rot: 0.2, skin: (u, v, t) => (Math.abs(u - 0.2 + v * 0.5) < 0.09 && v > -0.6 ? idx('copper', 5) : idx('rock', t)) }); return; }
+  // a trunk with bark, a pale sawn end and a leafy stub
+  const x0 = c[0] - 35 * k, x1 = c[0] + 33 * k, r = 7.4 * k, slope = -0.12;
+  for (let x = Math.floor(x0); x <= x1; x++) for (let y = -11; y <= 11; y++) {
+    const cy = c[1] + (x - c[0]) * slope, d = (Math.floor(cy) + y + 0.5 - cy) / r;
+    if (Math.abs(d) > 1) continue;
+    const Y = Math.floor(cy) + y, rim = Math.abs(d) > 1 - 1 / r;
+    const line = (x + Math.floor(d * 3) * 5) % 9 === 0;
+    put(cv, x, Y, idx('bark', rim ? 1 : line ? 2 : d < -0.3 ? 5 : d < 0.35 ? 4 : 3), ID.prop);
+  }
+  const ex = x1, ey = c[1] + (x1 - c[0]) * slope;
+  for (let y = -8; y <= 8; y++) for (let x = -4; x <= 4; x++) {
+    const d = Math.hypot((x + 0.5) / (3.4 * k), (y + 0.5) / r);
+    if (d <= 1) put(cv, ex + x, ey + y, d > 0.75 ? idx('bark', 1) : idx('thatch', d > 0.45 ? 6 : d > 0.25 ? 5 : 7), ID.prop);
+  }
+  for (const [dx, dy, s] of [[-2, -8, 6], [-1, -9, 6], [0, -9, 5], [1, -8, 5], [-1, -8, 5], [0, -8, 4], [0, -7, 4], [-1, -7, 4]]) put(cv, x0 + 8 + dx, c[1] + 3 + dy, idx('foliage', s), ID.prop);
+}
+function drawPot(cv, c, k, ph, back) {
+  const x = c[0], y = c[1];
+  boulder(cv, ID.prop, x, y, 9.5 * k, 8.5 * k, { rot: 0.55, n: 2.3, skin: (u, v, t) => (v < -0.62 ? idx('clay', v < -0.8 ? 6 : 2) : v < -0.28 && v > -0.5 ? idx('plaster', t) : idx('clay', t)) });
+  const lip = [x + 9.5 * k, y - 3 * k], ground = 2 * k + (back ? -6 : 2);
+  for (let j = 0; j < 7; j++) { // water, falling in an arc in three strands
+    const t0 = (j + ph) % 7 / 7;
+    for (let s = 0; s < 4; s++) for (let e = 0; e < 5; e++) {
+      const t = Math.min(1, t0 + e * 0.025 + s * 0.06), wx = lip[0] + (3 + s * 3.6) * t * k, wy = lip[1] + (ground - lip[1]) * t * t;
+      put(cv, wx, wy, idx('water', e > 3 ? 7 : e > 1 ? 6 : 5), ID.air);
+      if (e > 1) put(cv, wx + 1, wy, idx('water', e > 3 ? 6 : 4), ID.air);
+    }
+  }
+  for (const [dx, s] of [[-2, 6], [2, 7], [7, 7], [12, 6], [15, 5]]) put(cv, lip[0] + dx * k, ground - ((Math.floor(ph * 2) + dx) & 1 ? 2 : 0), idx('water', s), ID.air);
+}
+function drawProp(cv, q, o, k, hands) {
+  const [A, B] = hands, mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+  if (q.prop === 'load') drawLoad(cv, [mid[0], mid[1] - 2 * k], k, o.load);
+  else if (q.prop === 'pot') drawPot(cv, [B[0] + 6 * k, B[1] - 7 * k], k, q.k, o.back);
+  else if (q.prop === 'leaves') {
+    for (let y = -6; y <= 5; y++) for (let x = -7; x <= 7; x++) { const d = Math.hypot(x / 7, y / 6) + (((x * 5 + y * 3) & 3) ? 0 : 0.18); if (d < 1) put(cv, B[0] + (x + 2) * k, B[1] + (y - 7) * k, idx('foliage', d > 0.8 ? 1 : x + y < -4 ? 6 : x + y < 2 ? 5 : 3), ID.prop); }
+  } else if (q.prop === 'stone') boulder(cv, ID.prop, A[0], A[1] - 8 * k, 6 * k, 5.5 * k, { skin: (u, v, t) => idx('rock', t) });
+  else if (q.prop === 'ball') { // a hay ball tossed from hand to hand
+    const t = (q.k % 3) / 3, back = q.k >= 3, x = lerp(A[0], B[0], back ? 1 - t : t), y = -64 * k - 18 * k * Math.sin(Math.PI * t);
+    boulder(cv, ID.prop, x, y, 5 * k, 5 * k, { n: 2, skin: (u, v, t2) => (Math.abs(u + v * 0.4) < 0.16 ? idx('rose', 4) : idx('grain', t2)) });
+  }
+}
+function drawAir(cv, q, k) {
+  if (q.fly) { // a butterfly: wings open and shut
+    const [x, y, p] = q.fly, open = Math.floor(p * 4) % 2 === 0, c = (s) => idx('rose', s);
+    for (const [dx, dy, s] of open ? [[-2, -1, 6], [-1, -1, 5], [-2, 0, 5], [-1, 0, 6], [1, -1, 5], [2, -1, 6], [1, 0, 6], [2, 0, 5], [-1, 1, 4], [1, 1, 4]] : [[-1, -2, 6], [-1, -1, 6], [-1, 0, 5], [1, -1, 4]]) put(cv, Math.round(x * k) + dx, Math.round(y * k) + dy, c(s), ID.air);
+    for (const dy of [-1, 0, 1]) put(cv, Math.round(x * k), Math.round(y * k) + dy, idx('ink', 0), ID.air);
+  }
+  if (q.z !== undefined) for (let i = 0; i < 2; i++) { // Zs drifting up
+    const t = (q.z / 4 + i * 0.5) % 1, n = t < 0.4 ? 3 : 4, x = Math.round((26 + 7 * Math.sin(t * 5)) * k), y = Math.round((-34 - 26 * t) * k);
+    if (t > 0.92) continue;
+    for (let j = 0; j < n; j++) { put(cv, x + j, y, idx('plaster', 7), ID.air); put(cv, x + j, y + n - 1, idx('plaster', 7), ID.air); put(cv, x + n - 1 - j, y + j, idx('plaster', 7), ID.air); }
   }
 }
 
-/** Draws one stone part with `paint`, then chips its outline (see chipEdges). Returns paint's result. */
-function stone(cv, id, seed, tone, maxW, paint) {
-  const before = snapshot(cv);
-  const out = paint();
-  chipEdges(cv, id, before, seed * 7 + 3, { rim: HIDE(1), lit: HIDE(5 + tone), maxW, keepNotch: true });
+// ---- putting it together
+function paint(opts = {}) {
+  const facing = FACINGS.includes(opts.facing) ? opts.facing : 'se', back = facing[0] === 'n';
+  const o = { lean: Math.sign(Number(opts.lean) || 0), back, look: opts.look, blink: opts.blink, load: opts.load, shine: opts.night ? LAMP : GLOW }, k = sizeOf(opts.size);
+  const q = poseOf(opts, back), cv = newCanvas(), G = -1; // G: the soles' row; the outline takes the one below
+  const P = (p) => [p[0] * k, p[1] * k + G];
+  const body = bodyAt(q), [SA, SB] = shoulders(q);
+  const armA = reach(SA, q.hA, UPPER, FORE, q.poleA), armB = reach(SB, q.hB, UPPER, FORE, q.poleB);
+  const head = add(add(body, turn([2, -HEAD.up], q.lean)), q.head);
+  // se: the arm and leg on the left of the picture are nearer; ne: those on the right.
+  const nearS = back ? 'B' : 'A', farS = back ? 'A' : 'B';
+  const rough = (part, u, v) => PITS[part].some(([a, b]) => Math.abs(u - a) < 0.06 && Math.abs(v - b) < 0.06);
+
+  const leg = (S) => {
+    const f = P(S === 'A' ? q.fA : q.fB), hip = P(add(body, turn([(S === 'A' ? -1 : 1) * HIP.x, HIP.y], q.lean))), dark = S === farS ? 1 : 0;
+    limb(cv, ID[`leg${S}`], hip, [f[0], f[1] - 6 * k], 7 * k, 7.2 * k, { dark });
+    boulder(cv, ID[`foot${S}`], f[0] + 1.5 * k, f[1] - 4.6 * k, 9 * k, 4.8 * k, { n: 2.6, dark });
+    if (!back) for (const t of [2.5, 6]) mark(cv, f[0] + t * k, f[1] - 2, STONE(1), ID[`foot${S}`]);
+  };
+  const arm = (S) => {
+    const a = S === 'A' ? armA : armB, sh = P(S === 'A' ? SA : SB), j = P(a.joint), e = P(a.end), dark = S === farS ? 1 : 0, id = ID[`arm${S}`];
+    limb(cv, id, sh, j, 6 * k, 5.4 * k, { dark });
+    limb(cv, id, j, e, 5.4 * k, 6.6 * k, { dark });
+    const dir = Math.atan2(e[1] - j[1], e[0] - j[0]), hid = ID[`hand${S}`];
+    boulder(cv, hid, e[0], e[1], 8.2 * k, 7.4 * k, { n: 2.7, dark, rot: dir - Math.PI / 2 });
+    // two creases make it a fist
+    for (const s of [-2, 1.6]) for (let t = 2.2; t < 6; t += 0.7) mark(cv, e[0] + (Math.cos(dir) * t - Math.sin(dir) * s) * k, e[1] + (Math.sin(dir) * t + Math.cos(dir) * s) * k, STONE(1), hid);
+    if (o.lean >= 0) for (let y = -7; y < 2; y++) for (let x = -7; x < 7; x++) if (Math.hypot(x, y + 2) < 4 + (x & 1) + o.lean) mark(cv, sh[0] + x * k, sh[1] + (y - 1) * k, MOSS(y < -4 ? 6 : y < -2 ? 5 : 4) - (dark ? 1 : 0), id);
+  };
+  const cracks = (part, c, rx, ry, rot) => {
+    if (o.lean >= 0) return;
+    for (const line of CRACKS[part]) stroke(line.map(([u, v]) => add(c, turn([u * rx, v * ry], rot))), (x, y, i) => { mark(cv, x, y, o.shine(6 - (i % 5 === 4 ? 1 : 0)), ID[part]); mark(cv, x, y + 1, o.shine(3), ID[part]); });
+  };
+
+  const front = back ? '' : q.front; // arms drawn over the face and body
+  const hands = [P(armA.end), P(armB.end)];
+  if (back) { if (q.prop) drawProp(cv, q, o, k, hands); if (q.front) { arm('A'); arm('B'); } }
+  if (!(back && q.front) && !front.includes(farS)) arm(farS);
+  leg(farS); leg(nearS);
+  const bc = P(body), moss = o.lean > 0 ? (back ? 0.1 : -0.32) : o.lean < 0 ? -9 : back ? -0.2 : -0.52;
+  boulder(cv, ID.body, bc[0], bc[1], BODY.rx * k, BODY.ry * k, { rot: q.lean, n: 2.7, taper: 0.09, skin: (u, v, t, x, y) => mossy(moss)(u, v, t, x, y) ?? (rough('body', u, v) ? STONE(2) : undefined) });
+  cracks('body', bc, BODY.rx * k, BODY.ry * k, q.lean);
+  if (!(back && q.front) && !front.includes(nearS)) arm(nearS);
+  const hc = P(head), hm = o.lean > 0 ? (back ? 0.5 : -0.42) : o.lean < 0 ? -9 : back ? 0.1 : -0.55;
+  // the shadow the head throws on what is under it
+  for (let x = -14; x <= 14; x++) for (let y = 0; y < 3; y++) { const X = hc[0] + x * k + 2, Y = hc[1] + (HEAD.ry + y - Math.abs(x) * 0.25) * k; if (ownerAt(cv, X, Y) === ID.body) mark(cv, X, Y, STONE(2), ID.body); }
+  boulder(cv, ID.head, hc[0], hc[1], HEAD.rx * k, HEAD.ry * k, { rot: q.tilt + q.lean * 0.3, n: 3, taper: -0.05, skin: (u, v, t, x, y) => mossy(hm)(u, v, t, x, y) ?? (!back && rough('head', u, v) ? STONE(3) : undefined) });
+  cracks('head', hc, HEAD.rx * k, HEAD.ry * k, q.tilt);
+  drawSprout(cv, add(hc, turn([-2 * k, -(HEAD.ry - 0.5) * k], q.tilt)), q.sprout, o, k);
+  if (!back) drawFace(cv, hc, q, o, k);
+  if (o.lean > 0) {
+    const spots = back ? [[-9, -3, 0], [5, -8, 2], [9, 1, 1]] : [[-10, -9, 0], [9, -10, 2]];
+    for (const [x, y, kind] of spots) { const p = add(hc, turn([x * k, y * k], q.tilt)); flower(cv, Math.round(p[0]), Math.round(p[1]), kind); }
+    const s = add(P(SA), [-2 * k, -5 * k]); flower(cv, Math.round(s[0]), Math.round(s[1]), 1);
+  }
+  if (!back && q.prop && q.prop !== 'pot') drawProp(cv, q, o, k, hands);
+  if (front.includes('B')) arm('B');
+  if (!back && q.prop === 'pot') drawProp(cv, q, o, k, hands);
+  if (front.includes('A')) arm('A');
+  drawAir(cv, q, k);
+  ring(cv);
+
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (cv.data[y * W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = createSprite(w, h, OX - x0, OY - 1 - y0);
+  for (let y = 0; y < h; y++) s.data.set(cv.data.subarray((y + y0) * W + x0, (y + y0) * W + x1 + 1), y * w);
+  const out = facing[1] === 'w' ? mirror(s) : s;
+  out.contact = q.seat ? 'seat' : 'feet';
+  // Where its crown is, from the anchor: what floats over it starts here (the raised arms come and go).
+  out.crown = [(facing[1] === 'w' ? -1 : 1) * Math.round(hc[0]), Math.round(hc[1] - HEAD.ry * k)];
   return out;
 }
 
-function drawArm(cv, S, R, q, o) {
-  const [UP, FO, HA] = ARM[S];
-  const sh = S === 'A' ? R.SA : R.SB, arm = S === 'A' ? R.armA : R.armB;
-  const seed = S === 'A' ? 11 : 23, tone = o.tone, cw = o.lean < 0 ? 1 : 0, Wd = LIMB_W[S];
-  const cutsU = stone(cv, UP, seed, tone, 8, () => slabs(cv, UP, sh, arm.joint, Wd.upper[0], Wd.upper[1], { count: S === 'A' ? 3 : 2, seed, tone, crackW: cw, capA: 2, capB: 0.5, uneven: true }));
-  const cutsF = stone(cv, FO, seed + 1, tone, [7, 5], () => slabs(cv, FO, arm.joint, arm.end, Wd.fore[0], Wd.fore[1], { count: 2, seed: seed + 1, tone, crackW: cw, capA: S === 'A' ? 0.8 : 1.6, gapA: true, uneven: true }));
-  const u = unit(sub(arm.end, arm.joint));
-  drawHand(cv, HA, S, add(arm.end, mul(u, 0.5)), u, tone);
-  rimOver(cv, ARM[S]);
-  if (cv.slabLog) cv.slabLog.push({ part: UP, cuts: cutsU }, { part: FO, cuts: cutsF });
-  return { sh, arm, u };
-}
-
-/** Ember in a joint seam: a pixel or two in the dark gap where the lower segment starts, at the
- * offsets `at` across the limb (each joint glows in its own place, never as a band). */
-function jointEmber(cv, ids, J, dir, glow, at) {
-  const u = unit(dir), n = perp(u);
-  at.forEach((k, i) => {
-    const p = add(J, add(mul(u, -0.3), mul(n, k)));
-    deco(cv, p[0], p[1], ACC(glow - 1 - i), ids);
-  });
-}
-
-function decorateArm(cv, S, R, q, o, g) {
-  const [UP, FO, HA] = ARM[S];
-  const { sh, arm, u } = g, lean = o.lean, seed = S === 'A' ? 3 : 5, Wd = LIMB_W[S];
-  const udir = sub(arm.joint, sh), fdir = sub(arm.end, arm.joint);
-  // Roots: A has a root climbing over the shoulder and one spiralling down past the elbow and
-  // wrist; B has one long wrap from the upper arm across the elbow. Never the same on both sides.
-  if (S === 'A') {
-    rootWrap(cv, [UP, P_.collar], sh, udir, Wd.upper[0], { lean, from: 0.5, span: 6, thick: 2, side: 1, tail: 2, seed });
-    rootWrap(cv, [UP, FO], arm.joint, fdir, Wd.fore[0], { lean, from: -4, span: 7, passes: 2, thick: 2, side: -1, tail: 1, seed: seed + 1 });
-  } else {
-    rootWrap(cv, [UP, FO], arm.joint, udir, Wd.upper[1], { lean, from: -7, span: 5, passes: 2, thick: 2, side: -1, tail: 0, seed: seed + 2 });
-    rootWrap(cv, [FO], arm.end, fdir, Wd.fore[1], { lean, from: -9, span: 4, thick: 1, side: 1, tail: 0, seed: seed + 3 });
-  }
-  jointEmber(cv, [FO], arm.joint, fdir, q.glow - (o.near ? 0 : 1), S === 'A' ? [-0.8, 0.4] : [1.2]);
-  // Moss in the shoulder crevice (where the arm meets the collar) and in a forearm crack.
-  const top = add(sh, [-1.5, -1.5]);
-  if (lean >= 0 || o.near) tuft(cv, [UP, P_.collar], top[0], top[1] + 1, o.near ? 3 : 2, lean);
-  if (lean > 0 && o.near) tuft(cv, [FO], arm.joint[0] - 1, arm.joint[1] + 5, 2, lean);
-}
-
-function drawLeg(cv, S, R, q, o) {
-  const [TH, SH, FT] = LEG[S];
-  const hip = S === 'A' ? R.HA : R.HB, leg = S === 'A' ? R.legA : R.legB;
-  const seed = S === 'A' ? 31 : 41, tone = o.tone, cw = o.lean < 0 ? 1 : 0, Wd = LIMB_W[S];
-  const cutsT = stone(cv, TH, seed, tone, 9, () => slabs(cv, TH, hip, leg.joint, Wd.thigh[0], Wd.thigh[1], { count: S === 'A' ? 2 : 3, seed, tone, crackW: cw, capA: 1.5, capB: 0.5, uneven: true }));
-  const cutsS = stone(cv, SH, seed + 1, tone, [7, 5], () => slabs(cv, SH, leg.joint, leg.end, Wd.shin[0], Wd.shin[1], { count: S === 'A' ? 3 : 2, seed: seed + 1, tone, crackW: cw, capA: 1, gapA: true, uneven: true }));
-  // Foot: one heavy flat boulder towards the facing, 4 rows, a chipped toe.
-  const a = leg.end, fl = S === 'A' ? 7 : 6.5;
-  slabs(cv, FT, [a[0] - 2, a[1] + 2], [a[0] + fl - 2, a[1] + 2], 4.4, 3.6, { count: 2, seed: seed + 2, tone, notch: 0, hairline: false, gapA: false });
-  rimOver(cv, LEG[S]);
-  if (cv.slabLog) cv.slabLog.push({ part: TH, cuts: cutsT }, { part: SH, cuts: cutsS });
-  return { hip, leg };
-}
-
-function decorateLeg(cv, S, R, q, o, g) {
-  const [TH, SH, FT] = LEG[S];
-  const { hip, leg } = g, lean = o.lean, seed = S === 'A' ? 7 : 9, Wd = LIMB_W[S];
-  const tdir = sub(leg.joint, hip), sdir = sub(leg.end, leg.joint);
-  if (S === 'A') {
-    rootWrap(cv, [TH, SH], leg.joint, sdir, Wd.shin[0], { lean, from: -5, span: 6, thick: 2, side: 1, tail: 2, seed });
-    rootWrap(cv, [SH], leg.end, sdir, Wd.shin[1], { lean, from: -14, span: 4, thick: 1, side: -1, seed: seed + 1 });
-  } else {
-    rootWrap(cv, [TH, P_.pelvis], hip, tdir, Wd.thigh[0], { lean, from: 0, span: 7, thick: 2, side: -1, tail: 2, seed: seed + 2 });
-    rootWrap(cv, [TH, SH], leg.joint, sdir, Wd.shin[0], { lean, from: -3, span: 5, thick: 2, side: 1, tail: 1, seed: seed + 3 });
-  }
-  jointEmber(cv, [SH], leg.joint, sdir, q.glow - (o.near ? 0 : 1), S === 'A' ? [1.4] : [-1, 0.2]);
-  if (lean > 0 && o.near) tuft(cv, [SH], leg.end[0] - 1, leg.end[1] - 4, 2, lean);
-  if (lean >= 0) tuft(cv, [TH], leg.joint[0] - 2, leg.joint[1] - 1, 2, lean);
-}
-
-// Pelvis in its frame (origin P): two hip boulders split by a dark cleft, chipped corners. The far
-// hip boulder hangs low over the far thigh, so the hips stay 14-18 px wide straight across the
-// stooped torso axis as well as along the screen rows.
-const PELVIS = [[-7.5, -2.5], [-3, -3.5], [3, -3.5], [8.5, -3], [9.5, -0.5], [8.5, 2], [9, 4.5], [7.8, 6], [3, 5.8], [-1, 4.9], [-2, 4.5], [-6, 4], [-8, 1.5], [-7, 0]];
-function drawPelvis(cv, R) {
-  plate(cv, P_.pelvis, add(R.P, mul(R.rp, 2)), R.rp, R.dp, [-9, -4, 11, 6], (x, y) => inPoly(PELVIS, x, y), (x, y) => {
-    if (!inPoly(PELVIS, x + 1, y) || !inPoly(PELVIS, x, y + 1)) return HIDE(1);
-    if (Math.abs(x - 0.5 - y * 0.2) < 0.5 && y > -1.5) return HIDE(0); // cleft between the two hip boulders
-    if (y < -1.5 && x < 2) return HIDE(6);
-    if (Math.abs(y - 1.5 + x * 0.3) < 0.5 && x > 3) return HIDE(1); // a crack across the far hip
-    return HIDE(x < -3.5 ? 5 : x < 0.5 ? 4 : x < 4 ? 3 : 2);
-  });
-}
-
-function drawSpine(cv, R, o) {
-  // Waist: two stacked boulders between the chest and the pelvis, narrower than both.
-  // It sits 1.5 px forward of the spine line and runs down into the pelvis, so the narrowest
-  // visible waist row stays 10-14 px wide beside the hanging near arm.
-  const fw = mul(R.r, 1.5), a = add(add(R.C, mul(R.up, -10)), fw), b = add(add(R.P, mul(R.up, 0.5)), fw);
-  return stone(cv, P_.spine, 71, 0, 14, () => slabs(cv, P_.spine, a, b, 13.2, 12.6, { count: 2, seed: 71, crackW: o.lean < 0 ? 1 : 0, hairline: false, capA: 1, capB: 1 }));
-}
-
-// Chest in its frame (origin C, r right, dn down): the broad mass of the body, wide at the collar
-// and shoulders, narrowing to the waist; an outline full of chipped steps. Built from four
-// boulders split by irregular cracks (not ribs): two over the shoulders, a breast stone, a belly
-// stone.
-const CHEST = [
-  [-7, -3.5], [-3.5, -4], [-2.5, -3], [1.5, -3.5], [6, -4], [8.5, -2.5], [9.5, -1], [10.5, 2], [10, 3.5], [10.5, 5.5],
-  [9, 7], [8, 9.5], [6.5, 10.5], [6, 12.5], [-5, 12.5], [-5.5, 11.5], [-7.5, 11], [-8, 9.5], [-9.5, 9], [-10, 7.5], [-12, 5], [-11.5, 3.5],
-  [-12, 1.5], [-10.5, -0.5], [-10, -2],
-];
-// Crack segments [x0, y0, x1, y1] in the chest frame.
-// The first `deep` segments are the deep seam (shade 0) that holds the ember; it zigzags.
-const CHEST_CRACKS = {
-  front: [[-1.5, -3.5, 0.5, 1.5], [0.5, 1.5, -0.5, 5.5], [-0.5, 5.5, 1.5, 12], [-9.5, 1.5, -2, 4], [-7, 8.5, 7.5, 7], [0.5, 1.5, 9, 0]],
-  back: [[0.5, -3.5, -0.5, 4], [-0.5, 4, 0.5, 12], [-9, 5.5, 9, 6.5], [-6, -2, -3, 4]],
-};
-const DEEP = { front: 3, back: 2 };
-const segDist = (x, y, [x0, y0, x1, y1]) => {
-  const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(x - x0 - t * dx, y - y0 - t * dy);
-};
-/** Which side of a crack line a point lies on (the four boulders get their own tone). */
-const sideOf = (x, y, [x0, y0, x1, y1]) => ((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) > 0 ? 1 : 0;
-function drawChest(cv, R, q, o) {
-  const back = o.back, lean = o.lean;
-  const cw = lean < 0 ? 0.35 : 0;
-  const cracks = CHEST_CRACKS[back ? 'back' : 'front'];
-  const before = snapshot(cv);
-  plate(cv, P_.chest, R.C, R.r, R.dn, [-13, -5, 12, 13], (x, y) => inPoly(CHEST, x, y), (x, y) => {
-    const rim = !inPoly(CHEST, x + 1, y) || !inPoly(CHEST, x, y + 1);
-    if (rim) return HIDE(1);
-    for (const [k, c] of cracks.entries()) if (segDist(x, y, c) < 0.55 + cw) return HIDE(k < DEEP[back ? 'back' : 'front'] ? 0 : 1);
-    // The boulder below a crack catches the light on its top edge.
-    for (const c of cracks.slice(DEEP[back ? 'back' : 'front'])) if (segDist(x, y - 1, c) < 0.55 && x < 4) return HIDE(6);
-    if (y < -2.5 && x < 5) return HIDE(6);
-    const region = cracks.reduce((m, c, k) => m * 2 + sideOf(x, y, c), 0);
-    const tone = hash(region, back ? 3 : 1) < 0.4 ? -1 : 0;
-    // A darker inner face down the far side, and a hairline in the breast stone.
-    if (!back && Math.abs(x - 5 - (y - 6) * 0.6) < 0.45 && y > 3 && y < 9) return HIDE(1);
-    return HIDE((x < -5 ? 5 : x < 3 ? 4 : x < 6.5 ? 3 : 2) + tone);
-  });
-  chipEdges(cv, P_.chest, before, back ? 61 : 67, { rim: HIDE(1), lit: HIDE(5), skip: 2, maxW: 24 });
-}
-
-// Collar in the chest frame: three stacked slabs over the top of the chest. A boulder over each
-// shoulder joint (their lobes cap the arms' tops and carry the shoulder line out past the arms)
-// and a lower yoke between them, so the hood sits down between the shoulders instead of
-// perching on top. The boulders are flat-faced chipped slabs, not rounded pauldrons: a top plane
-// that slopes down and out from the hood in two broken steps (so the near boulder tops out well
-// below the hood and never reads as a second head beside it), a square outer face with a chip step part way down, each face one
-// shade (top lit, outer face a step darker), so they read as broken stone blocks. The far one is a
-// shade darker. Drawn after a hanging arm (its top slab tucks under) and before the hood and any
-// raised arm.
-const COLLAR = [
-  [-15.5, 3], [-15.5, 0.5], [-16.5, 0], [-15.5, -0.7], [-14.5, -1.2], [-12.4, -1.6], [-12, -2.5], [-9.8, -3], [-9.4, -3.8], [-6.5, -4.1], [-4.5, -4.2], [-1, -4.5],
-  [3, -4], [4.5, -4.5], [7, -4], [10, -4], [11, -5], [14, -4.5], [14.5, -3.5], [15.5, -3.5], [15.5, 0], [14.5, 0.5], [15, 2.5], [12, 3.5],
-  [9.5, 2.5], [6.5, 1.5], [3, 0.5], [-1, 1], [-5.5, 1.5], [-8.5, 2.5], [-11, 4], [-14, 4],
-];
-// Cracks between the three slabs, and a hairline across the near boulder.
-const COLLAR_CRACKS = [[-5.5, -6, -4, 1.5], [4.8, -4.2, 4.5, 1], [-12.5, -2.5, -10, 0.5]];
-function drawCollar(cv, R, o) {
-  const cw = o.lean < 0 ? 0.35 : 0;
-  const before = snapshot(cv);
-  plate(cv, P_.collar, R.C, R.r, R.dn, [-18, -8, 17, 5], (x, y) => inPoly(COLLAR, x, y), (x, y) => {
-    if (!inPoly(COLLAR, x + 1, y) || !inPoly(COLLAR, x, y + 1)) return HIDE(1);
-    for (const [k, c] of COLLAR_CRACKS.entries()) if (segDist(x, y, c) < (k < 2 ? 0.6 : 0.45) + cw) return HIDE(k < 2 ? 0 : 1);
-    const far = sideOf(x, y, COLLAR_CRACKS[1]) === 0 && x > 4;
-    const near = x < -5 && sideOf(x, y, COLLAR_CRACKS[0]) === 1;
-    // Flat facets: a lit top plane along the top outline, an outer side face along the outer edge.
-    if (!inPoly(COLLAR, x, y - 1.6)) return HIDE(far ? 5 : 6);
-    if (near && !inPoly(COLLAR, x - 1.6, y)) return HIDE(4);
-    if (far && !inPoly(COLLAR, x + 1.6, y)) return HIDE(2);
-    if (segDist(x - 1, y, COLLAR_CRACKS[0]) < 0.6 || segDist(x - 1, y, COLLAR_CRACKS[1]) < 0.6) return HIDE(5); // edge past a crack
-    // Front faces: the near boulder one flat lit plane, the yoke a step darker, the far boulder
-    // darker again; underside in shadow.
-    return HIDE((near ? 5 : 3) - (far ? 1 : 0) - (y > 0.5 && !near ? 1 : 0));
-  });
-  chipEdges(cv, P_.collar, before, o.back ? 71 : 73, { rim: HIDE(1), lit: HIDE(5), skip: 1, maxW: 31 });
-}
-
-function decorateTorso(cv, R, q, o) {
-  const lean = o.lean, L = (lx, ly) => add(R.C, add(mul(R.r, lx), mul(R.dn, ly)));
-  const ch = [P_.chest], co = [P_.collar];
-  if (!o.back) {
-    // Ember seams: down the sternum crack and a little way into the cracks that meet it.
-    const g = q.glow;
-    // Ember deep in the zigzag seam, brightest at the heart, fading; a short way into one side crack.
-    seam(cv, ch, [L(0, 1.8), L(-0.8, 0), L(-1.2, -2)], g, 0.5);
-    seam(cv, ch, [L(0.3, 2.2), L(-0.4, 5.5), L(0.6, 9)], g, 0.3);
-    seam(cv, ch, [L(-0.2, 5.6), L(-2.6, 7.2)], g - 1, 0.8);
-    if (lean < 0) { seam(cv, ch, [L(-0.5, 7.6), L(4, 7.2)], g - 2, 0.5); seam(cv, ch, [L(-2, 3.6), L(-5, 2.8)], g - 2, 0.6); }
-  } else {
-    seam(cv, ch, [L(0, 0), L(0, 10.5)], q.glow - 3, 0.15);
-  }
-  // A root climbing diagonally across the lit flank from the waist over the collar's near boulder.
-  polyline([L(-4, 12), L(-7, 8), L(-5, 5), L(-8, 1), L(-7, -2), L(-9, -5)], (x, y, i) => deco(cv, x, y, BARK(lean < 0 ? (i % 3 ? 0 : 1) : i % 3 === 1 ? 3 : 1), [...ch, ...co]));
-  if (lean < 0) { const t = L(-9, -5.5); deco(cv, t[0], t[1], INK(0), co); }
-  // Moss in the collar crevices (where the yoke meets each shoulder boulder), the chest cracks
-  // and on the hips.
-  const m = L(-8, -2.6);
-  tuft(cv, co, m[0], m[1], lean > 0 ? 3 : 2, lean);
-  if (lean >= 0) { const m2 = L(4, -4.2); tuft(cv, co, m2[0], m2[1], 2, lean); }
-  if (lean >= 0) { const m3 = L(-5, 8); tuft(cv, ch, m3[0], m3[1], lean > 0 ? 3 : 2, lean); }
-  const hp = add(R.P, add(mul(R.rp, -5.5), mul(R.dp, -2)));
-  tuft(cv, [P_.pelvis], hp[0], hp[1], lean > 0 ? 3 : 2, lean);
-  if (lean >= 0) { const hq = add(R.P, add(mul(R.rp, 3), mul(R.dp, -2))); tuft(cv, [P_.pelvis], hq[0], hq[1], 1, lean); }
-}
-
-// Hood in its own frame (origin Hd, x towards the facing, y down): an elongated cowl about 14 px
-// tall, the brow overhanging a hollow of pure shadow. No eyes, no mouth.
-// The cowl falls back to a peak behind the crown and drapes over the collar at the bottom.
-// The brow juts forward over the face, so the hollow opens onto the front silhouette.
-const HOOD = [[-3, -8.5], [-5.5, -6.5], [-6.5, -3], [-6, 1], [-7.5, 6], [-2, 6.8], [5.5, 6], [6, 3.5], [5.2, 1.5], [5.6, -0.5], [7, -1.5], [8, -3], [7, -5], [4.5, -7.5], [1, -8.8]];
-// The hollow under the brow: its top slopes up from the cheek to the jutting brow, its front
-// opens onto the silhouette, its bottom is rounded.
-export const HOLLOW = [[0.8, -2], [3.5, -3], [6.8, -1.8], [5.4, 0], [5.6, 2.2], [4.2, 4], [2, 4.2], [0.8, 2]];
-function hoodFrame(R, q) {
-  const tilt = q.lean * 0.4 + q.nod * 0.07;
-  return { o: R.Hd, r: rot(tilt), dn: downOf(rot(tilt)) };
-}
-function drawHood(cv, R, q, o) {
-  const back = o.back, { o: c, r, dn } = hoodFrame(R, q);
-  plate(cv, P_.hood, c, r, dn, [-7, -9, 7, 7], (x, y) => inPoly(HOOD, x, y), (x, y) => {
-    if (!back && inPoly(HOLLOW, x, y)) return y > -2 && x < 4.4 ? INK(0) : HIDE(0);
-    const rim = !inPoly(HOOD, x + 1, y) || !inPoly(HOOD, x, y + 1);
-    if (rim) return HIDE(1);
-    if (!back && x > -0.5 && (inPoly(HOLLOW, x, y + 1.2) || inPoly(HOLLOW, x - 0.8, y + 1.8))) return HIDE(6); // brow lip catching the light
-    if (back && Math.abs(x - 0.5) < 0.5 && y > -5 && y < 6) return HIDE(1); // crease down the back
-    if (y < -4.5) return HIDE(x < 2 ? 6 : 4);
-    if (Math.abs(y - 1.5 - x * 0.15) < 0.5 && x < -1.5) return HIDE(1); // a crack across the cowl
-    return HIDE(x < -3 ? 5 : x < 3 ? 4 : 3);
-  });
-}
-
-function decorateHood(cv, R, q, o) {
-  const lean = o.lean, { o: c, r, dn } = hoodFrame(R, q), L = (lx, ly) => add(c, add(mul(r, lx), mul(dn, ly)));
-  const ids = [P_.hood];
-  // A root strand across the cowl's side and the crown.
-  polyline([L(-5, 5), L(-4, 1), L(-4.5, -2), L(-2, -5.5)], (x, y, i) => deco(cv, x, y, BARK(lean < 0 ? (i % 2 ? 0 : 1) : i % 3 === 1 ? 3 : 1), ids));
-  const crown = L(-1.5, -6.2);
-  tuft(cv, ids, crown[0], crown[1], lean > 0 ? 3 : 2, lean);
-  if (lean >= 0) { const s = L(-5, 2); tuft(cv, ids, s[0], s[1], 1, lean); }
-  if (lean < 0) {
-    // Evil lean: the crown splits; a charred crack, no light.
-    polyline([L(2, -6.5), L(2.5, -5), L(1.5, -3.5)], (x, y) => deco(cv, x, y, HIDE(0), ids));
-  }
-  return { crown, L };
-}
-
-// ---- props
-function drawProp(cv, R, q) {
-  const id = P_.prop;
-  const hand = (S) => { const arm = S === 'A' ? R.armA : R.armB; return add(arm.end, mul(unit(sub(arm.end, arm.joint)), 4)); };
-  const ball = (c, rad, ramp) => {
-    for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) {
-      if (x * x + y * y > rad * rad + 0.5) continue;
-      const edge = (x + 1) * (x + 1) + y * y > rad * rad + 0.5 || x * x + (y + 1) * (y + 1) > rad * rad + 0.5;
-      put(cv, c[0] + x, c[1] + y, idx(ramp, edge ? 1 : x + y < -1 ? 6 : x + y > 1 ? 3 : 4), id);
-    }
-  };
-  if (q.prop === 'rock') ball(add(hand('A'), [0, -2]), 3, 'rock');
-  else if (q.prop === 'flying') ball([30, -74], 3, 'rock');
-  else if (q.prop === 'food') {
-    const c = add(hand('B'), [1, -2]);
-    for (const [x, y, s] of [[0, 0, 5], [1, 0, 4], [-1, 0, 6], [0, -1, 6], [1, -1, 5], [0, 1, 3], [1, 1, 2], [-1, 1, 4], [2, 0, 3], [0, -2, 6], [-1, -1, 5]]) put(cv, c[0] + x, c[1] + y, idx('grain', s), id);
-    put(cv, c[0] + 2, c[1] + 2, BARK(2), id);
-  } else if (q.prop === 'pebble' && q.pebble) {
-    const c = q.pebble;
-    put(cv, c[0], c[1], idx('rock', 6), id); put(cv, c[0] + 1, c[1], idx('rock', 4), id);
-    put(cv, c[0], c[1] + 1, idx('rock', 4), id); put(cv, c[0] + 1, c[1] + 1, idx('rock', 2), id);
-  } else if (q.prop === 'water') {
-    const c = add(hand('B'), [1, 0]);
-    put(cv, c[0], c[1] - 1, idx('water', 6), id); put(cv, c[0] - 1, c[1] - 1, idx('water', 5), id); put(cv, c[0] + 1, c[1] - 1, idx('water', 4), id);
-    const phase = q.drip ?? 0;
-    for (let k = 0; k < 3; k++) {
-      const y = c[1] + 2 + phase * 2 + k * 6;
-      if (y < -3) { put(cv, c[0] + 1, y, idx('water', 6), id); put(cv, c[0] + 1, y + 1, idx('water', 4), id); }
-    }
-    for (const [dx, s] of [[-1, 4], [1, 5], [3, 4]]) put(cv, c[0] + dx, -0.5, idx('water', s), id);
-  } else if (q.prop === 'impact') {
-    for (const [x, y, s] of [[12, -2, 3], [14, -5, 4], [28, -3, 3], [30, -6, 2], [26, -9, 4], [10, -8, 2], [21, -12, 3]]) put(cv, x, y, idx('dirt', s), id);
-  } else if (q.prop === 'logs') {
-    const s = R.SB;
-    for (const [dx, dy] of [[0, 0], [-1, -4], [3, -3]]) {
-      const a = add(s, [-16 + dx, -9 + dy]), b = add(s, [8 + dx, -1 + dy]);
-      const d = sub(b, a), L = len(d), u = mul(d, 1 / L), n = perp(u);
-      for (let t = 0; t <= L; t += 0.5) for (let k = -1.5; k <= 1.5; k += 0.5) {
-        const p = add(a, add(mul(u, t), mul(n, k)));
-        put(cv, p[0], p[1], BARK(k < -0.7 ? 1 : k > 0.7 ? 4 : (Math.floor(t) % 5 === 0 ? 2 : 3)), id);
-      }
-      put(cv, b[0], b[1] - 1, idx('thatch', 6), id); put(cv, b[0], b[1], idx('thatch', 5), id); put(cv, b[0] + 1, b[1] - 1, idx('thatch', 4), id);
-    }
-  }
-}
-
-// ---- assemble one frame
-function build(opts, debug) {
-  let { pose = 'idle', frame = 0, facing = 'se', lean = 0 } = opts ?? {};
-  const between = opts?.ph !== undefined;
-  if (!POSES[pose]) pose = 'idle';
-  const n = CREATURE_FRAMES[pose];
-  const f = ((Math.floor(Number(frame) || 0) % n) + n) % n;
-  const ln = lean < 0 ? -1 : lean > 0 ? 1 : 0;
-  if (!FACINGS.includes(facing)) facing = 'se';
-  const back = facing[0] === 'n', flip = facing[1] === 'w';
-  const q = between ? sampleOpts(opts, back) : { ...BASE, ...POSES[pose](f, n) };
-  if (ln < 0) q.glow = Math.max(2, q.glow); // the evil LUT turns the same seams hot red
-  const R = solve(q);
-  const cv = newCanvas(debug);
-  // se: the screen-left side (A) is nearer the viewer; ne: the screen-right side (B) is.
-  const nearS = back ? 'B' : 'A', farS = back ? 'A' : 'B';
-  const opt = (near) => ({ tone: near ? 0 : -1, near, lean: ln, back });
-  const g = {};
-  if (!(q.farOver && !back)) g[farS + 'arm'] = drawArm(cv, farS, R, q, opt(false));
-  g[farS + 'leg'] = drawLeg(cv, farS, R, q, opt(false));
-  g[nearS + 'leg'] = drawLeg(cv, nearS, R, q, opt(true));
-  drawPelvis(cv, R); rimOver(cv, [P_.pelvis]);
-  const cutsW = drawSpine(cv, R, opt(true)); rimOver(cv, [P_.spine]);
-  if (cv.slabLog) cv.slabLog.push({ part: P_.spine, cuts: cutsW });
-  drawChest(cv, R, q, opt(true)); rimOver(cv, [P_.chest]);
-  // A hanging near arm tucks its top slab under the collar; a raised one (hand above the
-  // shoulder) goes over the collar and the hood.
-  const nearEarly = q.farOver && back;
-  const nearArm = nearS === 'A' ? R.armA : R.armB, nearSh = nearS === 'A' ? R.SA : R.SB;
-  const tucked = !nearEarly && nearArm.end[1] >= nearSh[1] - 4;
-  if (tucked) g[nearS + 'arm'] = drawArm(cv, nearS, R, q, opt(true));
-  drawCollar(cv, R, opt(true)); rimOver(cv, [P_.collar]);
-  if (!g[farS + 'arm']) g[farS + 'arm'] = drawArm(cv, farS, R, q, opt(false));
-  if (nearEarly) g[nearS + 'arm'] = drawArm(cv, nearS, R, q, opt(true));
-  drawHood(cv, R, q, opt(true)); rimOver(cv, [P_.hood]);
-  if (!g[nearS + 'arm']) g[nearS + 'arm'] = drawArm(cv, nearS, R, q, opt(true));
-  if (q.prop) drawProp(cv, R, q);
-  // Decorations go over the finished body, each only on the pixels its limb still shows.
-  decorateTorso(cv, R, q, opt(true));
-  for (const S of ['A', 'B']) {
-    decorateLeg(cv, S, R, q, opt(S === nearS), g[S + 'leg']);
-    decorateArm(cv, S, R, q, opt(S === nearS), g[S + 'arm']);
-  }
-  const hood = decorateHood(cv, R, q, opt(true));
-  if (ln > 0 || q.bloom) {
-    // Good lean: a few pale blooms in the moss (shoulders, crown, hip); 3-5 pixels.
-    const pts = [add(R.SA, [-1, -1.5]), add(hood.crown, [1, -1]), add(R.SB, [0, -1]), add(R.P, add(mul(R.rp, -4), mul(R.dp, -2.5)))];
-    for (const p of ln > 0 ? pts : pts.slice(0, 3)) bloom(cv, p[0], p[1], P_.hood);
-  }
-
-  // Anchor: on the ground row (local y in [-1, 0)), midway between the feet, or at the seat.
-  const seat = !!q.seat;
-  const ax0 = between ? q.ax : seat ? R.P[0] : (R.legA.end[0] + R.legB.end[0]) / 2 + 1.7; // +1.7: foot slabs run forward of the ankle
-  const AX = Math.floor(ax0 + OX), AY = OY - 1;
-  // Crop to the painted pixels.
-  let x0 = W, y0 = H, x1 = -1, y1 = -1;
-  for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) if (cv.data[Y * W + X]) {
-    if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
-  }
-  const sw = x1 - x0 + 1, shh = y1 - y0 + 1;
-  const s = createSprite(sw, shh, AX - x0, AY - y0);
-  for (let y = 0; y < shh; y++) s.data.set(cv.data.subarray((y + y0) * W + x0, (y + y0) * W + x1 + 1), y * sw);
-  const contact = seat ? 'seat' : 'feet';
-  const out = flip ? mirror(s) : s;
-  out.contact = contact;
-  if (!debug) return { sprite: out };
-
-  // Debug view for checks (se / ne only): part masks, rig joints and the hood hollow in sprite pixels.
-  const crop = (m) => { const a = new Uint8Array(sw * shh); for (let y = 0; y < shh; y++) a.set(m.subarray((y + y0) * W + x0, (y + y0) * W + x1 + 1), y * sw); return a; };
-  const toS = (p) => [p[0] + OX - x0, p[1] + OY - y0];
-  const masks = {}, owners = crop(cv.own);
-  for (const [name, id] of Object.entries(P_)) if (cv.masks.has(id)) masks[name] = crop(cv.masks.get(id));
-  const joints = {
-    shoulderA: R.SA, elbowA: R.armA.joint, wristA: R.armA.end, shoulderB: R.SB, elbowB: R.armB.joint, wristB: R.armB.end,
-    hipA: R.HA, kneeA: R.legA.joint, ankleA: R.legA.end, hipB: R.HB, kneeB: R.legB.joint, ankleB: R.legB.end,
-  };
-  const hollow = new Uint8Array(sw * shh);
-  if (!back) {
-    const { o: c, r, dn } = hoodFrame(R, q);
-    for (let y = 0; y < shh; y++) for (let x = 0; x < sw; x++) {
-      const rel = [x + x0 - OX + 0.5 - c[0], y + y0 - OY + 0.5 - c[1]];
-      if (inPoly(HOLLOW, rel[0] * r[0] + rel[1] * r[1], rel[0] * dn[0] + rel[1] * dn[1])) hollow[y * sw + x] = 1;
-    }
-  }
-  return {
-    sprite: out, masks, owners, hollow,
-    joints: Object.fromEntries(Object.entries(joints).map(([k, v]) => [k, toS(v)])),
-    seat: toS(R.P), torso: { pelvis: toS(R.P), chest: toS(R.C) }, slabs: cv.slabLog,
-    hands: Object.fromEntries(Object.entries(cv.hands ?? {}).map(([k, h]) => [k, { ...h, o: toS(h.o) }])),
-  };
-}
-
-function paintCreature(opts = {}) {
-  return build(opts, false).sprite;
-}
-
-/**
- * Debug view of one frame for scripts/check-creature-art.mjs: the sprite plus each part's own
- * mask (before nearer parts covered it), the final pixel owners, the rig joints and the hood
- * hollow region, all in sprite pixels. Only meaningful for the drawn facings `se` and `ne`.
- */
-export function creatureDebug(opts) {
-  return build(opts, true);
-}
-
-/** Creature droppings: a small dark mound with a few root fibres, about 5 px. */
+/** What it leaves behind: a small dark heap with a shoot in it. */
 function paintDung() {
-  const rows = [
-    '..ab...',
-    '.abcd..',
-    'abccde.',
-    'bccdde.',
-  ];
-  const key = { a: idx('dirt', 4), b: idx('dirt', 3), c: idx('bark', 2), d: idx('bark', 1), e: idx('dirt', 1) };
-  const s = createSprite(9, rows.length + 2, 4, rows.length + 1);
-  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (key[ch]) s.data[(y + 1) * s.w + x + 1] = key[ch]; }));
-  // Dark rim on the shadow side, root fibres poking out.
-  for (const [x, y] of [[8, 4], [7, 5], [6, 5], [5, 5], [2, 5], [3, 5], [4, 5], [1, 5]]) s.data[y * s.w + x] = idx('ink', 1);
-  for (const [x, y, c] of [[7, 2, BARK(2)], [8, 1, BARK(1)], [0, 4, BARK(2)], [4, 0, MOSS(3)]]) s.data[y * s.w + x] = c;
+  const s = createSprite(9, 7, 4, 6), key = { a: idx('dirt', 4), b: idx('dirt', 3), c: idx('bark', 2), k: idx('ink', 1), g: idx('foliage', 6) };
+  ['....g....', '...gg.g..', '...kagk..', '..kabbk..', '.kabbcck.', 'kabbccck.', '.kkkkkk..'].forEach((row, y) => [...row].forEach((ch, x) => { if (key[ch]) s.data[y * s.w + x] = key[ch]; }));
   return s;
 }
 
-export const sprites = {
-  creature: paintCreature,
-  dung: paintDung,
-};
+/** The nest it sleeps in: a ring of straw and moss on worn ground, flowers in it when it is kind. */
+function paintBed({ lean = 0 } = {}) {
+  const s = createSprite(82, 43, 41, 21);
+  for (let y = 0; y < 43; y++) for (let x = 0; x < 82; x++) {
+    const a = Math.atan2((y - 21) * 2, x - 41), d = Math.hypot((x - 40.5) / 40, (y - 21) / 20.5) + 0.05 * Math.sin(a * 9) + 0.03 * Math.sin(a * 23);
+    if (d > 1) continue;
+    const n = (x * 7 + y * 13 + (x ^ y) * 3) % 11;
+    let c;
+    if (d < 0.68) c = idx('thatch', n < 2 ? 4 : n < 5 ? 6 : 5);
+    else if (d > 0.95) c = idx(lean < 0 ? 'bark' : 'foliage', 1);
+    else c = lean < 0 ? idx('bark', n < 4 ? 2 : 3) : idx(n < 3 ? 'thatch' : 'foliage', n < 3 ? 6 : y < 14 ? 6 : n < 7 ? 5 : 4);
+    if (d >= 0.68 && d < 0.73) c = idx('thatch', 2);
+    s.data[y * 82 + x] = c;
+  }
+  if (lean >= 0) for (const [x, y, p] of [[10, 15, 'plaster'], [27, 5, 'rose'], [60, 6, 'plaster'], [73, 26, 'rose'], [18, 34, 'grain'], [49, 38, 'plaster']]) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) s.data[(y + dy) * 82 + x + dx] = idx(p, 6);
+    s.data[y * 82 + x] = idx('fire', 5);
+  }
+  return s;
+}
 
-const firstFrames = Object.keys(CREATURE_FRAMES).map((pose) => ({ pose, frame: 0, facing: 'se', lean: 0 }));
-const walkFrames = Array.from({ length: CREATURE_FRAMES.walk }, (_, frame) => ({ pose: 'walk', frame, facing: 'se', lean: 0 }));
+const NOTES = {
+  heart: ['.kkk.kkk.', 'kHhkkhhhk', 'kHhhhhhhk', 'khhhhhhdk', '.khhhhdk.', '..khhdk..', '...kdk...', '....k....'],
+  frown: ['..kkkkk..', '.kbbbbbk.', 'kbbbbbbck', 'kbkbbkbck', 'kbbbbbbck', 'kbbkkkbck', 'kbkbbbkck', '.kcccck..', '..kkkk...'],
+  up: ['....k....', '...kgk...', '..kGggk..', '.kGgggdk.', 'kkkGgdkkk', '..kGgdk..', '..kGgdk..', '..kkkkk..'],
+  down: ['..kkkkk..', '..kRrsk..', '..kRrsk..', 'kkkRrskkk', '.kRrrrsk.', '..kRrsk..', '...ksk...', '....k....'],
+  want: ['.kkk.kkk.', 'kwwkkwwwk', 'kw.....wk', 'kw.....wk', '.kw...wk.', '..kw.wk..', '...kwk...', '....k....'],
+  spark: ['.k.k.', 'khkhk', 'khhhk', '.khk.', '..k..'],
+  grow: ['....k....', '...kyk...', '...kyk...', 'kkkkyykkk', 'kyyyyyyyk', '.kyyyyyk.', '..kyyyk..', '.kyykyyk.', '.kkk.kkk.'],
+};
+const NOTE_KEY = { k: ['ui-ink', 0], H: ['rose', 7], h: ['rose', 5], d: ['rose', 3], b: ['lightning', 5], c: ['lightning', 3], G: ['heal', 6], g: ['heal', 5], R: ['fire', 5], r: ['fire', 3], s: ['fire', 2], y: ['fire', 6], w: ['rose', 7] };
+NOTE_KEY.d = ['rose', 3];
+function paintNote({ kind = 'heart' } = {}) {
+  const rows = NOTES[kind], w = rows[0].length, s = createSprite(w, rows.length, w >> 1, rows.length - 1);
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { const c = kind === 'up' && ch === 'd' ? ['heal', 3] : NOTE_KEY[ch]; if (c) s.data[y * w + x] = idx(...c); }));
+  return s;
+}
+
+export const sprites = { creature: paint, dung: paintDung, 'giant-bed': paintBed, 'giant-note': paintNote };
 export const previews = {
   creature: [
-    ...firstFrames,
-    ...walkFrames,
-    { pose: 'idle', frame: 0, facing: 'se', lean: -1 },
-    { pose: 'idle', frame: 0, facing: 'se', lean: 1 },
-    { pose: 'idle', frame: 0, facing: 'ne', lean: 0 },
+    ...Object.keys(CREATURE_FRAMES).map((pose) => ({ pose, frame: 1, facing: 'se', lean: 0 })),
+    ...[-1, 1].flatMap((lean) => ['se', 'ne'].map((facing) => ({ pose: 'idle', frame: 0, facing, lean }))),
+    ...[1, 2].map((size) => ({ pose: 'idle', frame: 0, facing: 'se', lean: 0, size })),
   ],
+  'giant-bed': [{ lean: 0 }, { lean: -1 }],
+  'giant-note': Object.keys(NOTES).map((kind) => ({ kind })),
 };
-

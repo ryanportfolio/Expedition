@@ -27,8 +27,9 @@ export function createCreaturePaths(world, maxStep = 2) {
 
   let mapRef = null, steps = null;
 
-  /** { dist: Float64Array, prev: Int32Array } from start tile index (dist Infinity = unreachable). */
-  function field(start) {
+  /** { dist: Float64Array, prev: Int32Array } from start tile index (dist Infinity = unreachable).
+   * `toll` (Float32Array, optional): extra cost of setting foot on each tile. */
+  function field(start, toll = null) {
     const W = world.w, N = W * world.h;
     if (mapRef !== world.height || steps.length !== N) { mapRef = world.height; steps = stepMasks(world, canStep); }
     const dist = new Float64Array(N).fill(Infinity);
@@ -45,7 +46,7 @@ export function createCreaturePaths(world, maxStep = 2) {
       const x = i % W, y = (i - x) / W, m = steps[i];
       for (let k = 0; k < 8; k++) {
         if (!(m & (1 << k))) continue;
-        const j = (y + D8[k][1]) * W + x + D8[k][0], nd = d + COST[k];
+        const j = (y + D8[k][1]) * W + x + D8[k][0], nd = d + COST[k] + (toll ? toll[j] : 0);
         if (nd < dist[j]) { dist[j] = nd; prev[j] = i; heapPush(h, nd, j); }
       }
     }
@@ -78,5 +79,22 @@ export function createCreaturePaths(world, maxStep = 2) {
     return best;
   }
 
-  return { walkable, canStep, field, pathTo, goalNear, D8 };
+  /**
+   * Cheapest tile right beside building b's footprint, or -1. A tile behind the building (up the
+   * screen, where its roof hides who stands there) counts `behind` tiles further off. Below 0 it is the
+   * tiles in front that count as further off.
+   */
+  function goalBeside(f, b, behind = 0) {
+    const W = world.w;
+    let best = -1, bd = Infinity;
+    for (let ty = b.ty - 1; ty <= b.ty + b.fh; ty++)
+      for (let tx = b.tx - 1; tx <= b.tx + b.fw; tx++) {
+        if ((tx >= b.tx && tx < b.tx + b.fw && ty >= b.ty && ty < b.ty + b.fh) || !world.inBounds(tx, ty)) continue;
+        const d = f.dist[ty * W + tx] + (tx < b.tx || ty < b.ty ? Math.max(0, behind) : Math.max(0, -behind));
+        if (d < bd) { bd = d; best = ty * W + tx; }
+      }
+    return best;
+  }
+
+  return { walkable, canStep, field, pathTo, goalNear, goalBeside, D8 };
 }

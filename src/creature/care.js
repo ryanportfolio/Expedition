@@ -2,7 +2,7 @@
 // it lists what it could do and again at each step of doing it (src/systems/creature.js), and every
 // throw goes through landingOk(). Nothing it has learned and no need it feels enters here.
 //
-// - The player's villagers and buildings: never eaten, thrown, smashed. Grain comes out of a player's
+// - The player's villagers and buildings: never eaten, thrown, smashed (it may dance with them). Grain comes out of a player's
 //   store only while the village keeps plenty (reserve()); a field is never eaten.
 // - The rival village (villagers, buildings, what lies or grows on its land) is left alone, unless the
 //   player sent the giant to a spot at that village (the order); then only things near that spot.
@@ -48,9 +48,9 @@ export function createCare(world, { order }) {
   function allows(verb, e) {
     if (!e) return false;
     if (ours(e)) {
-      if (e.kind === 'villager') return false;
+      if (e.kind === 'villager') return verb === 'play';
       if (verb === 'eat') return e.type === 'store' && e.stage === 'done' && e.hp > 0 && e.grain >= T.grainBite && grain() - T.grainBite >= reserve();
-      return verb === 'haul' || verb === 'water';
+      return verb === 'haul' || verb === 'water' || verb === 'build';
     }
     if (owned(e)) return ordered(e.x, e.y);
     // trees, rocks, wood: what lies on the rival's land is the rival's

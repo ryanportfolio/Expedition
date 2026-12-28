@@ -1470,6 +1470,17 @@ export function createVillageSim(game) {
   /** True when the hand can god-build site b: a site of ours that is not alight. */
   const canGodBuild = (b) => !!mapRef && b?.kind === 'building' && b.owner === 'player' && isSite(b) && !(b.burning > 0);
 
+  /** Somebody who is not a villager (the giant) puts `seconds` of a builder's work into site b.
+   * Returns true while there is more to do. */
+  function lendHand(b, seconds) {
+    if (!canGodBuild(b) || b.stage !== 'building') return false;
+    const need = KINDS[b.type].buildTime;
+    b.progress = Math.min(need, b.progress + seconds);
+    if (b.progress < need) return true;
+    complete(b);
+    return false;
+  }
+
   /** God-building: pours up to `max` whole units of wood from the hand into site b. The whole job
    * costs godBuildFactor x woodCost: woodCost of it is the timber (woodHave), the rest stands in for
    * the builders' labour (progress). Each unit goes to the two parts in proportion to what each still
@@ -1522,7 +1533,7 @@ export function createVillageSim(game) {
 
   const api = {
     setup, update, placeBlueprint, validate, stats, lastReason: null,
-    buildingAt, dropPlace, handSource, handTake, handSink, handPut, canGodBuild, godBuild,
+    buildingAt, dropPlace, handSource, handTake, handSink, handPut, canGodBuild, godBuild, lendHand,
     /** True when a sapling could take root at (x, y) now (the spread's and rain's test). */
     seedable: (x, y) => !!mapRef && seedable(x, y),
     /** True when (x, y) is town land (either village's influence): no replanting or seeding there. */
