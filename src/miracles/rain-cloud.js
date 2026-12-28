@@ -5,11 +5,11 @@
 // Each billow can be grown on its own, so the cloud gathers out of the clear air and comes apart
 // again. A full-grown cloud loops through FRAMES pictures, each worked out once and kept: one picture
 // costs a few milliseconds, stamping it costs next to nothing.
-import { fit, clamp, smooth, loopNoise, tileNoise } from 'pixelfx';
-import { hex } from './paint.js';
+import { clamp, smooth, loopNoise } from 'pixelfx';
+import { hex, noise } from './paint.js';
 
-export const FRAMES = 24; // pictures in the loop
-export const FPS = 8;
+export const FRAMES = 14; // pictures in the loop
+export const FPS = 5;
 export const BASE = -98; // px from the ground to the flat underside
 const TOP = -158, TH = 0.35, VIS = Math.sqrt(1 - Math.sqrt(TH));
 // the billows: [x, y, visible radius, squash]
@@ -42,21 +42,21 @@ function picture(ph, grow) {
         GY[j] += (-4 * u * dy) / (r2 * sq);
       }
   });
-  const K = fit(RAMP, 7), data = new Uint32Array(GW * GH);
+  const drift = ph * 16, data = new Uint32Array(GW * GH);
   for (let y = 0; y < GH; y++) {
     const cy = y + H0 + 0.5;
     for (let x = 0; x < GW; x++) {
       const j = y * GW + x;
       if (FIELD[j] < TH - 0.06) continue;
-      const cx = x + W0 + 0.5, base = BASE + 1.5 * tileNoise(cx * 0.12 + 9 * ph, 3, 9, 0, 5);
-      const F = FIELD[j] * (1 - smooth(base - 3, base, cy)) + 0.05 * tileNoise(cx * 0.21 + 18 * ph, cy * 0.21, 18, 0, 1);
+      const cx = x + W0 + 100.5, base = BASE + 3 * noise(3, cx * 0.12 + drift, 16) - 1.5;
+      const F = FIELD[j] * (1 - smooth(base - 3, base, cy)) + 0.1 * noise(cy * 0.21 + 40, cx * 0.21 + drift, 16) - 0.05;
       if (F < TH) continue;
       const gl = Math.hypot(GX[j], GY[j]) || 1, lam = -(GX[j] * 0.42 + GY[j] * 0.9) / gl, edge = Math.min(1, gl * 5) * (F < TH + 0.08 ? 1 : 0.55);
       const up = 1 - 2 * clamp((cy - TOP) / (BASE - TOP));
-      let i = 2.8 + 2 * up + 1.4 * lam * edge + 0.4 * tileNoise(cx * 0.16 + 12 * ph, cy * 0.16, 12, 0, 9);
+      let i = 2.8 + 2 * up + 1.4 * lam * edge + 0.8 * noise(cy * 0.16 + 90, cx * 0.16 + drift, 16) - 0.4;
       if (F < TH + 0.05 && lam > 0.3 && up > -0.5) i += 1;
       if (cy > base - 5) i -= 1;
-      data[j] = K[clamp(Math.round(i), 0, 6)];
+      data[j] = RAMP[clamp(Math.round(i), 0, 6)];
     }
   }
   return { w: GW, h: GH, ax: -W0, ay: -H0, data };

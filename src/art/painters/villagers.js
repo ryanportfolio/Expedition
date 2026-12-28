@@ -10,7 +10,7 @@
 // so a 1 px handle stays 1 px.
 //
 // Jobs read at a glance by tool and dress: farmer = straw hat + hoe, forester = rolled sleeves
-// + axe, miner = dark cap + pick, builder = leather apron + mallet, worshipper = pale hood and long
+// + axe, miner = dark cap + pick, builder = leather apron + mallet, worshipper = coloured hood and long pale
 // robe, breeder = rose headscarf, idle = plain.
 // `glow` (a job set by the hand, step 4 of docs/gameplay-spec.md): the outline is drawn in the job's
 // colour (JOB_GLOW) instead of ink. Every glow ramp is one that does not shift with alignment, so a
@@ -200,7 +200,7 @@ function palette(job, owner) {
     hat: idx('thatch', 6), hatS: idx('thatch', 4), hatD: idx('thatch', 3),
     cap: idx('ui-ink', 4), capS: idx('ui-ink', 2), lamp: idx('fire', 6),
     scarf: idx('rose', 6), scarfS: idx('rose', 4),
-    hood: idx('ui-parchment', 6), hoodS: idx('ui-parchment', 4),
+    hood: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 6), hoodS: idx(owner === 'rival' ? 'cloth-rival' : 'cloth-player', 4),
     robe: idx(cloth, top - 1), robeS: idx(cloth, top - 3),
     apron: idx('ui-parchment', 3), apronS: idx('ui-parchment', 2),
     // tools

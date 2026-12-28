@@ -6,7 +6,7 @@
 // Records are reused, and past CAP the oldest one goes.
 import { hex, mix, add, hash } from './paint.js';
 
-const CAP = 700, FIRST_ID = -3000000;
+const CAP = 460, FIRST_ID = -3000000;
 
 // ---- signs: 1 = outline, letters = colours below
 const INK = { 1: '#2a1a24' };
@@ -18,7 +18,6 @@ const SIGNS = {
   shouts: { c: { a: '#ff5a3c', b: '#ffd0a8' }, m: ['.11..11.', '1ba11ba1', '1ba11ba1', '1ba11ba1', '.1a1.1a1', '.11..11.', '1ba11ba1', '.11..11.'] },
   wonder: { c: { a: '#fff4cf', b: '#ffffff' }, m: ['.111.', '1bba1', '1baa1', '1baa1', '.1a1.', '.111.', '.1a1.', '.111.'] },
   anger: { c: { a: '#e8442e', b: '#ff9a6a' }, m: ['.11.11.', '1a1.1a1', '11a.a11', '..111..', '11a.a11', '1a1.1a1', '.11.11.'] },
-  hi: { c: { a: '#a8e07c', b: '#efffd8' }, m: ['.11111.', '1baaaa1', '1a1a1a1', '1a1a1a1', '1aaaaa1', '.11a11.', '...1...'] },
 };
 const signs = {};
 for (const [name, { c, m }] of Object.entries(SIGNS)) {

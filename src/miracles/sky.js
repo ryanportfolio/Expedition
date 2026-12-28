@@ -66,12 +66,12 @@ export function createSky(game) {
       for (const c of clouds) {
         const k = Math.min(1, c.t / GATHER, (c.end + PART - c.t) / PART), rx = Math.round((c.r + 0.7) * 22.6 * (0.5 + 0.5 * k)), ry = rx >> 1;
         const cx = Math.round((c.x - c.y) * 16 - ctx.camX), cy = Math.round((c.x + c.y) * 8 - c.z * 8 - ctx.camY), left = 256 - Math.round(52 * k);
+        const blue = Math.min(256, left + 20);
         for (let y = Math.max(0, cy - ry); y <= Math.min(ctx.h - 1, cy + ry); y++) {
-          const half = Math.sqrt(1 - ((y - cy) / ry) ** 2) * rx;
-          for (let x = Math.max(0, Math.round(cx - half)), end = Math.min(ctx.w - 1, Math.round(cx + half)); x <= end; x++) {
-            const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
-            if (d > 0.86 && ((x + y) & 1)) continue; // a dithered rim
-            dim(ctx.buf, y * ctx.w + x, left, left, Math.min(256, left + 20));
+          const v = ((y - cy) / ry) ** 2, half = Math.round(Math.sqrt(1 - v) * rx), solid = v < 0.74 ? Math.round(Math.sqrt(0.74 - v) * rx) : -1;
+          for (let x = Math.max(0, cx - half), end = Math.min(ctx.w - 1, cx + half); x <= end; x++) {
+            if (Math.abs(x - cx) > solid && ((x + y) & 1)) continue; // a dithered rim
+            dim(ctx.buf, y * ctx.w + x, left, left, blue);
           }
         }
       }
@@ -96,7 +96,7 @@ export function createSky(game) {
       if (step !== c.f || !c.pic) { c.f = step; c.pic = cloudPart(f, k); }
     }
     const { pic } = c, { buf, w, h } = ctx, [r, g, b] = game.renderer.light.shade();
-    const kr = Math.min(256, Math.round(256 * r)), kg = Math.min(256, Math.round(256 * g)), kb = Math.min(256, Math.round(256 * b)), plain = kr + kg + kb >= 766;
+    const kr = Math.min(256, Math.round(256 * r)), kg = Math.min(256, Math.round(256 * g)), kb = Math.min(256, Math.round(128 * (b + g))), plain = kr + kg + kb >= 766;
     const left = vx - pic.ax, top = vy - pic.ay;
     for (let y = Math.max(0, -top), end = Math.min(pic.h, h - top); y < end; y++) {
       const src = y * pic.w, out = (top + y) * w + left;
@@ -112,6 +112,7 @@ export function createSky(game) {
   function pourDown(ctx, c) {
     const hard = api.pour(c);
     if (hard <= 0) return;
+    const lit = 0.4 + 0.6 * Math.min(1, game.renderer.light.shade()[1]); // rain has no light of its own
     const { buf, w, h } = ctx, n = Math.round(DROPS * hard * (c.r / 4) ** 2), life = FALL + SPLASH;
     for (let i = 0; i < n; i++) {
       const t = c.t / life + hash(i, 1, c.seed), turn = Math.floor(t), age = (t - turn) * life;
@@ -123,7 +124,7 @@ export function createSky(game) {
       const z = ground(x, y), gx = Math.round(lx - ctx.camX), gy = Math.round((x + y) * 8 - z * 8 - ctx.camY);
       if (gx < -30 || gx > w + 30 || gy < 0 || gy > h + 110) continue;
       if (age < FALL) {
-        const up = Math.round((1 - age / FALL) * (-BASE + (c.z - z) * -8)), len = 7 + (i % 4) * 2, col = i % 3 ? FAR : NEAR, k = i % 3 ? 150 : 200;
+        const up = Math.round((1 - age / FALL) * (-BASE + (c.z - z) * -8)), len = 7 + (i % 4) * 2, col = i % 3 ? FAR : NEAR, k = ((i % 3 ? 150 : 200) * lit) | 0;
         for (let s = 0; s < len; s++) {
           const Y = gy - up - s, X = gx + Math.round((up + s) * SLANT);
           if (X >= 0 && Y >= 0 && X < w && Y < h) mix(buf, Y * w + X, col, s > len - 3 ? k >> 1 : k);

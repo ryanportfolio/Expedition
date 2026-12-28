@@ -87,6 +87,7 @@ export function createEffects(game, { getFire, getShow }) {
             if (e.kind === 'building' && typeof e.hp === 'number') e.hp = Math.max(0, e.hp - L.buildingDamage);
             if (d2 <= L.igniteRadius ** 2) getFire().ignite(e, TUNING.fire.startBurning);
           }
+          wounds(x, y, L.damageRadius);
           game.events.emit('strike', { x, y, r: L.damageRadius, power: 1 });
         });
       });
@@ -116,6 +117,7 @@ export function createEffects(game, { getFire, getShow }) {
           if (e.kind === 'tree' && d <= M.killRadius) e.hp = Math.min(e.hp ?? 1, 0.25);
           if (d <= M.igniteRadius) getFire().ignite(e, TUNING.fire.startBurning);
         }
+        wounds(x, y, M.radius + 2);
         leaveOre(x, y, M.oreRock);
         game.events.emit('strike', { x, y, r: M.radius, power: 2 });
         game.events.emit('meteor-impact', { x, y, r: M.radius });
@@ -123,6 +125,7 @@ export function createEffects(game, { getFire, getShow }) {
     },
   };
 
+  const wounds = (x, y, r) => { for (const e of game.world.query({ x, y, r })) getShow().blaze.wound(e); };
   /** Distance from (x, y) to the edge of e's footprint, or to e itself when it has none. */
   function edge(e, x, y) {
     if (e.tx === undefined || !(e.fw > 0)) return Math.hypot(e.x - x, e.y - y);

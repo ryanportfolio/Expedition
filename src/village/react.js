@@ -120,7 +120,7 @@ export function createReactions(game, { scare }) {
     for (const c of world.query({ kind: 'creature' })) for (const v of crowd(c.x, c.y, GIANT_R)) {
       if (v.owner !== 'player' || time - (v.giantAt ?? -99) < GIANT_REST) continue;
       v.giantAt = time;
-      feel(v, c.x, c.y, [['wave', 1.3, pick(v.id, 12) < 0.35 ? 'heart' : 'hi']], pick(v.id, 13) * 0.8);
+      feel(v, c.x, c.y, [['wave', 1.3, pick(v.id, 12) < 0.5 ? 'heart' : 'note']], pick(v.id, 13) * 0.8);
     }
   }
 
