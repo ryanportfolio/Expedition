@@ -1,7 +1,7 @@
 // What the other god does back. After a miracle or a big gift at its village, or once some of its people have
 // gone over, it broods for 20 to 50 seconds and then makes one of three moves. Each is announced, takes
 // its time and can be stopped; one that succeeds wins a few hearts back (alignment.yield: never past the
-// last quarter the player reached).
+// last quarter the player reached). From R.answer.from on it makes one of them every other visit anyway.
 //
 //   storm    it brews a cloud over its village and blows it down the road to the player's town, where it
 //            tears off a tile or two and puts lamps out. Three flicks of the hand blow it apart, any miracle
@@ -20,18 +20,26 @@ const LIKES = { harm: ['storm', 'dare', 'basket'], gift: ['basket', 'storm', 'da
 
 export function createAnswer(c) {
   const { game, world, rng } = c, A = R.answer;
-  const push = (amount, x, y, why, count) => { const lost = game.systems.alignment.yield?.(amount, x, y, why, count) ?? 0; if (lost > 0) c.say('laugh'); return lost; };
+  const push = (amount, x, y, why, count, deep) => { const lost = game.systems.alignment.yield?.(amount, x, y, why, count, deep) ?? 0; if (lost > 0) c.say('laugh'); return lost; };
 
   /** Something the player did calls for an answer: 'harm', 'gift' or 'loss'. */
   function provoke(why) {
     const s = c.s;
-    if (s.answer || s.storm || s.leavers || game.state.won || s.clock - s.answered < A.rest) return;
+    if (s.answer || s.storm || s.leavers || s.big || s.out || game.state.won || s.clock - s.answered < A.rest) return;
     s.answer = { why, in: rng.range(...A.broods) };
   }
   function begin(kind) {
     const s = c.s;
     if (kind === 'storm') { s.job = { k: 'brew', t: A.brew, n: A.brew }; c.say('grumble'); return true; }
     return c.visit(kind);
+  }
+  /** The next of the three in turn, for nothing in particular. True when it has set about it. */
+  function any() {
+    const s = c.s, all = ['storm', 'basket', 'dare'].filter((k) => k !== s.lastAnswer);
+    if (s.storm || s.leavers || s.clock - s.answered < A.quiet) return false;
+    if (rng.next() < 0.5) all.reverse();
+    for (const k of all) if (begin(k)) { s.lastAnswer = k; s.answered = s.clock; s.next = Math.max(s.next, A.quiet); return true; }
+    return false;
   }
   /** Called at home with nothing better to do. True when it has set about it. */
   function due() {
@@ -132,7 +140,7 @@ export function createAnswer(c) {
   }
 
   return {
-    provoke, due, loose, buffet, lure, outGift, push,
+    provoke, due, any, loose, buffet, lure, outGift, push,
     update(dt) {
       const s = c.s;
       if (s.answer) s.answer.in -= dt;

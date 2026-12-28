@@ -1663,7 +1663,7 @@ export function createVillageSim(game) {
       v.frame = Math.floor(v.anim * 6) % 4;
     }
 
-    if (praying) {
+    if (praying && !game.systems.rival?.flameless) { // nobody hears them while the temple is dark (src/rival/great.js)
       const more = 1 + TOWN.shrinePrayer * (villages.player.town.shrines ?? 0), cap = T.powerCap + TOWN.shrineCap * (villages.player.town.shrines ?? 0);
       game.state.power = Math.max(Math.min(game.state.power ?? 0, cap), Math.min(cap, (game.state.power ?? 0) + praying * T.worshipPower * more * dt));
     }

@@ -43,12 +43,44 @@ export const RIVAL = {
   },
   // ---- its answers (answer.js)
   answer: {
-    broods: [18, 42], rest: 100, quiet: 45, // s until it answers; between two answers; until its next visit after one
+    broods: [18, 42], rest: 150, quiet: 110, // s until it answers; between two answers; until its next visit after one
     big: 0.018, // belief one deed must win to be worth an answer
     brew: 4.5, drift: 4.8, rages: 11, hp: 3, tiles: 2, // the storm: s, tiles/s, s over the town, flicks, roofs
     flick: 260, reach: 46, // px/s of the hand, and px from the cloud's middle
     waits: 38, // s it holds the rope out
+    from: 0.25, // belief from which every other visit is one of these, asked for or not
     costs: { storm: 0.025, each: 0.009, dare: 0.015 }, // belief lost
+  },
+
+  // ---- the tug of war (the dare in pranks.js). The flag on the rope goes from -1 (its) to 1 (the player's)
+  rope: {
+    reach: 3, // tiles from the middle mark to either side's
+    slack: 1.6, full: 4, // tiles the hand has to be past the flag before it pulls at all; and more, for all it can
+    pull: 0.32, heave: 0.3, lean: 0.05, // flag a second: the hand at its hardest; the glove heaving, and catching its breath
+    beat: 2.4, heaves: 0.9, // s from one heave to the next; s one lasts
+    frays: 0.6, mends: 0.28, // strain a second from pulling hard against a heave; and what easing off takes away
+    tires: 40, // s after which its arm is gone
+  },
+
+  // ---- its two great moves (great.js)
+  great: {
+    at: [0.5, 0.76], // belief from which each is due: it may be out on a visit just then, so the second is seen at about 80%
+    wait: 7, apart: 45, after: 110, // s until it sets out once it is due; from one to the other, at least; until its next visit
+    flame: {
+      grip: 3, // what it takes to make it let go: a flick 1, a rock or a miracle 2, the giant 3
+      speed: 3.3, tug: 1.5, // tiles a second with the bowl; s of holding on that pull it away
+      costs: 0.08, byHand: 0.07, bySelf: 0.05, late: 0.04, // belief: it is home with it; the fire is back (late: from there)
+      near: 2.6, lies: 9, homing: 3.4, // tiles from the temple at which it catches; s it lies; tiles a second it floats home at
+      theirs: 55, // s it burns over there
+    },
+    big: {
+      hp: 9, regain: 0.12, peace: 4, rest: 0.45, // air; what it blows back in a second, once left alone for so long; s between two hits
+      pumps: 6.2, drift: 4.4, beat: 4.4, bounces: 6, // s; tiles a second; s a bounce; how many
+      costs: 0.014, wins: 0.09, // belief: each bounce; going pop
+      rock: 2, miracle: 3, mighty: 6, giant: 3, giantAlone: 0.8, stopper: 5, // air each lets out
+      pull: 2.4, cord: 6, // s of pulling hard on its cord; height units it hangs down
+      flick: 260, flies: 3.4, // px a second of the hand; s it flies round
+    },
   },
 
   // ---- its mischief
@@ -56,5 +88,5 @@ export const RIVAL = {
   lure: 15, // tiles from the town's middle at which it snatches the one who followed
 
   // ---- growing soft
-  softFrom: 0.55, bowFrom: 0.85, // belief: it begins to have second thoughts; it comes with flowers
+  softFrom: 0.55, bowFrom: 0.9, // belief, once it has lost its last stand: it has second thoughts; it comes with flowers
 };

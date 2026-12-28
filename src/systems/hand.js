@@ -788,7 +788,7 @@ export function create(game) {
     // shake: fast back-and-forth while holding anything empties the hand
     const dx = p.sx - lastSx, dy = p.sy - lastSy;
     lastSx = p.sx; lastSy = p.sy;
-    if (!list.length) shaker.reset();
+    if (!list.length || list[0].firm) shaker.reset(); // a rope somebody else is pulling at is not shaken off
     else if (dx || dy) {
       const r = shaker.move(dx, dy, hand.time, true);
       if (r && r.strength >= 1) { shake(); list = heldList(); }

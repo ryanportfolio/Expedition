@@ -14,6 +14,7 @@
 //     doff      takes its cuff off like a hat and bows, f 0-3
 //     sulk      sat down with its back to it all, one finger drumming, f 0-1
 //   rival-bag     its travelling bag                     rival-loot { what }  tile, cake, frog, pot, flower, purse
+//   rival-balloon { size 1-8, sq, f, holes, sad }  itself, blown up tight, with a face; anchored at the stopper
 //   rival-mark    the small round picture of it for the view's edge
 //
 // The velvet is painted in the `lightning` ramp; src/rival/draw.js draws it with a LUT where that ramp is
@@ -260,6 +261,8 @@ const LOOT = {
   purse: [['..v.v..', '...v...', '..yyy..', '.vVvvu.', 'vVyvvvu', 'vvvyvvu', '.vvvuu.'], 3],
   can: [['..kkkk...', '.k....k..', 'yYYYYYy.y', 'yYYYyyooY', 'yYYyyyo..', 'yyyyyoo..', '.ooooo...'], 4],
   rope: [['...yyyy...', '..yYooyo..', '.yY....yo.', '.yo....yo.', '.yo....yo.', '..yo..yo..', '...yYyo...', '...oyYo...', '..yYoyo...', '...oyo....'], 5],
+  bowl: [['yyyyyyyyyyy', 'YYYYYYYyyyo', '.yYYyyyyoo.', '..yyyyyoo..', '....yo.....', '...yyoo....', '..yYyyyoo..'], 5],
+  cork: [['...yy...', '..y..o..', '..y..o..', '...yo...', '.llbbbB.', '.lbbbBB.', '.lbbbBB.', '..bbBB..'], 4],
   hammer: [['kkkkk.', 'WwwWk.', 'kkkkk.', '..b...', '..b...', '..b...', '..B...'], 2],
 };
 const loot = ({ what = 'tile' } = {}) => map(LOOT[what]?.[0] ?? LOOT.tile[0], K, LOOT[what]?.[1] ?? 4);
@@ -295,13 +298,47 @@ function tub() {
   }
   return outline(s, INK);
 }
+/** Blown up: a drum-tight ball of velvet with stubs for fingers, tied off at the wrist, and a face on it. Each
+ * hole it has got wears a plaster. sq: flat (above 0) or tall. */
+function balloon({ size = 8, sq = 0, f = 0, holes = 0, sad = 0 } = {}) {
+  const k = size / 8, rx = 43 * k * (1 + sq * 0.07), ry = 38 * k * (1 - sq * 0.09), R = 40 * k, cuffs = 6 + 7 * k;
+  const W = Math.ceil(rx * 3 + 30), H = Math.ceil(ry * 2.9 + cuffs * 2 + 16), cx = W >> 1, by = H - 3, cy = by - cuffs - 5 - ry, s = createSprite(W, H, cx, by);
+  cuff(s, cx, cy + ry - 1, 0, 1, cuffs * 0.8);
+  limb(s, cx - rx * 0.72, cy + ry * 0.1, R * 0.27, cx - rx * 1.24, cy - ry * (0.2 + f * 0.05), R * 0.23, 0.5); // the thumb
+  for (const [a, up, l] of [[0.66, 1.2, -0.7], [0.24, 1.46, -0.3], [-0.2, 1.48, 0], [-0.62, 1.26, 0.3]]) limb(s, cx + rx * a, cy - ry * 0.55, R * 0.29, cx + rx * a * 1.22, cy - ry * up, R * 0.235, l);
+  ring(s, Math.round(cx - rx * 0.24), Math.round(cy - ry * 1.2));
+  for (let y = Math.floor(-ry); y <= ry; y++) for (let x = Math.floor(-rx); x <= rx; x++) {
+    const nx = x / rx, ny = y / ry, q = nx * nx + ny * ny;
+    if (q > 1) continue;
+    const lit = -0.5 * nx - 0.62 * ny + 0.6 * Math.sqrt(1 - q);
+    let v = q > 0.965 && lit < 0.4 ? 1 : 2.3 + lit * 3.7;
+    if (nx < -0.38 && nx > -0.62 && ny < -0.3 && ny > -0.62) v = 7; // a shine on it
+    if (size > 3 && Math.abs(ny + 0.02) > 0.62 && Math.abs(nx) < 0.62 && Math.abs((nx * 6) % 2) < 0.24 && (y & 3) < 2) v = ny > 0 ? 1 : 6; // stitches under strain
+    px(s, cx + x, cy + y, V(Math.round(v)));
+  }
+  const E = Math.max(2, Math.round(7 * k)), ink = idx('ink', 0), white = idx('ui-parchment', 7), ex = Math.round(15 * k), ey = Math.round(cy - 5 * k), T = Math.max(1, Math.round(2.6 * k));
+  for (const d of [-1, 1]) {
+    ellipse(s, cx + d * ex, ey, E, E + 1, white, ink);
+    ellipse(s, cx + d * ex - Math.round(E * 0.2) * (sad ? 0 : 1), ey + Math.round(E * (sad ? -0.25 : 0.3)), Math.max(1, E >> 1), Math.max(1, E >> 1), ink, ink);
+    for (let x = -E - 1; x <= E + 1; x++) rect(s, cx + d * ex + x, ey - E - Math.round(5 * k) + Math.round((sad ? d * x : -d * x) * 0.5), 1, T, ink);
+  }
+  const mw = Math.round(13 * k), my = Math.round(cy + 13 * k);
+  if (sad) ellipse(s, cx, my + 2, Math.max(2, Math.round(5 * k)), Math.max(2, Math.round(6 * k)), ink, ink);
+  else for (let x = -mw; x <= mw; x++) { const y = Math.round((1 - (x / mw) ** 2) * 9 * k); rect(s, cx + x, my, 1, y + 1, ink); if (y > 3 && x % 5) rect(s, cx + x, my + 1, 1, Math.max(1, Math.round(3 * k)), white); }
+  if (size > 3) [[-0.62, 0.42], [0.6, -0.42], [0.55, 0.5], [-0.1, -0.68], [-0.75, -0.08], [0.82, 0.08]].slice(0, holes).forEach(([a, b], i) => {
+    const X = Math.round(cx + rx * a * 0.92), Y = Math.round(cy + ry * b * 0.92), L = Math.round(6 * k), g = i & 1 ? 1 : -1;
+    for (const w of [1, -1]) for (let q = -L; q <= L; q++) for (let r = -2; r <= 2; r++) px(s, X + q, Y + Math.round(q * 0.6) * g * w + r, idx('ui-parchment', Math.abs(q) < 2 ? 4 : r === 2 ? 5 : 7));
+  });
+  return outline(trim(s), INK);
+}
 /** Its face for the round marker at the view's edge: a small raised glove. */
 const mark = () => { const s = marked(); for (let i = 0; i < s.data.length; i++) { const v = s.data[i] - V(0); if (v >= 0 && v < 8) s.data[i] = idx('rose', v); } return s; };
 const marked = () => map(['..v.v.v...', '.vVvVvV.v.', '.vVvVvVvV.', '.vVvVvVvV.', 'v.vVvvvvV.', 'vVvvvvvvu.', '.vvvyvvvu.', '..vvvvvu..', '..yyyyyy..', '.wWwWwWw..'], K, 4, 9);
 
-export const sprites = { 'rival-hand': hand, 'rival-loot': loot, 'rival-bag': bag, 'rival-tub': tub, 'rival-umbrella': umbrella, 'rival-basket': basket, 'rival-mark': mark };
+export const sprites = { 'rival-hand': hand, 'rival-balloon': balloon, 'rival-loot': loot, 'rival-bag': bag, 'rival-tub': tub, 'rival-umbrella': umbrella, 'rival-basket': basket, 'rival-mark': mark };
 const F = { walk: 4, run: 4, freeze: 1, kneel: 1, doff: 4 };
 export const previews = {
   'rival-hand': [...Object.keys(KINDS).flatMap((pose) => Array.from({ length: F[pose] ?? 2 }, (_, f) => ({ pose, f }))), { pose: 'limp', soot: true }, { pose: 'hover', wet: true }],
+  'rival-balloon': [1, 3, 5, 8].flatMap((size) => [{ size }, { size, sad: 1, holes: 4 }]).concat({ size: 8, sq: 2 }, { size: 8, sq: -2 }),
   'rival-loot': Object.keys(LOOT).map((what) => ({ what })),
 };

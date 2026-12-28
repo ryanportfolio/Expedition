@@ -8,6 +8,7 @@
 //   frogs   drops frogs at the tavern                   bolt    a small lightning, for one of the player's
 //   basket  an answer (answer.js): a hamper for some neighbours, who then move in with it
 //   dare    an answer: a rope held out by the bridge, and a tug of war for whoever takes it
+//   flame   the first of its great moves (great.js): the fire off the player's temple
 //   gift    near the end: a flower and a purse at the temple, on its knees
 //
 // PRANKS[id] = { from: how bold it has to be, when(): the target or null, start(p), step(p, dt) }. A
@@ -17,6 +18,8 @@ import { getSprite } from '../art/registry.js';
 import { isDark } from '../village/day.js';
 import { GOLD, VIOLET, WATER, DUST } from './colors.js';
 
+const LEAD = 4.5; // tiles of rope from its fingers to the flag
+
 export function createPranks(c) {
   const { game, world, rng } = c;
   const mine = (type) => world.query({ kind: 'building' }).filter((b) => b.owner === 'player' && (b.home ?? 'player') === 'player' && b.stage === 'done' && b.hp > 0.5 && !(b.burning > 0) && (!type || type.includes(b.type)));
@@ -25,9 +28,92 @@ export function createPranks(c) {
   const home = () => c.spot('player');
   const phase = (p, n) => { p.phase = n; p.t = 0; };
   /** Near the end its heart is not in it: it stops, looks at what it is doing, and puts it back. */
-  const sorry = () => c.belief() > R.softFrom && rng.next() < (c.belief() - R.softFrom) * 2.2;
+  const sorry = () => c.s.tamed && c.belief() > R.softFrom && rng.next() < (c.belief() - R.softFrom) * 2.2;
   /** Hovers at (x, y), h up. True once there. */
   function hover(x, y, h, dt, speed = R.fly) { const s = c.s; s.th = h; return c.to(x, y, speed, dt) < 0.35 && Math.abs(s.h - h) < 0.5; }
+
+  // ---------------------------------------------------------------- the tug of war
+  /** Some of the player's people come running to watch. */
+  function crowd() {
+    const p = c.s.prank, S = c.sim(), h = home();
+    if (p.fans) return;
+    p.fans = c.folk(h.x, h.y, 22).filter((v) => v.job !== 'child' && !v.byHand && !v.task && !v.leaving && v.job !== 'worshipper').sort((a, b) => c.dist(a, p.mx, p.my) - c.dist(b, p.mx, p.my) || a.id - b.id).slice(0, 7).map((v) => v.id);
+    p.fans.forEach((id, i) => { const v = world.get(id), k = i % 2 ? 1 : -1, d = 2 + (i >> 1) * 0.9, at = c.ashore(p.mx + p.dx * (4 + i * 0.4) - p.dy * k * d, p.my + p.dy * (4 + i * 0.4) + p.dx * k * d); v.path = null; v.work = null; S.send(v, c.tile(at.x, at.y)); });
+  }
+  const fans = (p, steps) => { for (const id of p.fans ?? []) { const v = world.get(id); if (v && c.free(v) && !v.react && !v.path) c.sim().feel(v, c.s.x, c.s.y, steps, (id % 4) * 0.12); } };
+  /** The rope with a flag on it, and marks on the ground: whoever has the flag over theirs has won. The hand
+   * pulls as hard as it is far from the flag; pulling hard while the glove heaves frays the rope. */
+  function dare(p, dt) {
+    const s = c.s, Q = R.rope;
+    p.t += dt; p.all += dt; s.hold = null;
+    let e = s.rope === null ? null : world.get(s.rope);
+    const at = (a) => p.t >= a && p.t - dt < a;
+    const stand = () => { c.to(p.mx + p.dx * (p.f * Q.reach - LEAD), p.my + p.dy * (p.f * Q.reach - LEAD), 9, dt); c.look(s.x + p.dx * 3, s.y + p.dy * 3); };
+    if (p.phase === 2) { // it won: a bow, a kiss for the crowd, and off with the rope
+      c.halt(dt); s.th = 0; s.pose = p.t < 1.5 ? 'kneel' : 'wave';
+      if (at(0.05)) { c.say('bow'); c.yield(R.answer.costs.dare, s.x, s.y, 'dare'); c.sparkle(24, GOLD, { up: 110, wide: 110 }); fans(p, [['cower', 1.2, 'shout'], ['angry', 1.4, 'anger']]); }
+      if (at(1.6)) { s.th = 1.2; c.say('laugh'); }
+      if (p.t > 3) c.end();
+      return;
+    }
+    if (p.phase === 3) { // the rope broke: it sits there, then it ties a knot in it
+      s.pose = p.t < 1.3 ? 'limp' : 'pinch'; s.th = p.t < 1.3 ? 0 : 1; if (p.t < 0.4) c.to(s.x - p.dx * 2, s.y - p.dy * 2, 6, dt); else stand();
+      if (at(1.3)) c.say('grumble');
+      if (p.t < 2.6) return;
+      p.f = Math.min(p.f, 0) * 0.5; p.strain = 0; p.begun = 0; p.all = 0; phase(p, 0);
+      return;
+    }
+    if (!e) {
+      const g = c.ashore(p.mx + p.dx * (p.f * Q.reach + 1.6), p.my + p.dy * (p.f * Q.reach + 1.6));
+      e = c.spawn('relic', g.x, g.y, { part: 'rope', firm: true, sprite: getSprite('rival-loot', { what: 'rope' }), heft: 0.2 }); s.rope = e.id; c.say('laugh');
+    }
+    if (p.phase === 0) { // the rope lies there; it beckons
+      p.power = 0; p.heave = false; p.strain = Math.max(0, p.strain - Q.mends * dt);
+      if (e.held) { phase(p, 1); if (!p.begun) p.begun = 0.001; c.say('tug'); return; }
+      stand();
+      if (Math.floor(p.t * 1.3) !== Math.floor((p.t - dt) * 1.3)) c.sparkle(3, GOLD, { x: e.x, y: e.y, z: e.z, up: 34, wide: 24 });
+      if (p.begun) { // the player let go: hand over hand it takes the rope in
+        s.pose = 'pinch'; s.th = 1.4;
+        if (p.t > 0.8) { p.f -= 0.1 * dt; if (!e.airborne) world.move(e, e.x - p.dx * 0.3 * dt, e.y - p.dy * 0.3 * dt, world.heightAt(e.x, e.y)); }
+        if (Math.floor(p.t * 1.5) !== Math.floor((p.t - dt) * 1.5)) c.say('tug');
+        if (p.f <= -1) { reel(); phase(p, 2); }
+        return;
+      }
+      s.pose = p.t % 5 < 2.4 ? 'wag' : p.t % 5 < 4 ? 'wave' : 'pinch'; s.th = 1;
+      if (p.all > R.answer.waits) { reel(); c.say('laugh'); c.end(); } // nobody dares; that is an answer too
+      return;
+    }
+    if (!e.held) { phase(p, 0); return; }
+    p.begun += dt;
+    const beat = p.t % Q.beat, len = Math.hypot(e.x - s.x, e.y - s.y) || 1, away = ((e.x - s.x) * p.dx + (e.y - s.y) * p.dy) / len, fresh = Math.max(0.15, 1 - p.begun / Q.tires);
+    p.heave = beat < Q.heaves;
+    p.power = Math.max(0, Math.min(1, (len - LEAD - Q.slack) / Q.full)) * (away > 0.3 ? 1 : 0.4);
+    p.f += (p.power * Q.pull - (p.heave ? Q.heave : Q.lean) * fresh) * dt;
+    p.strain = Math.max(0, p.strain + (p.heave && p.power > 0.45 ? ((p.power - 0.45) / 0.55) * Q.frays * 1.4 : -Q.mends * (p.power < 0.45 ? 1.6 : 1)) * dt);
+    s.pose = 'pinch'; s.tilt = (p.heave ? -0.5 : -0.15) * s.face; s.th = 1.2 + (p.heave ? 0 : 0.6);
+    stand();
+    if (Math.floor(p.t * 5) !== Math.floor((p.t - dt) * 5)) {
+      c.sparkle(2, WATER, { up: 50, wide: 40, v: 30 }); if (p.heave) c.puff(2, DUST, { speed: 24 });
+      if (Math.floor(p.t * 2.5) !== Math.floor((p.t - dt) * 2.5)) c.say(p.strain > 0.45 ? 'creak' : 'tug');
+      if (p.strain > 0.45) c.sparkle(2, GOLD, { x: e.x, y: e.y, z: e.z + 0.8, up: 40, wide: 50 });
+    }
+    fans(p, [['cheer', 1.2, 'note']]);
+    if (p.f >= 1) { // over the river it goes
+      const wet = c.water(p.mx - p.dx * 2, p.my - p.dy * 2, 26) ?? { x: s.x + p.dx * 9, y: s.y + p.dy * 9 };
+      reel(); fans(p, [['cheer', 2.4, 'heart']]);
+      c.beat('dare', p.dx, p.dy, 1.7);
+      c.fling(wet.x, wet.y, 17);
+      game.events.emit('rival-great', { what: 'dare', how: 'won', x: p.mx, y: p.my });
+      c.sparkle(34, GOLD, { x: p.mx, y: p.my, z: world.heightAt(p.mx, p.my) + 2, up: 140, wide: 140 });
+      game.systems.miracles.show.sky.rainbow(p.mx, p.my);
+      return;
+    }
+    if (p.f <= -1) { reel(); phase(p, 2); return; }
+    if (p.strain < 1) return;
+    p.snaps++; c.say('snap'); c.puff(10, DUST, { x: e.x, y: e.y, z: e.z }); c.sparkle(16, GOLD, { x: e.x, y: e.y, z: e.z, up: 90, wide: 110 });
+    if (game.motion.enabled) game.motion.shake(1.6, e.x, e.y, e.z);
+    reel(); phase(p, p.snaps > 1 ? 2 : 3); if (p.phase === 3) c.say('bonk');
+  }
 
   /** Up over building p.of, down with two fingers, up with what comes out. `lift()` makes the thing. */
   function pinch(p, dt, up, lift) {
@@ -309,35 +395,19 @@ export function createPranks(c) {
         if (k < 0) k = 20; else while (world.ground[way[k + 1]] === 6 && k < way.length - 2) k++;
         const i = way[Math.min(way.length - 1, k + 2)], b = way[Math.max(0, k - 2)];
         const x = (i % world.w) + 0.5, y = Math.floor(i / world.w) + 0.5, dx = (b % world.w) + 0.5 - x, dy = Math.floor(b / world.w) + 0.5 - y, d = Math.hypot(dx, dy) || 1;
-        return { x, y, ax: x, ay: y, dx: dx / d, dy: dy / d };
+        return { x, y, mx: x + (dx / d) * LEAD, my: y + (dy / d) * LEAD, dx: dx / d, dy: dy / d, f: 0, strain: 0, power: 0, heave: false, begun: 0, snaps: 0, all: 0 };
       },
+      follow() { crowd(); },
+      step: (p, dt) => dare(p, dt),
+    },
+    flame: {
+      from: 9,
+      when() { const t = c.sim().village('player')?.temple; return t && !c.s.out ? front(t) : null; },
       step(p, dt) {
         const s = c.s;
-        p.t += dt; p.all = (p.all ?? 0) + dt; s.pose = 'pinch'; s.th = 1.6;
-        let e = s.rope === null ? null : world.get(s.rope);
-        if (p.phase === 0) { // the rope lies there; it beckons
-          c.to(p.ax, p.ay, 4, dt); c.look(s.x + p.dx * 3, s.y + p.dy * 3);
-          if (!e) { const at = c.ashore(p.ax + p.dx * 2.6, p.ay + p.dy * 2.6); e = c.spawn('relic', at.x, at.y, { part: 'rope', sprite: getSprite('rival-loot', { what: 'rope' }), heft: 0.2 }); s.rope = e.id; c.say('laugh'); }
-          if (e.held) { phase(p, 1); p.pull = 0; c.say('tug'); return; }
-          if (Math.floor(p.t * 1.3) !== Math.floor((p.t - dt) * 1.3)) c.sparkle(3, GOLD, { x: e.x, y: e.y, z: e.z, up: 34, wide: 24 });
-          s.pose = p.t % 5 < 2.4 ? 'wag' : p.t % 5 < 4 ? 'wave' : 'pinch'; s.th = 1;
-          if (p.all > R.answer.waits) { reel(); c.say('laugh'); c.end(); } // nobody dares; that is an answer too
-          return;
-        }
-        if (!e || !e.held) { reel(); phase(p, 0); return; }
-        // it heaves, and rests, and heaves: hold when it heaves, pull when it rests
-        const beat = p.t % 2.2, heave = beat < 0.8, taut = Math.hypot(e.x - s.x, e.y - s.y), away = ((e.x - s.x) * p.dx + (e.y - s.y) * p.dy) / (taut || 1);
-        const mine = Math.max(0, Math.min(1.9, (taut - 1.6) * 0.75)) * (away > 0.2 ? 1 : 0.55);
-        p.pull += (mine - (heave ? 1.5 : 0.45)) * dt;
-        s.tilt = (heave ? -0.5 : -0.15) * s.face; s.th = 1.2 + (heave ? 0 : 0.6);
-        const k = Math.max(-3, Math.min(3, p.pull));
-        c.to(p.ax + p.dx * k * 1.1, p.ay + p.dy * k * 1.1, 9, dt); c.look(e.x, e.y);
-        if (Math.floor(p.t * 5) !== Math.floor((p.t - dt) * 5)) { c.sparkle(2, WATER, { up: 50, wide: 40, v: 30 }); if (heave) c.puff(2, DUST, { speed: 24 }); if (Math.floor(p.t * 2.5) !== Math.floor((p.t - dt) * 2.5)) c.say('tug'); }
-        for (const v of c.folk(s.x, s.y, 9).slice(0, 6)) if (!v.react) c.sim().feel(v, s.x, s.y, [['cheer', 1.2, 'note']], (v.id % 4) * 0.1);
-        if (p.pull > 2.6) { reel(); const h = home(); c.beat('dare', h.x - s.x, h.y - s.y, 1.7); return; }
-        if (p.pull < -3) { // whoops
-          reel(); c.yield(R.answer.costs.dare, s.x, s.y, 'dare'); c.say('laugh'); c.sparkle(14, GOLD); c.end();
-        }
+        if (p.phase === 0 && p.t === 0) { c.say('laugh'); p.seen = 0; }
+        pinch(p, dt, 5.2, () => { const e = c.steal(); return e && { e, kind: 'flame' }; });
+        if (p.phase < 3 && (p.seen = (p.seen ?? 0) + dt) > 1.1) { p.seen = 0; for (const v of c.folk(p.x, p.y, 9).slice(0, 12)) if (!v.react) c.sim().feel(v, s.x, s.y, [['point', 1.2, 'shouts']], (v.id % 5) * 0.1); }
       },
     },
     gift: {
@@ -356,11 +426,13 @@ export function createPranks(c) {
   // ---------------------------------------------------------------- what becomes of things
   /** Something it took is on the loose again. */
   function back(e, kind) {
+    if (kind === 'flame' && c.s.flame) Object.assign(c.s.flame, { at: 'loose', t: 0, handled: false });
     if (kind === 'sheep') c.stray(e, { what: 'sheep' });
     if (kind === 'tile') c.stray(e, { what: 'tile' });
   }
   /** It got home with e. */
   function keep(e, kind) {
+    if (kind === 'flame') { c.keepFlame(e); return; }
     if (kind === 'person') {
       const at = c.ashore(c.s.x, c.s.y);
       e.taken = false; e.airborne = false; e.owner = 'rival'; e.home = null; e.mate = null; e.byHand = false;
@@ -432,8 +504,8 @@ export function createPranks(c) {
     const s = c.s, make = (k) => { const t = PRANKS[k]?.when(); return t ? { ...t, id: k, phase: 0, t: 0 } : null; };
     if (id) return make(id);
     if (!s.greeted) return make('hello');
-    if (c.belief() > R.bowFrom && rng.next() < 0.8) { const g = make('gift'); if (g) return g; }
-    if (s.sting > 0) { const b = make('bolt'); if (b) return b; }
+    if (c.s.tamed && c.belief() > R.bowFrom && rng.next() < 0.8) { const g = make('gift'); if (g) return g; }
+    if (s.sting > 0 && s.last[0] !== 'bolt') { const b = make('bolt'); if (b) return b; }
     const list = Object.keys(PRANKS).filter((k) => PRANKS[k].from <= bold && !s.last.slice(0, 2).includes(k));
     while (list.length) { const k = list.splice(rng.int(list.length), 1)[0], t = make(k); if (t) return t; }
     return make('sack') ?? make('hello');

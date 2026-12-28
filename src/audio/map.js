@@ -31,6 +31,7 @@ const LAND = { villager: 'landed-person', rock: 'landed-rock', tree: 'landed-tre
 const RIVAL = {
   laugh: ['rival-laugh', 0.6], grumble: ['rival-grumble', 0.6], yelp: ['rival-yelp', 0.7], bonk: ['rival-bonk', 0.8], snap: ['rival-snap', 0.7], tug: ['rival-tug', 0.55],
   bolt: ['rival-zap', 0.7], frog: ['rival-frog', 0.5], baa: ['rival-baa', 0.6], squeeze: ['rival-squeeze', 0.5], splash: ['splash', 0.6], help: ['voice-wail', 0.55], bow: ['rival-bow', 0.6],
+  creak: ['rival-creak', 0.7], pump: ['rival-pump', 0.7], leak: ['rival-leak', 0.7], boing: ['rival-boing', 0.9], raspberry: ['rival-raspberry', 1], whoosh: ['miracle-fire', 0.4],
 };
 
 /** World position for a payload: explicit x/y wins, else the entity with id `id`. */

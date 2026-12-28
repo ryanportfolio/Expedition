@@ -250,10 +250,10 @@ export function create(game) {
       events.emit('belief-gain', { x, y, amount: add, how });
     },
     /** Their god wins a little back: at most `amount`, and never past the last quarter of the way that was
-     * reached. Announced as `belief-lost { x, y, amount, why, count }`. Returns what was lost. */
-    yield(amount, x, y, why = null, count = 0) {
+     * reached unless `deep` (the great moves, src/rival/great.js). Announced as `belief-lost { x, y, amount, why, count }`. Returns what was lost. */
+    yield(amount, x, y, why = null, count = 0, deep = false) {
       syncBelief();
-      const lost = Math.min(amount, known - Math.floor(known * 4 + 1e-9) / 4);
+      const lost = Math.min(amount, known - (deep ? 0.25 : Math.floor(known * 4 + 1e-9) / 4));
       if (converted || !(lost > 1e-6) || !ring()) return 0;
       const m = mix(), k = (known - lost) / known;
       m.impress *= k; m.scare *= k;
