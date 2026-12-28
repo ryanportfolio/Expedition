@@ -108,7 +108,7 @@ const LOOPS = {
   build(p) {
     // 0 down on the work, 1 raised high
     const u = p < 2 ? lerp(0.1, 1, Math.sin((p / 2) * Math.PI / 2)) : p < 2.5 ? 1 - ((p - 2) / 0.5) ** 2 : lerp(0, 0.1, (p - 2.5) / 1.5);
-    return { root: [lerp(4, -3, u), lerp(4, -1, u)], lean: lerp(0.32, -0.14, u), head: [2, 1], tilt: lerp(0.12, -0.08, u), hA: [lerp(9, -4, u), lerp(-26, -68, u)], hB: [lerp(30, 14, u), lerp(-26, -73, u)], poleA: [-1, 0.2], poleB: [1, 0], front: 'AB', look: [1, 1], mouth: u < 0.2 ? 'grit' : 'flat', brow: 1, prop: 'mallet', ang: lerp(1.75, -1.0, u), fA: [-14, 0], fB: [12, 0] };
+    return { root: [lerp(4, -3, u), lerp(4, -1, u)], lean: lerp(0.32, -0.14, u), head: [2, 1], tilt: lerp(0.12, -0.08, u), hA: [lerp(6, -26, u), lerp(-24, -34, u)], hB: [lerp(33, 28, u) + 8 * Math.sin(u * Math.PI), lerp(-24, -68, u)], poleA: [-1, 0.2], poleB: [1, 0.3], front: u < 0.4 ? 'AB' : 'B', look: [1, 1], mouth: u < 0.2 ? 'grit' : 'flat', brow: 1, prop: 'mallet', ang: lerp(1.8, -0.45, u), fA: [-14, 0], fB: [12, 0] };
   },
   play(p) { const s = wave(p, 6); return { root: [0, -1], tilt: 0.08 * s, hA: [-18, -48 - 9 * s], hB: [22, -48 + 9 * s], front: 'AB', eyes: 'glad', mouth: 'grin', prop: 'ball', k: p, sprout: 1, blush: true }; },
   dance(p) {
@@ -446,7 +446,7 @@ function drawProp(cv, q, o, k, hands) {
     else if (o.tool === 'pot') jug(cv, B[0] + 3 * k, B[1] - (9 + q.toss) * k, k, q.ang + 0.35, o.fine);
     return;
   }
-  if (q.prop === 'mallet') { mallet(cv, mid, q.ang, k, o.fine); return; }
+  if (q.prop === 'mallet') { mallet(cv, B, q.ang, k, o.fine); return; }
   if (q.prop === 'palm') { for (const [x, y] of [[-6, -9], [-0.5, -12], [5, -10]]) limb(cv, ID.prop, B, [B[0] + x * k, B[1] + y * k], 3.4 * k, 2.8 * k); limb(cv, ID.prop, B, [B[0] - 9 * k, B[1] - 1 * k], 3 * k, 2.6 * k); return; }
   if (q.prop === 'gift') {
     if (o.gift === 'stone') { boulder(cv, ID.prop, B[0] + 1, B[1] - 11 * k, 8 * k, 7 * k, { n: 2.6, skin: (u, v, t) => idx('rock', t) }); return; }
@@ -549,7 +549,7 @@ function paint(opts = {}) {
   }
   if (load) { if (o.load === 'rock' || o.load === 'stone') { drawLoad(cv, [hc[0], hc[1] - HEAD.ry * k + 2], k, o.load); arm(farS); arm(nearS); } }
   else {
-    const last = q.prop === 'pot' || (q.prop === 'tool' && o.tool === 'pot') || q.prop === 'palm' || q.prop === 'gift'; // in the hand, over the fingers
+    const last = q.prop === 'pot' || q.prop === 'mallet' || (q.prop === 'tool' && o.tool === 'pot') || q.prop === 'palm' || q.prop === 'gift'; // in the hand, over the fingers
     if (!back && q.prop && !last) drawProp(cv, q, o, k, hands);
     if (front.includes('B')) arm('B');
     if (!back && last) drawProp(cv, q, o, k, hands);

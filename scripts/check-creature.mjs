@@ -507,6 +507,15 @@ for (const side of [1, -1]) {
   runClock(game, 0.1);
   check(first === 'hide' && cs.soul.meteors === 2 && cs.state().action?.whim !== 'hide', `the first meteor sends it into hiding (${first}), the next one does not`);
 }
+{ // worn out in the middle of the day, away from home: to its bed, not where it stands
+  const game = bootGame(1), cs = game.systems.creature;
+  game.systems.village.sim.setDay(0.6);
+  runClock(game, 20);
+  cs.debug.whims = false;
+  runClock(game, 90, () => { cs.brain.needs.fatigue = 1; Object.assign(cs.brain.needs, { hunger: 0, boredom: 0 }); return cs.card().doing !== 'fast asleep'; });
+  const b = cs.state().bed;
+  check(cs.card().asleep && cs.card().face === 'shut' && b && Math.hypot(b.x - cs.entity.x, b.y - cs.entity.y) < 0.8, `tired by day it sleeps in its bed too (${cs.card().doing})`);
+}
 { // by itself, with nobody praising: work stays the most of what it does by day
   const game = bootGame(3), cs = game.systems.creature;
   let whim = 0, all = 0;

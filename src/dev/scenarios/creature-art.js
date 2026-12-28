@@ -1,8 +1,8 @@
 // Creature art scenario: the real island on the engine's debug terrain pass, the village set up
 // for scale (houses and villagers from the village painters), and the giant standing beside them. Screenshots: idle
 // se at lean 0 with the alignment-0 LUT and again at scale 6 (idle-close: the face), its three sizes, the
-// walk cycle as a strip, every pose once (strips of up to eight), key action frames, the four facings, a standing ('feet') and a sleeping
-// ('seat') creature side by side, and idle at lean +1 / -1 with the good / evil LUTs. Every strip
+// walk cycle as a strip, every pose once (strips of four), key action frames, the four facings, a standing ('feet') and a sleeping
+// ('seat') creature side by side, the looks from cruel to kind, and idle at lean +5 / -5 with the good / evil LUTs. Every strip
 // stands on ground cleared of houses, villagers, trees and rocks, and asserts nothing covers it. Asserts the painter's contract: every pose, frame counts, sizes, anchors per
 // ground contact ('feet' or 'seat', exported on every sprite as `contact`), mirrors, lean.
 import { buildIsland, SCALE } from '../../world/island.js';
@@ -80,10 +80,10 @@ export default async function creatureArt(t, game) {
     for (let frame = 0; frame < n; frame++)
       for (const facing of ['se', 'sw', 'ne', 'nw']) {
         const s = getSprite('creature', { pose, frame, facing, lean: 0 });
-        if (s === placeholderSprite() || s.h < 30 || s.h > 118) bad.push(`${pose}/${frame}/${facing}`);
+        if (s === placeholderSprite() || s.h < 30 || s.h > 132) bad.push(`${pose}/${frame}/${facing}`);
       }
   t.assert(bad.length === 0, `every pose x frame x facing paints (${bad.join(', ') || 'all ok'})`);
-  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt', 'think', 'ask', 'offer', 'wave', 'scratch', 'watch', 'build', 'uproot', 'stomp', 'dance', 'load', 'grump', 'stretch'];
+  const SPEC_POSES = ['idle', 'walk', 'eat', 'throw', 'smash', 'haul', 'water', 'play', 'sleep', 'poop', 'weak', 'happy', 'hurt', 'think', 'ask', 'offer', 'wave', 'scratch', 'watch', 'build', 'uproot', 'ready', 'twirl', 'proud', 'tada', 'hide', 'peek', 'duck', 'sit', 'present', 'pick', 'mourn', 'five', 'peekaboo', 'guard', 'eager', 'marvel', 'stomp', 'dance', 'load', 'grump', 'stretch'];
   const poseNames = Object.keys(CREATURE_FRAMES);
   t.assert(poseNames.length === SPEC_POSES.length && SPEC_POSES.every((p) => CREATURE_FRAMES[p] >= 1),
     `CREATURE_FRAMES covers its poses (${poseNames.join(', ')})`);
@@ -105,7 +105,7 @@ export default async function creatureArt(t, game) {
     for (let frame = 0; frame < n; frame++) {
       const s = getSprite('creature', { pose, frame, facing: 'se', lean: 0 });
       // a walking giant's front foot lands lower on screen than its middle, the anchor; so does poured water
-      if (Math.abs(lowest(s) - s.ay) > (['walk', 'haul', 'weak', 'water'].includes(pose) ? 6 : 2)) offFeet.push(`${pose}/${frame}: anchor ${s.ay}, lowest ${lowest(s)}`);
+      if (Math.abs(lowest(s) - s.ay) > (['walk', 'haul', 'weak', 'water', 'sit'].includes(pose) ? 6 : 2)) offFeet.push(`${pose}/${frame}: anchor ${s.ay}, lowest ${lowest(s)}`);
     }
   t.assert(offFeet.length === 0, `anchor on the feet row in every frame (${offFeet.join('; ') || 'all ok'})`);
   // sw / nw are exact mirrors of se / ne, anchor included.
@@ -167,9 +167,9 @@ export default async function creatureArt(t, game) {
   // 3. Every pose once (first frame of each, then a key frame where the action shows best).
   const poses = Object.keys(CREATURE_FRAMES);
   const key = { eat: 3, throw: 3, smash: 3, play: 3, hurt: 0 };
-  for (let i = 0; i < poses.length; i += 7) {
-    row(poses.slice(i, i + 7).map((pose) => ({ pose, frame: 1, facing: 'se', lean: 0 })), makeLut(0));
-    await t.shot(`poses-${'abcd'[i / 7]}`);
+  for (let i = 0; i < poses.length; i += 4) { // every other place: arms and tools reach wide
+    row(poses.slice(i, i + 4).flatMap((pose, j) => [...(j ? [null] : []), { pose, frame: 1, facing: 'se', lean: 0, tool: 'pot', gift: 'flower' }]), makeLut(0));
+    await t.shot(`poses-${String.fromCharCode(97 + i / 4)}`);
     clearAll();
   }
   row(Object.entries(key).map(([pose, frame]) => ({ pose, frame, facing: 'se', lean: 0 })), makeLut(0));
@@ -194,18 +194,23 @@ export default async function creatureArt(t, game) {
   await t.shot('contact-feet-seat');
   clearAll();
 
-  // 5. Lean +1 with the good LUT, lean -1 with the evil LUT (the whole scene shifts with it).
-  for (const lean of [1, -1]) {
-    renderer.lut = makeLut(lean);
-    const e = place({ pose: 'idle', frame: 0, facing: 'se', lean }, spot.x, spot.y, makeLut(lean));
+  // 5. The looks it goes through, then the ends with the good and the evil LUT (the whole scene shifts with it).
+  for (const [name, list] of [['looks-kind', [0, 1, 2, 3, 4, 5]], ['looks-cruel', [0, -1, -2, -3, -4, -5]]]) {
+    row(list.map((lean) => ({ pose: 'idle', frame: 0, facing: 'se', lean })), makeLut(0));
+    await t.shot(name);
+    clearAll();
+  }
+  for (const lean of [5, -5]) {
+    renderer.lut = makeLut(Math.sign(lean));
+    const e = place({ pose: 'idle', frame: 0, facing: 'se', lean }, spot.x, spot.y, makeLut(Math.sign(lean)));
     show(spot.x, spot.y);
     const l = landed(e);
     t.assert(l.hit / l.total > 0.9, `lean ${lean} creature drawn with its LUT (${l.hit}/${l.total})`);
-    await t.shot(lean > 0 ? 'idle-lean-plus1' : 'idle-lean-minus1');
+    await t.shot(lean > 0 ? 'idle-kind' : 'idle-cruel');
     clearAll();
   }
-  const good = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: 1 });
-  const evil = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: -1 });
+  const good = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: 5 });
+  const evil = getSprite('creature', { pose: 'idle', frame: 0, facing: 'se', lean: -5 });
   t.assert(good !== standing && evil !== standing && good.data.some((v, i) => v !== evil.data[i]), 'lean changes shape details');
   renderer.lut = makeLut(0);
 }

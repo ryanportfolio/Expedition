@@ -462,7 +462,10 @@ export function create(game) {
     }
     add('play:none', null);
     if (night() && !tether && findBed()) add('sleep:none', null, { use: U.bed, at: bed });
-    else if (brain.needs.fatigue > 0.85 || debug.candidateFilter) add('sleep:none', null);
+    else if (brain.needs.fatigue > 0.85 || debug.candidateFilter) {
+      if (!tether && !debug.candidateFilter && findBed()) add('sleep:none', null, { at: bed }); // tired by day it goes to bed too
+      if (!best.has('sleep:none')) add('sleep:none', null);
+    }
     if (gut >= T.gutPerMeal) add('poop:none', null);
     add('idle:none', null);
     add('wander:none', null, { use: farFromHome() ? U.goHome : 0 });
@@ -975,7 +978,7 @@ export function create(game) {
       return;
     }
     const p = whims.step(w, dt);
-    if (p !== null) { setPose(p); return; }
+    if (p !== null) { if (p === 'pick' || p === 'load') front(); setPose(p); return; }
     if (act.holdId != null) letGo(true);
     note(`whim:${w.kind}`, 'complete');
     whims.over();
