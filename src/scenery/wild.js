@@ -46,6 +46,21 @@ function shining(ctx, vx, vy) {
 }
 const FLAME = [packRGBA(255, 246, 203), packRGBA(244, 156, 36), packRGBA(224, 111, 0), packRGBA(194, 70, 0)];
 
+/** The beach tile by the player's village where the jetty stands, with open water in front, or null. */
+export function jettyTile({ ground, w, sites }) {
+  const v = sites?.village;
+  if (!v) return null;
+  let best = null;
+  for (let y = v.y - 1; y <= v.y + 9; y++) for (let x = v.x; x < v.x + 24; x++) {
+    if (ground[y * w + x] !== GROUND.SAND || ground[y * w + x + 1] > GROUND.SHALLOW) continue;
+    let open = true;
+    for (let k = 1; k <= 5; k++) for (let q = -1; q <= 2; q++) if (k > 1 || q === 0) open &&= ground[(y + q) * w + x + k] <= GROUND.SHALLOW;
+    if (open && (!best || x + Math.abs(y - v.y) < best.x + Math.abs(best.y - v.y))) best = { x, y };
+    break;
+  }
+  return best;
+}
+
 export function createWild(game, motes) {
   const plants = [], marks = [];
   let mapHeight = null, taken = new Uint8Array(0), builtSum = -1, wait = 0, time = 0, nextId = FIRST_ID;
@@ -100,16 +115,7 @@ export function createWild(game, motes) {
 
   /** A jetty with a boat at it, where the beach by the player's village has open water in front. */
   function jetty(world) {
-    const { ground, w, seaLevel } = world, v = world.sites?.village;
-    if (!v) return;
-    let best = null;
-    for (let y = v.y - 1; y <= v.y + 9; y++) for (let x = v.x; x < v.x + 24; x++) {
-      if (ground[y * w + x] !== GROUND.SAND || ground[y * w + x + 1] > GROUND.SHALLOW) continue;
-      let open = true;
-      for (let k = 1; k <= 5; k++) for (let q = -1; q <= 2; q++) if (k > 1 || q === 0) open &&= ground[(y + q) * w + x + k] <= GROUND.SHALLOW;
-      if (open && (!best || x + Math.abs(y - v.y) < best.x + Math.abs(best.y - v.y))) best = { x, y };
-      break;
-    }
+    const { seaLevel } = world, best = jettyTile(world);
     if (!best) return;
     const boat = item(best.x + 3, best.y + 1.7, seaLevel, 'wild-boat', {});
     marks.push({

@@ -16,12 +16,16 @@ export function create(game) {
     start: director.start,
     begin(id) { const t = director.live.find((o) => o.id === id); if (t) director.begin(t); },
     get live() { return director.live; },
+    /** The tales as plain JSON, and back again on the same map (after the village is set up). */
+    save: director.save,
+    load: director.load,
     badges: view.badges,
     paintBadge: view.paintBadge,
     visit(id) {
       const t = director.live.find((o) => o.id === id);
       if (!t) return;
-      const f = director.focus(t);
+      if (t.id !== 'child' || !t.on) { director.show(t); return; }
+      const f = director.focus(t); // the child is what the marker shows
       game.camera.glideTo(f.x, f.y, game.world.heightAt(f.x, f.y));
     },
   };

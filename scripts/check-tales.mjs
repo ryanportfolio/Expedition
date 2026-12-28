@@ -81,15 +81,15 @@ const dir = (d, k) => ({ x: d.x * k, y: d.y * k });
 const home = (c) => c.home;
 const PLAY = {
   sheep: {
-    win: (g, t) => put(g, t.cast.sheep, t.x + t.d.x, t.y + t.d.y, dir(t.d, 14)),
-    carried: (g, t) => put(g, t.cast.sheep, t.x + t.d.x * 8.5, t.y + t.d.y * 8.5),
+    win: (g, t) => put(g, t.cast.sheep, t.x + t.d.x, t.y + t.d.y, dir(t.d, 12)),
+    carried: (g, t) => put(g, t.cast.sheep, t.x + t.d.x * (t.far + 0.5), t.y + t.d.y * (t.far + 0.5)),
     farmer: (g, t) => put(g, t.cast.farmer, t.x, t.y, dir(t.d, 14)),
     soot: (g, t) => cast(g, 'fire', t.cast.sheep),
   },
   child: {
     home: (g, t) => put(g, t.cast.child, t.cast.mother.x + 1, t.cast.mother.y),
     catch: (g, t) => put(g, t.cast.child, t.cast.mother.x + 1.5, t.cast.mother.y, { x: -3, y: 0 }),
-    nanny: (g, t, c) => (g.world.move(c.giant, t.x + 14, t.y), g.systems.creature.debug.candidateFilter = (o) => o.key === 'idle:none', put(g, t.cast.child, c.giant.x + 1, c.giant.y)),
+    nanny: (g, t, c) => (((p) => g.world.move(c.giant, p.x, p.y))(c.spot({ near: 14, far: 24, room: 2 })), g.systems.creature.debug.candidateFilter = (o) => o.key === 'idle:none', put(g, t.cast.child, c.giant.x + 1, c.giant.y)),
     air: (g, t) => put(g, t.cast.child, t.cast.child.x, t.cast.child.y, { x: 6, y: 0 }),
     swim: (g, t, c) => { const w = c.shore().water; put(g, t.cast.child, w.x, w.y); },
     scared: (g, t) => cast(g, 'lightning', t.cast.child),
@@ -126,7 +126,7 @@ const PLAY = {
   boat: {
     saved: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y),
     town: (g, t, c) => put(g, t.cast.boat, home(c).x, home(c).y),
-    crash: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y, { x: 5, y: -5 }),
+    crash: (g, t) => put(g, t.cast.boat, t.sand.x, t.sand.y, { x: (t.sand.x - t.x) * 1.2, y: (t.sand.y - t.y) * 1.2 }),
     sunk: (g, t) => put(g, t.cast.boat, t.x, t.y, { x: (t.x - t.sand.x) * 0.6, y: (t.y - t.sand.y) * 0.6 }),
     burnt: (g, t) => cast(g, 'fire', t.cast.boat),
     gone: (g, t) => run(g, 130, () => t.ended),
@@ -200,6 +200,35 @@ for (const story of STORIES) {
   game.world.move(k, b.x, b.y);
   run(game, 2);
   check(c.toBuilding(k.x, k.y, 2) > 0, 'a keepsake under a new building steps aside');
+}
+
+// ---- saved in the middle and put back
+{
+  const a = newGame({ seed: 11 }), A = a.systems.tales;
+  for (const [id, act] of [['sheep', 'win'], ['stones', 'seven'], ['friend', 'friend']]) { const t = A.start(id); A.begin(id); PLAY[id][act](a, t, A.director.stage); run(a, 20); }
+  const child = A.start('child'), hut = A.start('hut');
+  A.begin('child');
+  run(a, 12);
+  const text = JSON.stringify(A.save());
+  check(text === JSON.stringify(A.save()), 'saving changes nothing');
+  const b = newGame({ seed: 12 }), B = b.systems.tales;
+  B.start('goose'); // what was going on there is gone after a load
+  check(B.load(JSON.parse(text)) === true, 'a save loads');
+  const back = B.save(), sent = JSON.parse(text);
+  for (const k of Object.keys(sent)) check(JSON.stringify(back[k]) === JSON.stringify(sent[k]), `what comes back saves the same (${k})`);
+  check(JSON.stringify(b.state.tales) === JSON.stringify(a.state.tales), 'open, done and the best score are back');
+  const things = (g) => JSON.stringify([...g.systems.tales.director.stage.folk].filter((e) => e.role === 'keepsake').map((e) => JSON.stringify([e.part, e.x, e.y, e.tip])).sort());
+  check(things(a) === things(b) && things(b).length > 40, 'the keepsakes stand where they stood');
+  const c2 = B.live.find((t) => t.id === 'child'), h2 = B.live.find((t) => t.id === 'hut');
+  check(c2.on && Math.abs(c2.left - child.left) < 0.01 && !h2.on && h2.scroll && Math.abs(h2.cast.rock.x - hut.cast.rock.x) < 1e-6, 'the child is still lost with the same candle, the hut still waits');
+  run(b, 3);
+  PLAY.child.home(b, c2);
+  run(b, 4);
+  check(c2.ended === 'home' && b.seen['tale-done'].at(-1)?.id === 'child', 'and can be carried home');
+  const s2 = B.director.over.find((t) => t.id === 'stones'), tries = s2.tries;
+  put(b, s2.cast.ball, s2.x, s2.y, dir(s2.d, 9)); run(b, 9);
+  check(s2.tries === tries + 1, 'the alley still counts');
+  check(B.load({ v: 2 }) === false && B.load(null) === false && B.live.length > 0, 'nonsense is refused and changes nothing');
 }
 
 console.log(`check-tales: ${passes} passed, ${fails.length} failed`);

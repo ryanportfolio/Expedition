@@ -14,6 +14,7 @@
 import { createStage } from './stage.js';
 import { STORIES } from './stories.js';
 import { TUNING } from '../miracles/tuning.js';
+import { frame } from './frame.js';
 
 export const PACE = {
   first: 90, // s of play before the first scroll
@@ -65,6 +66,15 @@ export function createDirector(game) {
     events.emit('tale-open', { id: t.id, title: def.title, x: t.x, y: t.y });
     return t;
   }
+  /** Brings the whole scene of tale t, where it starts and where it should end, clear of the panels. */
+  function show(t) {
+    const z = game.display.scale <= 2 ? 2 : 1, who = teller(t), pts = [];
+    for (const e of [...Object.values(t.cast), ...(t.pins ?? [])]) if (c.live(e)) pts.push({ x: e.x, y: e.y, z: e.z, up: (e.sprite?.ay ?? 14) + (e === who ? 34 * z : 4), side: (e.sprite?.w ?? 16) / 2 + (e === who ? 30 * z : 4) });
+    const goal = t.d && t.far ? { x: t.x + t.d.x * (t.far + 1.2), y: t.y + t.d.y * (t.far + 1.2) } : t.sand;
+    if (goal) pts.push({ x: goal.x, y: goal.y, up: 24, down: 18, side: 36 });
+    const f = t.def.focus?.(c, t) ?? who ?? t;
+    return frame(game, pts, { x: f.x, y: f.y, z: f.z, up: 60 * z, down: 24, side: 40 * z });
+  }
   /** The scroll is opened, by the hand on it or on anything in the scene. */
   function begin(t) {
     if (t.on || t.ended) return;
@@ -91,6 +101,7 @@ export function createDirector(game) {
     const who = [by, teller(t), ...Object.values(t.cast)].find((e) => c.live(e) && (e.kind === 'guest' || e.kind === 'beast'));
     if (who && !speech.some((s) => s.line === end.line)) c.say(who, end.line, LAST_WORD);
     if (end.kind !== 'cruel') for (const e of Object.values(t.cast)) if (c.live(e) && e.kind === 'guest' && !(e.dizzy > 0) && !e.path && e.mood !== 'cry' && !end.quiet) e.mood = 'cheer';
+    if (who && !end.quiet && !game.systems.hand?.state?.held?.length) { const z = game.display.scale <= 2 ? 2 : 1; frame(game, [{ x: who.x, y: who.y, z: who.z, up: 74 * z, down: 24, side: 62 * z }]); }
     if (end.keep) t.keep = c.keepsake(end.keep, [t.def.title, t.memory]);
     if (!end.quiet) c.fx(end.kind === 'cruel' ? 'smoke' : 'bloom', spot.x, spot.y);
     if (MOOD[end.kind]) events.emit('act', { actor: 'player', verb: 'tale', target: t.id, weight: MOOD[end.kind], x: spot.x, y: spot.y });
@@ -143,10 +154,10 @@ export function createDirector(game) {
     const e = world.get(p?.entityId), t = taleOf(e);
     if (!e) return;
     flung.delete(e.id);
-    if (e.kind === 'scroll' && t) { begin(t); return; } // it opens in the hand and is gone
+    if (e.kind === 'scroll' && t) { begin(t); show(t); return; } // it opens in the hand and is gone
     if (!c.folk.has(e)) return;
     e.path = null; e.mood = e.mood === 'cry' ? 'idle' : e.mood; e.dizzy = 0; e.running = false;
-    if (t && !t.ended) begin(t);
+    if (t && !t.ended && !t.on) { begin(t); t.show = true; } // the view waits until the hand is empty again
   });
   events.on('release', (p) => { if (p && world.get(p.entityId)) flung.set(p.entityId, { thrown: !!p.thrown, fromX: p.x, fromY: p.y }); });
   events.on('landed', (p) => {
@@ -156,6 +167,7 @@ export function createDirector(game) {
     flung.delete(e.id);
     const q = { ...how, speed: p.speed ?? 0, water: !!p.water, vx: e.vx ?? 0, vy: e.vy ?? 0 };
     const own = taleOf(e);
+    if (own?.show) { own.show = false; if (!q.thrown && !own.ended) show(own); }
     if (own && !own.ended && own.def.landed?.(c, own, e, q)) return;
     if (own?.ended && own.def.linger && own.def.landed?.(c, own, e, q)) return;
     if (!own && !e.tale) for (const t of live) if (!t.ended && t.def.landed && Math.hypot(e.x - t.x, e.y - t.y) < 14 && t.def.landed(c, t, e, q)) return;
@@ -198,6 +210,67 @@ export function createDirector(game) {
     if (c.walkable(x, y)) c.go(e, Math.floor(x) + 0.5, Math.floor(y) + 0.5, { speed: 1.1 });
   }
 
+  // ---------------------------------------------------------------- keeping it
+  const SKIP = new Set(['id', '_cell', 'sprite', 'path', 'held', 'airborne', 'sinking', 'vx', 'vy', 'vz', 'tale', 'sortDepth', 'spriteGrowth', 'dizzy', 'hop']);
+  /** The plain part of o: what JSON keeps, without `skip`. Things that are not data are left out. */
+  function plain(o, skip) {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (skip.has(k) || v === undefined || typeof v === 'function' || (typeof v === 'number' && !Number.isFinite(v))) continue;
+      out[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+    }
+    return out;
+  }
+  const RUN = new Set(['def', 'cast', 'pins', 'scroll', 'gives', 'lunch', 'keep', 'laugh', 'laugher', 'show']);
+  /** Everything about the tales as plain JSON: the pace, what is open and how far, what was told, and what
+   * stayed on the map. A scene that is just ending is saved as over. Changes nothing. */
+  function save() {
+    const folk = [], index = new Map();
+    const keep = (e) => {
+      if (!c.live(e)) return null;
+      if (!index.has(e)) { index.set(e, folk.length); folk.push({ kind: e.kind, ...plain(e, SKIP) }); }
+      return index.get(e);
+    };
+    const open = live.filter((t) => !t.ended), stay = over.filter((t) => t.ended);
+    const tales = [...open, ...stay].map((t) => ({
+      ...plain(t, RUN), cast: Object.fromEntries(Object.entries(t.cast).map(([r, e]) => [r, keep(e)]).filter(([, i]) => i !== null)),
+      pins: t.pins ? t.pins.map(keep) : null, scroll: t.scroll ? keep(t.scroll) : null,
+    }));
+    for (const e of c.folk) if (e.role === 'keepsake') keep(e);
+    // those about to join the town have as good as joined
+    const joining = [...c.folk].filter((e) => c.live(e) && e.joins && !index.has(e)).map((e) => ({ x: e.x, y: e.y }));
+    return { v: 1, clock, nextAt, best: st.tales.best, done: st.tales.done.map((d) => ({ ...d })), offers: [...offers].map(([id, o]) => [id, { ...o }]), folk, tales, joining };
+  }
+  /** Puts a save() back on the map that is loaded now. False, and nothing changed, when it is not one. */
+  function load(data) {
+    if (data?.v !== 1 || !Array.isArray(data.folk) || !Array.isArray(data.tales) || !Array.isArray(data.done)) return false;
+    const known = new Map(STORIES.map((s) => [s.id, s]));
+    for (const e of [...c.folk]) c.remove(e);
+    reset();
+    mapRef = world.height;
+    clock = Number(data.clock) || 0;
+    nextAt = Number(data.nextAt) || clock + PACE.gap;
+    st.tales.best = Number(data.best) || 0;
+    st.tales.done = data.done.map((d) => ({ ...d }));
+    offers = new Map(data.offers ?? []);
+    const folk = data.folk.map((o) => { const { kind, x, y, ...rest } = JSON.parse(JSON.stringify(o)); return c.add(null, rest.role, kind, x, y, rest); });
+    for (const o of data.tales) {
+      const def = known.get(o.id);
+      if (!def) continue;
+      const { cast, pins, scroll, ...rest } = JSON.parse(JSON.stringify(o)), who = (i) => folk[i] ?? null;
+      const t = { ...rest, def, cast: Object.fromEntries(Object.entries(cast).map(([r, i]) => [r, who(i)])), scroll: scroll === null ? null : who(scroll), gives: {} };
+      if (!Number.isFinite(t.left)) t.left = def.time;
+      if (!Number.isFinite(t.total)) t.total = def.time;
+      if (pins) t.pins = pins.map(who);
+      for (const e of [...Object.values(t.cast), ...(t.pins ?? []), t.scroll]) if (e && e.role !== 'keepsake') e.tale = t.id;
+      seq = Math.max(seq, (t.seq ?? 0) + 1);
+      if (t.ended) over.push(t); else live.push(t);
+    }
+    for (const p of data.joining ?? []) c.settler(p.x, p.y);
+    publish();
+    return true;
+  }
+
   function update(dt) {
     if (world.height !== mapRef) { mapRef = world.height; reset(); }
     if (st.screen !== 'play' || !c.sim()) return;
@@ -230,7 +303,7 @@ export function createDirector(game) {
   }
 
   return {
-    update,
+    update, save, load,
     stage: c,
     get live() { return live; },
     get over() { return over; },
@@ -242,7 +315,7 @@ export function createDirector(game) {
       const def = STORIES.find((s) => s.id === id);
       return (def && !live.some((t) => t.id === id) && open(def)) || null;
     },
-    begin,
+    begin, show,
     /** Where the eye should go for tale t. */
     focus: (t) => (t.on ? t.def.focus?.(c, t) : null) ?? teller(t) ?? t,
     teller,

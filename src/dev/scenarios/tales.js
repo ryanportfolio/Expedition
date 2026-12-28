@@ -36,7 +36,10 @@ export default async function tales(t, game) {
   const glide = (x, y, n = 15) => { const a = { x: p.sx, y: p.sy }, b = camera.worldToView(x, y, world.heightAt(x, y)); for (let i = 1; i <= n; i++) { s.move(Math.round(a.x + ((b.sx - a.x) * i) / n), Math.round(a.y + ((b.sy - a.y) * i) / n)); tick(); } };
 
   // ---- the scroll, then the throw
-  look(first.x + first.d.x * 3.5, first.y + first.d.y * 3.5);
+  const v0 = camera.worldToView(first.x, first.y, world.heightAt(first.x, first.y)), v1 = camera.worldToView(first.x + first.d.x * first.far, first.y + first.d.y * first.far, world.heightAt(first.x, first.y));
+  t.assert([v0, v1].every((v) => v.sx > 10 && v.sx < game.display.w - 10 && v.sy > 60 && v.sy < game.display.h - 60), `it is in the view the game opens with, flag and all (${JSON.stringify([v0, v1])})`);
+  camera.centerOn(first.x - 4, first.y - 10, first.scroll.z); // low on the screen, half behind the miracles
+  tick();
   await t.shot('scroll');
   t.assert(take(first.scroll), 'the hand reaches the scroll');
   s.up(0); tick();
@@ -44,11 +47,13 @@ export default async function tales(t, game) {
   t.assert(hand.held.length === 0, 'nothing stays in the hand');
   await t.shot('hello');
   t.step(6);
+  const L0 = ui.layout(), low = ui.toView(0, L0.miracles.y - 6).sy, high = ui.toView(0, L0.goal.y + L0.goal.h).sy;
+  for (const e of [first.cast.farmer, first.cast.sheep, first.cast.flag]) { const v = camera.worldToView(e.x, e.y, e.z); t.assert(v.sy < low && v.sy > high && v.sx > 0 && v.sx < game.display.w, `the ${e.part} stands clear of the panels`); }
   await t.shot('sheep');
   t.assert(take(first.cast.sheep) && hand.heldId === first.cast.sheep.id, 'the hand holds the sheep');
   t.step(0.3);
-  const side = Math.sign(first.d.x - first.d.y);
-  for (let i = 0; i < 4; i++) { s.move(p.sx + side * 24, p.sy); tick(); }
+  const { x: dx, y: dy } = first.d;
+  for (let i = 0; i < 4; i++) { s.move(Math.round(p.sx + (dx - dy) * 17), Math.round(p.sy + (dx + dy) * 8.5)); tick(); }
   s.up(0);
   t.step(1.3);
   t.assert(done.at(-1)?.id === 'sheep' && done.at(-1).kind === 'kind', `thrown past the flag (${JSON.stringify(done.at(-1))})`);
@@ -113,7 +118,7 @@ export default async function tales(t, game) {
     t.step(6);
     const shown = run.def.show(T.director.stage, run);
     const L = ui.layout();
-    t.assert(clear([...L.tales, ...L.edges].map((b) => b.rect)), `${L.tales.length} markers stand apart`);
+    t.assert(new Set(L.tales.map((b) => b.rect.y)).size <= 1 && clear([...L.tales, ...L.edges].map((b) => b.rect)), `${L.tales.length} markers on one line, apart`);
     t.assert(!run.ended && shown.bubbles?.length > 0, `${id} shows what it wants`);
     await t.shot(id);
   }
