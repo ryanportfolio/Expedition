@@ -18,9 +18,9 @@ const neutral = (name, colors) => {
 export const RAMPS = Object.freeze([
   // Shared outline and neutral greys. Shade 0 is the outline ink.
   neutral('ink', ['#0a0a11', '#212028', '#3a3842', '#55525e', '#756c78', '#96898d', '#b3a9a6', '#cfc9c4']),
-  // Land. Good: muted meadow green (01, 15). Evil: ash-grey and soot-black with dead olive-brown midtones.
+  // Land. Good: clear, sunlit meadow green, warm in the lights. Evil: ash-grey and soot-black with dead olive-brown midtones.
   shifting('grass',
-    ['#1f3a18', '#365a20', '#54782a', '#7d9c37', '#93ab3e', '#adb949', '#cfce6c', '#e9e2a0'],
+    ['#16361c', '#245425', '#3b742c', '#5b9636', '#78ae3f', '#9cc44e', '#cadb77', '#ece9ae'],
     ['#0a0705', '#1c1713', '#2f271f', '#453b2e', '#5b5141', '#70685a', '#858076', '#9b9891']),
   // Good: worn earth and paths (06 field). Evil: charred soil, near-black with grey-brown ash tops (06 bottom field).
   shifting('dirt',
@@ -34,13 +34,13 @@ export const RAMPS = Object.freeze([
   shifting('rock',
     ['#2b2530', '#443b45', '#61555a', '#80726f', '#9f9086', '#bbab9b', '#d5c6b1', '#ecdfca'],
     ['#070b14', '#151a25', '#242a38', '#353c4b', '#464e5f', '#5a6270', '#6f7582', '#848994']),
-  // Good: muted sea teal (01, chroma well below the magic ramps). Evil: near-black slate with a faint cold highlight (15 river).
+  // Good: deep blue through turquoise shallows to foam. Evil: near-black slate with a faint cold highlight (15 river).
   shifting('water',
-    ['#10355a', '#154f7a', '#1c6b97', '#2a88b0', '#46a5c4', '#6fc0d4', '#a0d8e0', '#d8f1ee'],
+    ['#10406c', '#155983', '#1d759c', '#2a92b1', '#49aec0', '#7ccbcd', '#b1e2da', '#e6f8f0'],
     ['#000103', '#03080f', '#0a151e', '#16232d', '#24333c', '#32424b', '#41565f', '#536e77']),
   // Tree crowns. Good: deep pine and oak greens, cooler and darker than grass (01). Evil: soot-black to dead olive.
   shifting('foliage',
-    ['#10240f', '#1b3716', '#2b4d1d', '#416626', '#5d8030', '#80993e', '#a5b155', '#c9c97a'],
+    ['#0f2612', '#193c1a', '#275422', '#3a6f2a', '#558a33', '#7aa442', '#a4bd59', '#ccd27e'],
     ['#030201', '#0e0b06', '#1c180f', '#2d291a', '#403b27', '#524d39', '#646150', '#777568']),
   // Trunks, timber, roots. Good: brown timber grain (06 barn). Evil: charred near-black wood, ember orange only in the top two shades (06 bottom).
   shifting('bark',
@@ -76,7 +76,7 @@ export const RAMPS = Object.freeze([
     ['#390109', '#620312', '#8d0a17', '#b12e20', '#c9583f', '#a69b92', '#c5b8af', '#ddd8d2']),
   // Crops. Good: ripe wheat (01 fields), a touch more golden than thatch. Evil: blighted, dried stalks (06 bottom field).
   shifting('grain',
-    ['#492b0a', '#60421a', '#7b5a20', '#957429', '#ac9040', '#c0ad6a', '#d3ca9a', '#ebe7bf'],
+    ['#492b0a', '#64421a', '#815a1e', '#a07727', '#ba953a', '#d0b15a', '#e2cf8c', '#f2ebc0'],
     ['#17090a', '#2b1919', '#412b27', '#593e36', '#6f5347', '#836a5c', '#968374', '#ab9b8b']),
   // Miracle and effect ramps keep their identity at any alignment; saturation lives here.
   neutral('fire', ['#46000c', '#750007', '#9d2300', '#c24600', '#e06f00', '#f49c24', '#f1ce8d', '#fff6cb']),

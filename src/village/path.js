@@ -1,4 +1,5 @@
-// Tile pathfinding for villagers. Walkable ground is sand, grass and dirt (2, 3, 4); a step may
+// Tile pathfinding for villagers. Walkable ground is sand, grass, dirt, bridges and the
+// ground round a landmark (2, 3, 4, 6, 7); a step may
 // change tile height by at most 1. Moves are 8-neighbour; a diagonal must itself change height by at
 // most 1 and needs both orthogonal tiles it passes to be valid steps too, so paths never cut a
 // cliff corner.
@@ -23,7 +24,7 @@ const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
 const COST = D8.map(([dx, dy]) => (dx && dy ? Math.SQRT2 : 1));
 const CACHE_MAX = 96;
 
-export function isWalkGround(g) { return g === 2 || g === 3 || g === 4; }
+export function isWalkGround(g) { return g >= 2 && g <= 7 && g !== 5; }
 
 /** Per tile of the world's map, bit k set when canStep(x, y, D8[k]) allows that move. Shared with
  * the creature's paths (src/creature/path.js), which pass their own canStep. */

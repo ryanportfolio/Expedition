@@ -23,6 +23,14 @@ const EDGE = { from: 0.62, to: 1.18, dark: 0.3 }; // vignette: distance from the
 const STEPS = 40; // brightness steps of the vignette: fine enough to show no bands
 const POOL = { rx: 34, ry: 17, bands: 5, color: [104, 62, 16] }; // lamplight on the ground: px, rings, added at its middle
 const LAMP = 5, DOORSTEP = 3; // brightness of one ring: of a street lamp, of a lit house's doorstep
+// Clouds: shapes (px half-width, half-height, and its lumps as [x, y, r] shares of those) that drift over
+// a repeating field, each keeping its place in it.
+const CLOUD = { field: [1500, 860], speed: [9, 2.2], shade: 0.17, shapes: [
+  { at: [180, 160], rx: 170, ry: 58, lumps: [[-0.5, 0.1, 0.5], [0, -0.15, 0.62], [0.5, 0.12, 0.48]] },
+  { at: [860, 90], rx: 120, ry: 40, lumps: [[-0.45, 0, 0.5], [0.2, 0.05, 0.66]] },
+  { at: [620, 470], rx: 200, ry: 66, lumps: [[-0.6, 0.15, 0.4], [-0.15, -0.1, 0.6], [0.4, 0.1, 0.58]] },
+  { at: [1240, 560], rx: 140, ry: 50, lumps: [[-0.4, -0.05, 0.55], [0.35, 0.1, 0.6]] },
+] };
 const BRIGHT = 40; // where pools overlap they add up to at most this (one lamp's middle is LAMP * bands)
 
 const spans = new WeakMap(); // sprite -> Map(sun position -> Int16Array of [dy, x0, x1, ...])
@@ -58,6 +66,23 @@ function shadowOf(s, { reach, drop }) {
 const RINGS = new Uint8Array((2 * POOL.rx + 1) * (2 * POOL.ry + 1));
 for (let y = 0, i = 0; y <= 2 * POOL.ry; y++) for (let x = 0; x <= 2 * POOL.rx; x++, i++)
   RINGS[i] = Math.max(0, Math.ceil((1 - Math.hypot(x / POOL.rx - 1, y / POOL.ry - 1)) * POOL.bands));
+
+/** Rows of a cloud's shadow, [y, x0, x1, ...] from its middle, grown by `more` px. */
+function cloudRows({ rx, ry, lumps }, more) {
+  const out = [];
+  for (let y = -Math.ceil(ry * 1.2) - more; y <= ry * 1.2 + more; y++) {
+    let a = Infinity, b = -Infinity;
+    for (const [cx, cy, r] of lumps) {
+      const w = r * rx + more, h = r * ry * 1.35 + more * 0.6, t = 1 - ((y - cy * ry) / h) ** 2;
+      if (t > 0) { const half = Math.sqrt(t) * w; a = Math.min(a, cx * rx - half); b = Math.max(b, cx * rx + half); }
+    }
+    // The edge wanders by a few px, so it does not look drawn with a compass.
+    const jag = Math.round(4 * Math.sin(y * 0.31) + 2 * Math.sin(y * 0.83));
+    if (b > a) out.push(y, Math.round(a + jag), Math.round(b + jag * 0.8));
+  }
+  return Int16Array.from(out);
+}
+const cloudShapes = CLOUD.shapes.map((c) => [cloudRows(c, 0), cloudRows(c, 9)]);
 
 export function createLight() {
   let mask = new Uint8Array(0); // 1: in the shadow of something still; 2: of something moving, this frame
@@ -116,7 +141,7 @@ export function createLight() {
         if (!e.sprite) return;
         if (!e.casts) {
           if (e.held || e.airborne || e.sinking || e.dying > 0) return;
-          if (MOVING.has(e.kind)) { moving.push(it); return; }
+          if (e.walks || MOVING.has(e.kind)) { moving.push(it); return; }
           if (!STILL.has(e.kind) || (e.kind === 'building' && (e.type === 'field' || e.stage === 'blueprint'))) return;
         }
         still.push(e);
@@ -181,6 +206,29 @@ export function createLight() {
         const c = buf[i], n = glow[i], R = (c & 255) + ar[n], G = ((c >>> 8) & 255) + ag[n], B = ((c >>> 16) & 255) + ab[n];
         buf[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);
       }
+    },
+
+    /** Shadows of clouds drifting over everything in the view; none at night. seconds: time of day. */
+    clouds({ buf, w, h, camX, camY }, seconds) {
+      const deep = CLOUD.shade * now.depth;
+      if (deep < 0.03) return;
+      const [fw, fh] = CLOUD.field, wrap = (v, n) => ((v % n) + n) % n;
+      const f = Math.round(256 * (1 - deep * 0.5)), fb = Math.round(256 * (1 - deep * 0.32)); // laid twice, the rim once
+      CLOUD.shapes.forEach(({ at, rx, ry }, k) => {
+        const mx = rx * 1.4, my = ry * 1.6;
+        // Every copy of the field the view touches.
+        for (let cy = wrap(at[1] + seconds * CLOUD.speed[1] - camY + my, fh) - my; cy < h + my; cy += fh) for (let cx = wrap(at[0] + seconds * CLOUD.speed[0] - camX + mx, fw) - mx; cx < w + mx; cx += fw) {
+          const X = Math.round(cx), Y = Math.round(cy);
+          for (const rows of cloudShapes[k]) for (let r = 0; r < rows.length; r += 3) {
+            const y = Y + rows[r];
+            if (y < 0 || y >= h) continue;
+            for (let i = y * w + Math.max(0, X + rows[r + 1]), end = y * w + Math.min(w, X + rows[r + 2]); i < end; i++) {
+              const c = buf[i];
+              buf[i] = 0xff000000 | ((Math.imul((c >>> 16) & 255, fb) << 8) & 0xff0000) | (Math.imul((c >>> 8) & 255, f) & 0xff00) | (Math.imul(c & 255, f) >>> 8);
+            }
+          }
+        }
+      });
     },
 
     /** Darkens the view toward its edges. */

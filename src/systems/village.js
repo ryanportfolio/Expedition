@@ -67,7 +67,7 @@ export function create(game) {
           const g = Math.floor((e.growth ?? 1) * 4) / 4;
           if ((e.sprite && e.spriteGrowth === g) || !near(e)) continue;
           e.spriteGrowth = g;
-          e.sprite = getSprite('tree', { species: e.species, growth: g });
+          e.sprite = getSprite('tree', { species: e.species, growth: g, variant: e.id & 3 });
         } else if (e.madeBy === 'village' && !e.sprite) {
           e.sprite = getSprite(e.kind);
         }

@@ -26,6 +26,9 @@ import { removeTree } from '../src/village/sim.js';
 import { registerPainters, getSprite } from '../src/art/registry.js';
 import { readdirSync } from 'node:fs';
 
+/** Ground a villager may stand on: sand, grass, dirt, a bridge, the ground round a landmark. */
+const WALK = [2, 3, 4, 6, 7];
+
 // Node has no Vite glob to register the painters: the village draw check needs them.
 const PAINTERS = new URL('../src/art/painters/', import.meta.url);
 for (const f of readdirSync(PAINTERS).filter((n) => n.endsWith('.js'))) registerPainters(await import(new URL(f, PAINTERS).href));
@@ -68,7 +71,7 @@ function stepSampler(game, skip = () => false) {
       const g = world.ground[t], gp = world.ground[p];
       const dh = Math.abs(world.height[t] - world.height[p]);
       const adj = Math.max(Math.abs(px - tx), Math.abs(py - ty)) === 1;
-      if (gp >= 2 && gp <= 4 && (g < 2 || g > 4 || dh > 1 || !adj)) {
+      if (WALK.includes(gp) && (!WALK.includes(g) || dh > 1 || !adj)) {
         s.bad++;
         s.first ||= `villager #${v.id} ${px},${py} -> ${tx},${ty} ground ${g} dh ${dh}`;
       }
@@ -401,7 +404,7 @@ function longRun(seed) {
     game.world.loadMap(map);
     return { world: game.world, paths: createPaths(game.world) };
   };
-  const walk = (g) => g >= 2 && g <= 4;
+  const walk = (g) => WALK.includes(g);
   const stepProblems = (world, path) => {
     const bad = [];
     for (let k = 1; k < path.length; k++) {
@@ -455,7 +458,7 @@ function longRun(seed) {
     return dist;
   };
   const N = world.w * world.h, walk = [];
-  for (let i = 0; i < N; i++) if (world.ground[i] >= 2 && world.ground[i] <= 4) walk.push(i);
+  for (let i = 0; i < N; i++) if (WALK.includes(world.ground[i])) walk.push(i);
   let seed = 11;
   const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
   const goals = Array.from({ length: 12 }, () => walk[(rnd() * walk.length) | 0]);

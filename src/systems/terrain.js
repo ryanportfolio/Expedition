@@ -106,10 +106,11 @@ export function create(game) {
   // this pass is the first thing drawn, over the clear colour it was kept with.
   const kept = { px: new Uint32Array(0), key: '', lut: null, cache: null };
   const drawGround = (ctx, c) => {
-    const key = `${ctx.w},${ctx.h},${ctx.camX},${ctx.camY},${glintStep(game.clock.time)},${renderer.clearColor}`;
+    const time = game.motion?.reduced ? 0 : game.clock.time; // water and grass hold still for those who ask for it
+    const key = `${ctx.w},${ctx.h},${ctx.camX},${ctx.camY},${glintStep(time)},${renderer.clearColor}`;
     const alone = renderer.firstPass === pass;
     if (alone && kept.key === key && kept.lut === ctx.lut && kept.cache === c) { ctx.buf.set(kept.px); return 0; }
-    const painted = drawTerrain(ctx, c, game.clock.time);
+    const painted = drawTerrain(ctx, c, time);
     if (alone) {
       if (kept.px.length !== ctx.buf.length) kept.px = new Uint32Array(ctx.buf.length);
       kept.px.set(ctx.buf);

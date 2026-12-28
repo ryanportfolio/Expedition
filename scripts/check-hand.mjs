@@ -212,7 +212,7 @@ section('throw a rock far, bounce and settle', () => {
   const rock = sp('rock', OX + 19.5, OY + 40.5, { sprite: getSprite('test-sphere', { ramp: 'rock', r: 3 }) });
   const n = f.log.length;
   grab(rock);
-  flick(0.2, -1, 12); // north over the flat village plateau
+  flick(-1, 0.12, 12); // west over flat ground, away from the river and the sea
   const rel = f.since(n).find((e) => e.type === 'release');
   ok(rel && near(Math.hypot(rel.vx, rel.vy), 12, 0.05), `release speed ~12 tiles/s (${rel && Math.hypot(rel.vx, rel.vy).toFixed(2)})`);
   ok(rel && near(rel.vz, 12 * HAND.loft, 0.06), 'release vz = speed * loft');

@@ -8,7 +8,7 @@
 // exactly its own for a map with 2 rocks); liveRocks gives the map records only until the rocks
 // are entities, then the entities alone (moved, removed, all gone, a scenario's own rock); the cache rebuilds on map change; the
 // tree, stump and rock painters give non-empty, deterministic sprites anchored at their base;
-// water glints one cell at a time, never all at once; update() touches no DOM; no Math.random in
+// water glints one cell at a time, never all at once; wind moves grass and nothing else on land; update() touches no DOM; no Math.random in
 // terrain code.
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +17,7 @@ import { createGame } from '../src/game.js';
 import { createWorld } from '../src/world/world.js';
 import { buildIsland } from '../src/world/island.js';
 import { worldToScreen } from '../src/world/iso.js';
-import { buildTerrainCache, createTerrainChunks, CHUNK, PART, surfaceHeights, WATER_LO } from '../src/terrain/cache.js';
+import { buildTerrainCache, createTerrainChunks, CHUNK, FALLING, PART, surfaceHeights, WATER_LO } from '../src/terrain/cache.js';
 import { drawTerrain } from '../src/terrain/pass.js';
 import { spriteInView } from '../src/render/renderer.js';
 import * as terrainSystem from '../src/systems/terrain.js';
@@ -26,6 +26,7 @@ import { VILLAGE } from '../src/village/config.js';
 import * as painters from '../src/art/painters/terrain.js';
 import { registerPainters, getSprite, placeholderSprite } from '../src/art/registry.js';
 import { makeLut } from '../src/art/lut.js';
+import { idx } from '../src/art/palette.js';
 import { makeTestMap } from '../src/dev/test-art.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +66,7 @@ console.log(`island cache ${c1.w}x${c1.h} fnv ${fnv(c1.data)}`);
     const d = ch.chunk(ci, cj);
     for (let y = 0; y < CHUNK; y++) for (let x = 0; x < CHUNK; x++) {
       const X = ci * CHUNK + x, Y = cj * CHUNK + y;
-      if (d[y * CHUNK + x] !== (X < c1.w && Y < c1.h ? c1.data[Y * c1.w + X] : 0)) bad++;
+      if (d[y * CHUNK + x] !== (X < c1.w && Y < c1.h ? c1.data[Y * c1.w + X] : WATER_LO)) bad++; // open sea past the edge
     }
   }
   ok(bad === 0 && ch.built === ch.cols * ch.rows, `every chunk holds the whole cache's bytes (${ch.cols}x${ch.rows} chunks, ${bad} differing bytes; ${(ch.paintMs / ch.built).toFixed(2)} ms a chunk)`);
@@ -386,6 +387,14 @@ function faceCounts(world, cache) {
     ok(Math.abs(s.ay - lowest) <= 1 && anchorCol, `${label}: anchored at the base (ay ${s.ay}, lowest row ${lowest}, ${s.w}x${s.h})`);
   }
   const full = (sp) => getSprite('tree', { species: sp, growth: 1 });
+  const SPECIES = ['pine', 'broad', 'birch', 'gold', 'blossom', 'olive', 'willow', 'cypress'];
+  for (const sp of SPECIES) {
+    const four = [0, 1, 2, 3].map((variant) => getSprite('tree', { species: sp, growth: 1, variant }));
+    ok(new Set(four.map((s) => s.data.join())).size === 4, `${sp}: four different shapes`);
+    ok(four.every((s) => s.h >= 14 && s.h <= 40 && s.w <= 36), `${sp}: grown trees keep to a tree's size (${four.map((s) => `${s.w}x${s.h}`).join(', ')})`);
+    const hs = [0.25, 0.5, 0.75, 1].map((growth) => getSprite('tree', { species: sp, growth }).h);
+    ok(hs.every((v, i) => i === 0 || v > hs[i - 1]), `${sp} grows taller at each stage (${hs.join(', ')})`);
+  }
   for (const sp of ['pine', 'broad']) {
     const h = full(sp).h;
     ok(h >= 20 && h <= 30, `full ${sp} is 20-28 px tall plus outline (${h})`);
@@ -413,6 +422,29 @@ function faceCounts(world, cache) {
     ...readdirSync(join(ROOT, 'src/terrain')).map((f) => `src/terrain/${f}`)];
   const bad = files.filter((f) => /Math\.random|document\.|window\./.test(readFileSync(join(ROOT, f), 'utf8').replace(/\/\/.*$/gm, '')));
   ok(bad.length === 0, `no Math.random or DOM access in terrain sources (${bad.join(', ') || 'none'})`);
+}
+
+// Wind and falling water: over 20 s of sim time some grass pixels light up and go out again, by one
+// shade, and sand, dirt and rock never change; the waterfall is drawn and moves.
+{
+  const W = 128, H = 64, lut = Uint32Array.from({ length: 256 }, (_, i) => i);
+  const field = (v) => ({ data: new Uint8Array(W * H).fill(v), w: W, h: H, ox: 0, oy: 0 });
+  const seen = (v) => {
+    const out = new Set(), buf = new Uint32Array(W * H);
+    let most = 0;
+    for (let t = 0; t < 20; t += 0.2) {
+      drawTerrain({ buf, w: W, h: H, camX: 0, camY: 0, lut }, field(v), t + 0.01);
+      let n = 0;
+      for (const c of buf) { out.add(c); if (c !== v) n++; }
+      most = Math.max(most, n);
+    }
+    return { colours: [...out].sort((a, b) => a - b), most };
+  };
+  const g = idx('grass', 4), wind = seen(g);
+  ok(wind.colours.length === 2 && wind.colours[1] === g + 1 && wind.most > 20 && wind.most < W * H * 0.2, `wind lights a few blades of grass by one shade (${wind.colours.length} colours, at most ${wind.most} of ${W * H} px)`);
+  for (const ramp of ['sand', 'dirt', 'rock']) ok(seen(idx(ramp, 4)).colours.length === 1, `${ramp} never moves`);
+  const fall = seen(FALLING).colours;
+  ok(fall.length >= 3 && fall.every((c) => c >= WATER_LO && c < WATER_LO + 8), `falling water is drawn in moving water colours (${fall.length})`);
 }
 
 // Water glint (round 46): a glinting water cell lights for one step in 64 and most cells never
