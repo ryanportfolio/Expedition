@@ -453,6 +453,11 @@ export function create(game) {
     const over = (n) => Math.max(0, (brain.needs[n] - T.needStart) / (1 - T.needStart));
     const press = Math.max(over('fatigue'), best.has('eat:grain') || best.has('eat:tree') ? over('hunger') : 0);
     for (const c of best.values()) if (c.use > 0 && c.key !== 'water:building' && c.key !== 'sleep:none') c.use *= 1 - T.needCut * press;
+    // Really hungry: a meal first, from the store when it may, else leaves; only a fire comes before it.
+    if (brain.needs.hunger >= T.mealFirst && !tether && !debug.candidateFilter && debug.holdHunger == null && !best.has('water:building')) {
+      const meal = best.get('eat:grain') ?? best.get('eat:tree');
+      if (meal && (brain.liking(meal.key) ?? 0) > -0.9) return [meal];
+    }
     return [...best.values()];
   }
 

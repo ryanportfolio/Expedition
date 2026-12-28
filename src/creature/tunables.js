@@ -30,6 +30,7 @@ export const CREATURE = {
   sidestep: 0.75, // tiles: somebody this close in front makes it step round them
   toll: { building: 12, field: 5, behind: 2.5, faceless: 7, hidden: 1.5, villager: 1.5 }, // path cost of walking there, in tiles
   senseRadius: 10, // candidates come from things this close to the creature
+  mealFirst: 0.72, // at this hunger it goes and eats before anything but a fire
   farFoodHunger: 0.66, // at this hunger with no food in senseRadius, food farther off is offered
   tetherRadius: 3, // while tethered: candidates and wandering stay this close to the tether point
   tetherTime: 20, // seconds the creature stays by the tether point after arriving
