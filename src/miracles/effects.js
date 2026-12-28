@@ -9,7 +9,7 @@ import { GROUND } from '../terrain/cache.js';
 /** Entity kinds a heal restores hp to (see apply.heal). */
 const HEALS = new Set(['villager', 'creature', 'building', 'tree']);
 
-export function createEffects(game, { getFire, getShow }) {
+export function createEffects(game, { getFire, getShow, blame }) {
   let time = 0;
   const queue = []; // { at, fn }, run in insertion order once due
   const rains = []; // { x, y, r, until }
@@ -43,27 +43,35 @@ export function createEffects(game, { getFire, getShow }) {
     later(3.2, () => sim.migrate({ how: 'awe', count: F.count })); // once they have knelt and danced
   }
 
+  const MIGHT = TUNING.mighty;
+  const wide = (r, big) => (big ? r * MIGHT.reach : r);
+  let twisters = []; // fire that walks: { x, y, cx, cy, h, left, next }
+
+  /** Each takes where it falls and { big, joke, due }: `big` a mighty one, `joke` true where home.js plays
+   * something in place of the harm, `due` when it only makes amends (nothing is blessed then). */
   const apply = {
-    rain(x, y) {
-      const R = TUNING.rain;
-      getShow().rain(x, y);
-      rains.push({ x, y, r: R.radius, until: time + R.duration });
-      later(1, () => bless(x, y, R.radius));
-      return { at: 1, awe: () => 1 + seen(x, y, R.radius) };
+    rain(x, y, { big, due } = {}) {
+      const R = TUNING.rain, r = wide(R.radius, big);
+      getShow().rain(x, y, R.duration, big);
+      rains.push({ x, y, r, until: time + R.duration, big });
+      if (!due) later(1, () => bless(x, y, r));
+      return { at: 1, awe: () => 1 + seen(x, y, r) };
     },
-    fire(x, y) {
-      const F = TUNING.fire;
-      getShow().fire(x, y);
+    fire(x, y, { big, joke } = {}) {
+      const F = TUNING.fire, r = wide(F.radius, big);
+      if (joke) return { at: F.igniteDelay, awe: () => 1 };
+      getShow().fire(x, y, big);
       later(F.igniteDelay, () => {
-        for (const e of game.world.query({ x, y, r: F.radius })) getFire().ignite(e, F.startBurning);
+        for (const e of game.world.query({ x, y, r })) getFire().ignite(e, F.startBurning, 'player');
       });
-      return { at: F.igniteDelay, awe: () => 1 + standing(x, y, F.radius).length * A.hurt + seen(x, y, F.radius) };
+      if (big) later(0.5, () => { twisters.push({ x, y, cx: x, cy: y, h: game.rng.next() * Math.PI * 2, left: MIGHT.twister, next: 0 }); });
+      return { at: F.igniteDelay, awe: () => 1 + standing(x, y, r).length * A.hurt + seen(x, y, r) };
     },
-    heal(x, y) {
-      const H = TUNING.heal;
+    heal(x, y, { big, due } = {}) {
+      const H = TUNING.heal, r = wide(H.radius, big);
       let good = 0;
-      spawn(FX.heal(Math.round(H.radius * PX_PER_TILE), seed()), x, y);
-      getShow().heal(x, y);
+      for (let k = 0; k < (big ? 3 : 1); k++) later(k * 0.7, () => spawn(FX.heal(Math.round(r * PX_PER_TILE * (1 - k * 0.22)), seed()), x, y));
+      getShow().heal(x, y, big);
       later(H.delay, () => {
         // Heal mends buildings and trees as well as the living (round 46, user decision "Repair
         // buildings"). Villagers spawn healthy, can't burn and die outright, and the creature is
@@ -77,7 +85,7 @@ export function createEffects(game, { getFire, getShow }) {
         //   building, and hp is all heal changes.
         // - A burning building or tree is mended but keeps burning: heal buys time, rain puts fires
         //   out. Village and fire damage rules are unchanged.
-        for (const e of game.world.query({ x, y, r: H.radius })) {
+        for (const e of game.world.query({ x, y, r })) {
           if (e.kind === 'villager' && e.dying > 0 && !e.held) {
             // the dying get up again: a heal in time undoes the worst
             e.dying = 0; e.hp = H.amount; e.burning = 0; e.grabbable = true; e.pose = 'idle'; e.wait = 1;
@@ -91,21 +99,22 @@ export function createEffects(game, { getFire, getShow }) {
             if (e.kind === 'villager' && e.hunger > 0) e.hunger = 0; // fed and rested
           }
         }
-        game.events.emit('heal', { x, y, r: H.radius, amount: H.amount });
-        bless(x, y, H.radius);
+        game.events.emit('heal', { x, y, r, amount: H.amount, mighty: !!big });
+        if (!due) bless(x, y, r);
       });
-      return { at: H.delay, awe: () => 1 + good + seen(x, y, H.radius) };
+      return { at: H.delay, awe: () => 1 + good + seen(x, y, r) };
     },
-    lightning(x, y) {
+    lightning(x, y, { big, joke } = {}) {
       const L = TUNING.lightning;
       let done = 0;
+      if (big && !joke) done += chain(x, y);
       spawn(FX.lightning(seed()), x, y);
       getShow().lightning(x, y, L.strokes[0]);
       L.strokes.forEach((t, i) => {
         later(t, () => {
           flashes.push({ at: time, until: time + L.flashTime, k: L.flash[i] ?? 0.3 });
-          getShow().strike(x, y, i);
-          if (i > 0) return;
+          getShow().strike(x, y, i, joke);
+          if (i > 0 || joke) return;
           const before = standing(x, y, L.damageRadius);
           const tree = game.world.query({ kind: 'tree', x, y, r: L.damageRadius }).sort((a, b) => dist2(a, x, y) - dist2(b, x, y) || a.id - b.id)[0];
           if (tree) { getShow().splitTree(tree); tree.hp = Math.min(tree.hp ?? 1, 0.7); }
@@ -113,32 +122,40 @@ export function createEffects(game, { getFire, getShow }) {
           for (const e of game.world.query({ x, y, r: L.damageRadius })) {
             const d2 = dist2(e, x, y);
             if (e.kind === 'villager' && d2 <= L.killRadius ** 2 && typeof e.hp === 'number') e.hp = 0;
-            if (d2 <= L.igniteRadius ** 2) getFire().ignite(e, TUNING.fire.startBurning);
+            if (d2 <= L.igniteRadius ** 2) getFire().ignite(e, TUNING.fire.startBurning, 'player');
           }
-          done = toll(before);
+          done += toll(before);
+          fault(before, x, y, L.damageRadius);
           wounds(x, y, L.damageRadius);
           game.events.emit('strike', { x, y, r: L.damageRadius, power: 1 });
         });
       });
       return { at: L.strokes[0], awe: () => 1 + done + seen(x, y, L.damageRadius) };
     },
-    bounty(x, y) {
-      const B = TUNING.bounty;
-      getShow().bounty(x, y);
-      B.drops.forEach(([kind, amount], i) => {
-        const at = openSpot(x, y, B.radius), wait = B.first + i * B.every;
+    bounty(x, y, { big, due } = {}) {
+      const B = TUNING.bounty, r = wide(B.radius, big);
+      getShow().bounty(x, y, big);
+      // a mighty one is a feast: as much again, all of it melons
+      const drops = big ? [...B.drops, ...B.drops.map(([, amount]) => ['melon', amount])] : B.drops, every = big ? B.every * 0.6 : B.every;
+      drops.forEach(([kind, amount], i) => {
+        const at = openSpot(x, y, r), wait = B.first + i * every, melon = kind === 'melon';
         getShow().drop(kind, at.x, at.y, wait);
         later(wait, () => {
-          game.world.spawn(kind, { x: at.x, y: at.y, z: ground(at.x, at.y), vx: 0, vy: 0, vz: 0, amount, grabbable: true, carriedBy: null, madeBy: 'village' });
+          game.world.spawn(melon ? 'grain' : kind, { x: at.x, y: at.y, z: ground(at.x, at.y), vx: 0, vy: 0, vz: 0, amount, grabbable: true, carriedBy: null, madeBy: 'village', ...(melon ? { sprite: getSprite('melon') } : null) });
         });
       });
-      later(B.first + B.drops.length * B.every, () => { game.events.emit('bounty', { x, y, r: B.radius }); bless(x, y, B.radius); });
-      return { at: B.first, awe: () => 1 + 1.5 * seen(x, y, B.radius) };
+      later(B.first + drops.length * every, () => { game.events.emit('bounty', { x, y, r }); if (!due) bless(x, y, r); });
+      return { at: B.first, awe: () => 1 + 1.5 * seen(x, y, r) };
     },
-    meteor(x, y) {
+    meteor(x, y, { big, joke } = {}) {
       const M = TUNING.meteor;
       let done = 0;
       getShow().meteor(x, y, M.fall);
+      if (joke) return { at: M.fall, awe: () => 1 + seen(x, y, M.radius + 8) };
+      if (big) for (let i = 0; i < MIGHT.shower; i++) { // a shower: small ones all round the first
+        const a = (i / MIGHT.shower) * Math.PI * 2 + 0.6, px = x + Math.cos(a) * 3.4, py = y + Math.sin(a) * 3.4;
+        later(0.25 + i * 0.3, () => { getShow().meteor(px, py, M.fall, true); later(M.fall, () => { done += pebble(px, py); }); });
+      }
       later(M.fall, () => {
         flashes.push({ at: time, until: time + 0.18, k: 0.6 });
         getShow().impact(x, y);
@@ -148,13 +165,14 @@ export function createEffects(game, { getFire, getShow }) {
           b.blasted = true;
           if (hit) b.hp = Math.max(0, b.hp - hit[1]);
         }
-        done = toll(before);
+        done += toll(before);
+        fault(before, x, y, M.radius + 2);
         for (const [b, hp] of before) if (b.hp < hp) getShow().shatter(b, x, y, b.hp <= 0);
         for (const e of game.world.query({ x, y, r: M.radius + 2 })) {
           const d = Math.max(0, edge(e, x, y));
           if (e.kind === 'villager' && d <= M.killRadius && typeof e.hp === 'number') e.hp = 0;
           if (e.kind === 'tree' && d <= M.killRadius) e.hp = Math.min(e.hp ?? 1, 0.25);
-          if (d <= (e.kind === 'building' ? M.igniteBuildings : M.igniteRadius)) getFire().ignite(e, TUNING.fire.startBurning);
+          if (d <= (e.kind === 'building' ? M.igniteBuildings : M.igniteRadius)) getFire().ignite(e, TUNING.fire.startBurning, 'player');
         }
         wounds(x, y, M.radius + 2);
         blast(x, y);
@@ -165,6 +183,66 @@ export function createEffects(game, { getFire, getShow }) {
       return { at: M.fall, awe: () => 1 + done + seen(x, y, M.radius) };
     },
   };
+
+  /** Remembers what a blow did as the player's doing: the buildings it hurt and whoever fell. */
+  function fault(before, x, y, r) {
+    for (const [b, hp] of before) if (b.hp < hp) blame(b);
+    for (const v of game.world.query({ kind: 'villager', x, y, r })) if (!(v.hp > 0)) blame(v);
+  }
+  /** One of a shower: it breaks roofs and lights trees, and that is all. */
+  function pebble(x, y) {
+    getShow().impact(x, y, true);
+    const before = standing(x, y, 2.4);
+    for (const [b] of before) { b.blasted = true; b.hp = Math.max(0, b.hp - (edge(b, x, y) <= 0.4 ? 0.6 : 0.25)); }
+    for (const [b, hp] of before) if (b.hp < hp) getShow().shatter(b, x, y, b.hp <= 0);
+    fault(before, x, y, 1);
+    for (const e of game.world.query({ kind: 'tree', x, y, r: 1.4 })) getFire().ignite(e, 1, 'player');
+    game.events.emit('meteor-impact', { x, y, r: 1.4, small: true });
+    return toll(before);
+  }
+  /** Mighty lightning leaps on from what it hits: to the nearest trees and houses not yet touched, one
+   * after the other. The player's own houses only when the bolt was meant for one. */
+  function chain(x, y) {
+    const L = TUNING.lightning, own = standing(x, y, 0.5).some(([b]) => b.owner === 'player'), hit = new Set();
+    let from = { x, y }, done = 0;
+    for (let k = 0; k < MIGHT.chain; k++) {
+      const next = game.world.query({ x: from.x, y: from.y, r: MIGHT.chainReach })
+        .filter((e) => !hit.has(e.id) && Math.hypot(e.x - x, e.y - y) > 1.6 && Math.hypot(e.x - from.x, e.y - from.y) > 1.2 && (e.kind === 'tree' || (e.kind === 'building' && e.hp > 0 && e.stage !== 'wrecked' && (own || e.owner !== 'player'))))
+        .sort((a, b) => (a.kind === 'building' ? 0 : 1) - (b.kind === 'building' ? 0 : 1) || dist2(a, from.x, from.y) - dist2(b, from.x, from.y) || a.id - b.id)[0];
+      if (!next) break;
+      hit.add(next.id);
+      const a = from, at = L.strokes[0] + 0.14 * (k + 1), to = { x: next.x, y: next.y };
+      later(at, () => {
+        getShow().arc(a.x, a.y, to.x, to.y);
+        getShow().strike(to.x, to.y, 0);
+        if (game.world.get(next.id) !== next) return;
+        const before = next.kind === 'building' ? [[next, next.hp]] : [];
+        if (before.length) { next.hp = Math.max(0, next.hp - 0.4); getShow().crack(next, to.x, to.y); }
+        else getShow().splitTree(next);
+        getFire().ignite(next, TUNING.fire.startBurning, 'player');
+        fault(before, to.x, to.y, 0.8);
+        game.events.emit('strike', { x: to.x, y: to.y, r: 0.8, power: 1, chain: true });
+      });
+      if (next.kind === 'building') done += A.hurt;
+      from = to;
+    }
+    return done;
+  }
+  /** A fire tornado wanders round where it was let loose, and lights what it touches. */
+  function walkTwisters(dt) {
+    for (const t of twisters) {
+      t.left -= dt;
+      const home = Math.atan2(t.cy - t.y, t.cx - t.x), out = Math.hypot(t.cx - t.x, t.cy - t.y);
+      t.h += (game.rng.next() - 0.5) * 7 * dt + (out > 3 ? Math.sin(home - t.h) * 4 * dt : 0);
+      t.x += Math.cos(t.h) * MIGHT.twisterSpeed * dt; t.y += Math.sin(t.h) * MIGHT.twisterSpeed * dt;
+      if ((t.next -= dt) > 0) continue;
+      t.next = 0.25;
+      if (isWet(t.x, t.y)) { t.left = 0; continue; }
+      getShow().singe(t.x, t.y);
+      for (const e of game.world.query({ x: t.x, y: t.y, r: 1.6 })) if (e.kind !== 'building' || edge(e, t.x, t.y) < 0.3) getFire().ignite(e, TUNING.fire.startBurning, 'player');
+    }
+    if (twisters.some((t) => t.left <= 0)) twisters = twisters.filter((t) => t.left > 0);
+  }
 
   /** Throws people, trees and loose things outward, through the hand's own flight, so they land, bounce,
    * get dizzy or sink like anything thrown. Never fast enough to kill by itself (HAND.lethalSpeed). */
@@ -216,6 +294,7 @@ export function createEffects(game, { getFire, getShow }) {
 
   function update(dt) {
     time += dt;
+    if (twisters.length) walkTwisters(dt);
     // rain: growth, extinguishing, the per-tick event; then let finished clouds drift off
     for (let i = rains.length - 1; i >= 0; i--) {
       const r = rains[i];
@@ -251,12 +330,13 @@ export function createEffects(game, { getFire, getShow }) {
 
   function spawnFizzle(x, y, z) { spawn(FX.fizzle(seed()), x, y, z); }
 
-  const save = () => ({ time, rains });
+  const save = () => ({ time, rains, twisters });
   function load(s) {
     queue.length = rains.length = flashes.length = 0;
     time = s?.time ?? 0;
-    for (const r of s?.rains ?? []) { rains.push(r); getShow().rain(r.x, r.y, r.until - time); }
+    twisters = s?.twisters ?? [];
+    for (const r of s?.rains ?? []) { rains.push(r); getShow().rain(r.x, r.y, r.until - time, r.big); }
   }
 
-  return { save, load, get pending() { return queue.length; }, apply, later, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
+  return { save, load, get twisters() { return twisters; }, get pending() { return queue.length; }, apply, later, update, isWet, flash, spawnFizzle, rains, get time() { return time; } };
 }

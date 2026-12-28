@@ -224,7 +224,7 @@ export async function runMiracleSuite(t, game) {
 
   // ---- each cast reported one act when it landed, with its weight
   const acts = events.act.filter((a) => a.verb === 'cast');
-  const want = [['fire', -0.4], ['fire', -0.4], ['rain', 0.3], ['heal', 0.4], ['lightning', -0.6]]; // the second fire is the free one
+  const want = [['fire', -0.4], ['fire', -0.4], ['rain', 0], ['heal', 0.4], ['lightning', -0.6]]; // the second fire is the free one, and the rain only puts that out (amends.js)
   t.assert(acts.length === want.length && want.every(([m, w], i) => acts[i].target === m && near(acts[i].weight, w) && acts[i].actor === 'player' && acts[i].awe >= 1),
     `one act a cast, once it lands (${acts.map((a) => `${a.target} ${a.weight} x${a.awe.toFixed(2)}`).join(', ')})`);
 

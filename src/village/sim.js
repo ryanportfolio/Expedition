@@ -1104,7 +1104,11 @@ export function createVillageSim(game) {
   function harvest(v, field) {
     if (!usable(field) || field.growth < 1) return;
     field.growth = 0;
-    const n = T.fieldYield * (field.milled ? 2 : 1); // what the mill grinds feeds twice as many
+    // What the mill grinds feeds twice as many, twice that again while its sails race; a golden crop is a
+    // record one (src/miracles/home.js).
+    const fast = field.milled && own(field.owner, 'windmill').some((m) => m.whirl > game.clock.time);
+    const n = T.fieldYield * (field.milled ? 2 : 1) * (fast ? 2 : 1) * (field.golden ? 3 : 1);
+    if (field.golden) { field.golden = false; events.emit('record-harvest', { x: field.x, y: field.y, amount: n }); }
     spawnItem('grain', v, n);
     villages[v.owner].grainHarvested += n;
   }
@@ -1772,7 +1776,7 @@ export function createVillageSim(game) {
       if (f.type === 'field') f.rainBoost = T.rainBoostTime;
     // Rain seeds saplings on free grass under the cloud (rainSprout per second of rain), while the
     // island holds fewer trees than at setup. Rain's growthRate (src/miracles/effects.js) then grows them.
-    sproutAcc += (p.dt ?? 0) * T.rainSprout;
+    sproutAcc += (p.dt ?? 0) * T.rainSprout * (r / 4) ** 2; // a wider rain seeds more
     while (sproutAcc >= 1) {
       sproutAcc -= 1;
       const x = p.x + (game.rng.next() * 2 - 1) * r, y = p.y + (game.rng.next() * 2 - 1) * r;

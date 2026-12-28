@@ -7,7 +7,7 @@ import { blit } from '../render/blit.js';
 import { GROUND } from '../terrain/cache.js';
 import { hash } from './paint.js';
 
-const FLOWER_LIFE = 75, MAX = 340;
+const FLOWER_LIFE = 75, MAX = 460;
 const PETALS = [['rose', 6, 4], ['ui-parchment', 7, 5], ['fire', 6, 5], ['lightning', 5, 3]];
 
 /** A flower of `look` 0..3 at stage 0 (shoot), 1 (bud) or 2 (open). */

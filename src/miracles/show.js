@@ -12,11 +12,13 @@ import { createMotes, COLORS } from './motes.js';
 import { createBlaze } from './blaze.js';
 import { createSky } from './sky.js';
 import { createSprouts, split } from './sprouts.js';
-import { add, dim, glow, hash, hex, rgb } from './paint.js';
+import { add, dim, glow, hash, hex, mix, rgb } from './paint.js';
+import { GROUND } from '../terrain/cache.js';
 
 const HEAL_TIME = 3.6, BEAM_TIME = 3.2, DROP_TIME = 0.62;
 const DROP_FROM = 150; // px
 const COMET = { u: 210, v: 330 }; // where a meteor comes from, px from its mark
+const TOP = 43, FOAM = 4.2; // px from the temple's foot to its flame; seconds a wave runs
 const PX = 22.627; // px a tile of radius spans to each side on screen
 
 export function createShow(game, { isWet }) {
@@ -24,6 +26,10 @@ export function createShow(game, { isWet }) {
   const motes = createMotes(game), ground = createGround(game), sky = createSky(game), sprouts = createSprouts(game, { isWet });
   const blaze = createBlaze(game, { motes, ground, isWet });
   let rains = [], heals = [], beams = [], drops = [], comets = [], waves = [];
+  let arcs = [], foams = []; // lightning from thing to thing; waves at sea
+  let turns = []; // things that go on for a while: { left, every, next, fn }
+  const often = (secs, every, fn) => turns.push({ left: secs, every, next: 0, fn });
+  const calm = () => !game.motion?.enabled;
   let quakes = []; // aftershocks: { x, y, at, power }
   let blessed = []; // spots that glitter now and then: { x, y, left }
   let time = 0, mapRef = null, beat = 0;
@@ -53,16 +59,16 @@ export function createShow(game, { isWet }) {
     /** What stays on the ground: craters and ponds, flowers, scorched and greener grass. */
     save: () => ({ blessed, ground: ground.save(), sprouts: sprouts.save() }),
     load(s) { if (!s) return; blessed = s.blessed; ground.load(s.ground); sprouts.load(s.sprouts); },
-    clear() { rains = []; heals = []; beams = []; drops = []; comets = []; waves = []; quakes = []; blessed = []; motes.clear(); ground.clear(); blaze.clear(); sky.clear(); sprouts.clear(); },
+    clear() { rains = []; heals = []; beams = []; drops = []; arcs = []; foams = []; turns = []; comets = []; waves = []; quakes = []; blessed = []; motes.clear(); ground.clear(); blaze.clear(); sky.clear(); sprouts.clear(); },
     /** Forgets everything when a new map has been loaded. Called before anything new is shown. */
     sync() { if (world.height !== mapRef) { mapRef = world.height; show.clear(); } },
     /** Which effects are on screen or on their way, for checks. */
     active: () => ({ rain: rains.length > 0, heal: heals.length > 0, bounty: beams.length > 0, fire: blaze.burning.size + blaze.grass.length > 0, meteor: comets.length > 0 }),
 
-    rain(x, y, secs = TUNING.rain.duration) { const { radius } = TUNING.rain; rains.push({ x, y, r: radius, t: 0, end: secs, cloud: sky.rain(x, y, radius, secs), fields: new Map() }); },
+    rain(x, y, secs = TUNING.rain.duration, big = false) { const radius = TUNING.rain.radius * (big ? TUNING.mighty.reach : 1); rains.push({ x, y, r: radius, t: 0, end: secs, big, cloud: sky.rain(x, y, radius, secs, big), fields: new Map() }); },
 
-    fire(x, y) {
-      blaze.spill(x, y, TUNING.fire.radius + 0.7, 0.42);
+    fire(x, y, big = false) {
+      blaze.spill(x, y, TUNING.fire.radius * (big ? TUNING.mighty.reach : 1) + 0.7, 0.42);
       sprouts.scorch(x, y, TUNING.fire.radius + 0.4);
       burst(x, y, 34, { up: 130, wide: 70, v: 2 });
       puffs(x, y, 9, 46, COLORS.soot, 5);
@@ -70,9 +76,63 @@ export function createShow(game, { isWet }) {
       shake(0.9, x, y);
     },
 
-    heal(x, y) {
-      heals.push({ x, y, t: 0, r: TUNING.heal.radius });
-      bloom(x, y, TUNING.heal.radius, 60);
+    heal(x, y, big = false) {
+      const r = TUNING.heal.radius * (big ? TUNING.mighty.reach : 1);
+      heals.push({ x, y, t: 0, r });
+      bloom(x, y, r, big ? 110 : 60);
+      if (big) for (let k = 0; k < 3; k++) waves.push({ x, y, t: -0.35 - k * 0.7, life: 1, r: r + 1, c: [255, 210, 110] });
+    },
+
+    /** A mighty one: it lands with a burst of its own light, whatever it is. */
+    might(miracle, x, y) { show.flare(miracle, x, y, 1); waves.push({ x, y, t: -0.1, life: 0.8, r: 8, c: [255, 224, 140] }); },
+    /** The bar is full: the temple flame leaps up. */
+    kindle(t) {
+      const z = (t.z ?? 0) + TOP / 8;
+      burst(t.x, t.y, 40, { z, up: 150, wide: 90, colors: COLORS.gold, size: 2, life: 1.3 });
+      for (let k = 0; k < 3; k++) waves.push({ x: t.x, y: t.y, t: -k * 0.2, life: 0.8, r: 4 + k, c: [255, 210, 110] });
+    },
+    /** While it is full: a roaring flame on the temple, and fire round every waiting orb. */
+    blazeUp(ctx, t, pedestals) {
+      if (!t) return;
+      const z = t.z ?? 0, d = t.x + t.y + 0.4, p = view(ctx, t.x, t.y, z + TOP / 8), beat = 0.85 + 0.15 * Math.sin(time * 9);
+      if (p.vx < -160 || p.vy < -160 || p.vx > ctx.w + 160 || p.vy > ctx.h + 160) return;
+      for (const [u, v, size, seed] of [[0, 0, 3, 0.1], [-6, -2, 2, 0.45], [7, -3, 2, 0.8], [0, 4, 2, 0.6]]) blaze.flame(ctx, t.x, t.y, z, u, TOP + v, size, seed, d + v * 0.001, true);
+      ctx.list.push({ x: t.x, y: t.y, z, id: -9500100, sortDepth: d + 0.02, draw: (c, vx, vy) => glow(c, vx, vy - TOP - 14, 74, 60, (110 * beat) | 0, (84 * beat) | 0, (30 * beat) | 0) });
+      for (const [i, o] of pedestals.entries()) {
+        const e = o.orbId !== null ? world.get(o.orbId) : null;
+        if (!e || e.held) continue;
+        for (const [u, v, size] of [[0, 3, 2], [-7, 0, 1], [7, 0, 1]]) blaze.flame(ctx, e.x, e.y, e.z, u, v, size, (i * 0.17 + u * 0.05 + 1) % 1, o.x + o.y - 0.05, true); // behind it: the picture in the glass stays clear
+      }
+    },
+    /** Every tick while it is full. */
+    crackle(t) { if (R(1) < 0.5) blaze.ember(t.x, t.y, (t.z ?? 0) + TOP / 8, 8, 10); },
+
+    /** Lightning leaps from one thing to the next. */
+    arc(ax, ay, bx, by) { arcs.push({ ax, ay, bx, by, t: 0, seed: Math.round(ax * 31 + by * 17) }); },
+    /** The foot of a fire tornado passes here. */
+    singe(x, y) { ground.burn(x, y, 0.8, 235, 6); blaze.spill(x, y, 0.9, 0.3); burst(x, y, 5, { up: 170, wide: 60 }); },
+
+    /** The crop of field f turns to gold. */
+    gild(f) { for (let i = 0; i < 40; i++) { const x = f.tx + 0.2 + R(1) * (f.fw - 0.4), y = f.ty + 0.2 + R(2) * (f.fh - 0.4); motes.make({ x, y, z: surf(x, y), v: 2, dv: 50 + R(3) * 40, fall: 90, floor: 0, life: 1.2, size: 2, look: 'mote', colors: COLORS.gold, wait: R(4) * 0.5, depth: 0.3 }); } },
+    /** Music pours out of the tavern. */
+    sing(x, y, secs) { often(secs, 0.16, () => motes.sign({ x: x + (R(1) - 0.5) * 2.6, y: y + (R(2) - 0.5) * 2.6, z: surf(x, y) }, R(3) < 0.75 ? 'note' : 'heart', { life: 1.5 + R(4), up: 26 + R(5) * 18 })); },
+    /** The mill takes the bolt and runs with it. */
+    whirl(x, y) { const z = surf(x, y) + 5; burst(x, y, 40, { z, up: 90, wide: 130, colors: COLORS.violet, size: 2, life: 1.1 }); often(6, 0.12, () => burst(x, y, 2, { z, up: 50, wide: 120, colors: COLORS.gold })); },
+    /** Paper lanterns go up, one after the other. */
+    lanterns(x, y, n) { show.flare('fire', x, y, 0.25); often(n * 0.28, 0.28, () => { if (!calm()) game.systems.voyage?.lights?.lantern(x + (R(1) - 0.5) * 4, y + (R(2) - 0.5) * 4); }); },
+    /** Fish leap all over the water within r of (x, y). */
+    shoal(x, y, r, n) { often(n * 0.16, 0.16, () => { if (!calm()) for (let k = 0; k < 14; k++) { const a = R(1) * 6.2832, d = Math.sqrt(R(2)) * r, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (surfWet(px, py)) { game.scenery.life.leap?.(px, py); break; } } }); },
+    /** A heap of fish slaps down. */
+    flop(x, y) { burst(x, y, 14, { up: 90, wide: 60, colors: COLORS.water, size: 2 }); puffs(x, y, 5, 26, COLORS.steam, 3); },
+    /** Something great went into the sea: a column of water, and a wave to the shores. */
+    wave(x, y, r) {
+      foams.push({ x, y, t: 0, r });
+      shake(4, x, y);
+      for (const [wait, power] of [[0.3, 3], [0.8, 2]]) quakes.push({ x, y, at: time + wait, power });
+      burst(x, y, 70, { up: 300, wide: 110, colors: COLORS.water, size: 3, life: 1.9 });
+      burst(x, y, 40, { up: 190, wide: 190, colors: COLORS.steam, size: 2, life: 1.6 });
+      puffs(x, y, 26, 160, COLORS.steam, 7);
+      often(1.4, 0.05, () => motes.make({ x, y, z: surf(x, y), u: (R(1) - 0.5) * 34, v: 2, dv: 150 + R(2) * 90, fall: 120, life: 1.7, size: 7, look: 'puff', alpha: 230, colors: COLORS.steam }));
     },
     /** Entity e has been mended (`saved`: from the very edge). */
     mended(e, saved) {
@@ -115,15 +175,15 @@ export function createShow(game, { isWet }) {
       shake(1 + 2 * force, x, y);
     },
 
-    bounty(x, y) { beams.push({ x, y, z: surf(x, y), t: 0 }); },
+    bounty(x, y, big = false) { for (const [dx, dy] of big ? [[0, 0], [1.9, -1.9], [-1.9, 1.9]] : [[0, 0]]) beams.push({ x: x + dx, y: y + dy, z: surf(x + dx, y + dy), t: 0 }); },
     /** `kind` will land at (x, y) in `wait` seconds. */
     drop(kind, x, y, wait) { drops.push({ kind, x, y, z: surf(x, y), t: DROP_TIME - wait, item: null }); },
 
     lightning(x, y, first) { sky.darken([0.4, 0.42, 0.62], first * 0.7, 0.8, 1.6); },
     /** Stroke i has hit. */
-    strike(x, y, i) {
+    strike(x, y, i, harmless = false) {
       shake(i ? 1.4 : 3.4, x, y);
-      if (i) return;
+      if (i || harmless) return;
       ground.burn(x, y, 0.95, 255, 5);
       for (let k = 0; k < 6; k++) { // scorched fingers run out from the mark
         const a = hash(k, 3, Math.round(x * 9)) * 6.28;
@@ -157,12 +217,25 @@ export function createShow(game, { isWet }) {
       burst(e.x, e.y, 16, { up: 110, wide: 80, colors: COLORS.wood, size: 2, v: 12, life: 1.1 });
     },
 
-    meteor(x, y, fall) {
-      comets.push({ x, y, z: surf(x, y), t: 0, fall });
-      sky.darken([0.86, 0.56, 0.5], fall * 0.8, 0.5, 2);
+    /** `small`: one of a shower. */
+    meteor(x, y, fall, small = false) {
+      comets.push({ x, y, z: surf(x, y), t: 0, fall, small });
+      if (!small) sky.darken([0.86, 0.56, 0.5], fall * 0.8, 0.5, 2);
     },
-    impact(x, y) {
+    impact(x, y, small = false) {
       const z = surf(x, y);
+      if (small) {
+        shake(2.4, x, y);
+        ground.burn(x, y, 1.2, 255, 10);
+        sprouts.scorch(x, y, 1.3);
+        blaze.spill(x, y, 1.6, 0.3);
+        blaze.smoulder(x, y, 26, 4, 0.4);
+        puffs(x, y, 14, 100, COLORS.stone, 5);
+        burst(x, y, 34, { up: 180, wide: 100, size: 2, life: 1.1 });
+        burst(x, y, 14, { up: 150, wide: 90, colors: COLORS.stone, size: 2, life: 1.2 });
+        waves.push({ x, y, t: 0, life: 0.45, r: 3, c: [255, 170, 90] });
+        return;
+      }
       shake(4, x, y);
       for (const [wait, power] of [[0.2, 3.6], [0.45, 2.8], [0.8, 2], [1.3, 1.2]]) quakes.push({ x, y, at: time + wait, power });
       blaze.smoulder(x, y, 60, 6, 0.24);
@@ -206,8 +279,9 @@ export function createShow(game, { isWet }) {
         if (hard > 0.3 && R(1) < dt * TUNING.rain.flowers * 2) bloom(r.x, r.y, r.r, 1, 0, 0);
         if (r.t >= r.end) {
           const l = game.renderer.light.now;
-          if (l.tint[1] > 0.8 && !rains.some((o) => o !== r && o.t < o.end)) sky.rainbow(r.x, r.y);
-          bloom(r.x, r.y, r.r, 9, 0.12, 0.2);
+          if (l.tint[1] > 0.8 && !rains.some((o) => o !== r && o.t < o.end)) sky.rainbow(r.x, r.y, r.big);
+          if (r.big) for (let i = 0; i < 110; i++) { const a = R(1) * 6.2832, d = Math.sqrt(R(2)) * r.r; sprouts.flower(r.x + Math.cos(a) * d, r.y + Math.sin(a) * d, d * 0.15, { life: 420 }); } // they stand for a day
+          else bloom(r.x, r.y, r.r, 9, 0.12, 0.2);
         }
       }
       rains = rains.filter((r) => r.t < r.end);
@@ -226,15 +300,15 @@ export function createShow(game, { isWet }) {
       beams = beams.filter((b) => b.t < BEAM_TIME);
       for (const d of drops) {
         d.t += dt;
-        if (d.t >= DROP_TIME) { puffs(d.x, d.y, 7, 34, COLORS.dust, 3); burst(d.x, d.y, 5, { up: 60, wide: 34, colors: d.kind === 'grain' ? COLORS.gold : COLORS.wood }); }
+        if (d.t >= DROP_TIME) { puffs(d.x, d.y, 7, 34, COLORS.dust, 3); burst(d.x, d.y, 5, { up: 60, wide: 34, colors: d.kind === 'wood' ? COLORS.wood : d.kind === 'melon' ? COLORS.leaf : COLORS.gold }); }
       }
       drops = drops.filter((d) => d.t < DROP_TIME);
       for (const c of comets) {
         c.t += dt;
         const k = path(c);
-        if (c.t < c.fall && motes.seen(c.x, c.y, c.z, 400)) for (let i = 0; i < 12; i++) {
+        if (c.t < c.fall && motes.seen(c.x, c.y, c.z, 400)) for (let i = 0; i < (c.small ? 5 : 12); i++) {
           const back = i * 0.007, u = COMET.u * (k + back), v = COMET.v * (k + back);
-          motes.make({ x: c.x, y: c.y, z: c.z, u: u + (R(1) - 0.5) * 12, v: v + (R(2) - 0.5) * 12, du: 26 + R(3) * 24, dv: 40 + R(4) * 30, drag: 1, life: 0.4 + R(5) * 0.55, size: 7 - (i >> 2), look: 'puff', alpha: 230, colors: i > 9 ? COLORS.soot : COLORS.ember, depth: 6 });
+          motes.make({ x: c.x, y: c.y, z: c.z, u: u + (R(1) - 0.5) * 12, v: v + (R(2) - 0.5) * 12, du: 26 + R(3) * 24, dv: 40 + R(4) * 30, drag: 1, life: 0.4 + R(5) * 0.55, size: (c.small ? 5 : 7) - (i >> 2), look: 'puff', alpha: 230, colors: i > 9 ? COLORS.soot : COLORS.ember, depth: 6 });
         }
       }
       comets = comets.filter((c) => c.t < c.fall);
@@ -245,18 +319,25 @@ export function createShow(game, { isWet }) {
         if (R(1) < dt * 1.6 && motes.seen(b.x, b.y, 0)) { const a = R(2) * 6.2832; motes.make({ x: b.x + Math.cos(a) * 1.3, y: b.y + Math.sin(a) * 1.3, dv: 9, sway: 2, life: 1.8, size: 2, look: 'mote', colors: R(3) > 0.5 ? COLORS.gold : COLORS.pink }); }
       }
       if (blessed.length && blessed[0].left <= 0) blessed.shift();
+      for (const w of arcs) w.t += dt;
+      if (arcs.length && arcs[0].t > 0.5) arcs = arcs.filter((w) => w.t <= 0.5);
+      for (const f of foams) f.t += dt;
+      if (foams.length && foams[0].t > FOAM) foams.shift();
+      for (const o of turns) { o.left -= dt; o.next -= dt; while (o.next <= 0 && o.left > 0) { o.next += o.every; o.fn(); } }
+      if (turns.some((o) => o.left <= 0)) turns = turns.filter((o) => o.left > 0);
       for (const w of waves) w.t += dt;
       waves = waves.filter((w) => w.t < w.life);
       ground.update(dt); blaze.update(dt); sky.update(dt); sprouts.update(dt); motes.update(dt);
     },
 
     /** Runs with the systems' draws: after the terrain, before anything that stands on it. */
-    draw(ctx) {
+    draw(ctx, twisters = []) {
       const night = game.renderer.light.now.lamps, dusk = Math.max(night, 1 - game.renderer.light.shade()[1]);
       ground.draw(ctx, time);
       sprouts.drawGround(ctx);
       sky.drawGround(ctx);
       blaze.drawGround(ctx, dusk);
+      for (const f of foams) foam(ctx, f);
       for (const h of heals) healGround(ctx, h);
       for (const w of waves) if (w.t > 0) ring(ctx, w.x, w.y, w.r * (1 - (1 - w.t / w.life) ** 2), 7, w.c, 1 - w.t / w.life);
       for (const b of beams) { const p = view(ctx, b.x, b.y, b.z), k = fadeOf(b.t, 0.4, BEAM_TIME, 0.9); glow(ctx, p.vx, p.vy, 62, 31, 110 * k, 86 * k, 30 * k); }
@@ -264,6 +345,8 @@ export function createShow(game, { isWet }) {
       for (const d of drops) shadow(ctx, d);
       sprouts.draw(ctx, blaze.charred);
       blaze.draw(ctx);
+      for (const t of twisters) twister(ctx, t);
+      for (const a of arcs) ctx.list.push({ x: a.ax, y: a.ay, z: 0, id: -9250000, sortDepth: 1.5e5, draw: (q) => leapOf(q, a) });
       motes.draw(ctx);
       sky.draw(ctx);
       for (const d of drops) if (d.t > 0) {
@@ -272,7 +355,7 @@ export function createShow(game, { isWet }) {
         ctx.list.push(it);
       }
       for (const b of beams) ctx.list.push({ x: b.x, y: b.y, z: b.z, id: -9200000, sortDepth: b.x + b.y - 3, draw: (c, vx, vy) => beam(c, vx, vy, fadeOf(b.t, 0.35, BEAM_TIME, 0.9)) });
-      for (const c of comets) ctx.list.push({ x: c.x, y: c.y, z: c.z, id: -9300000, sortDepth: 2e5, draw: (q, vx, vy) => comet(q, vx + Math.round(COMET.u * path(c)), vy - Math.round(COMET.v * path(c))) });
+      for (const c of comets) ctx.list.push({ x: c.x, y: c.y, z: c.z, id: -9300000, sortDepth: 2e5, draw: (q, vx, vy) => comet(q, vx + Math.round(COMET.u * path(c)), vy - Math.round(COMET.v * path(c)), c.small ? 6 : 11) });
       if (blaze.burning.size + blaze.grass.length) ctx.list.push({ x: 0, y: 0, z: 0, id: -9400000, sortDepth: 9e4, draw: (q) => blaze.drawOver(q, dusk) });
     },
   };
@@ -338,25 +421,73 @@ export function createShow(game, { isWet }) {
     }
   }
 
+  /** A spinning column of flame, wide at the top, whipping about as it walks. */
+  function twister(ctx, t) {
+    const z = surf(t.x, t.y), grow = Math.min(1, (TUNING.mighty.twister - t.left) / 0.8, t.left / 0.7), n = Math.round(15 * grow), d = t.x + t.y;
+    for (let k = 0; k < n; k++) {
+      const wide = 2 + k * 1.35, a = time * 11 - k * 0.6, sway = Math.sin(time * 3.1 - k * 0.3) * k * 0.8;
+      for (let q = 0; q < 3; q++) {
+        const b = a + q * 2.094, behind = Math.sin(b) < 0;
+        blaze.flame(ctx, t.x, t.y, z, Math.round(sway + Math.cos(b) * wide), Math.round(k * 6.2 - Math.sin(b) * wide * 0.4), k < 2 ? 0 : k < 13 ? 1 : 2, (k * 0.13 + q * 0.33) % 1, d + (behind ? -0.3 : 0.3) + k * 0.001);
+      }
+    }
+    const p = view(ctx, t.x, t.y, z);
+    glow(ctx, p.vx, p.vy, 80, 40, (150 * grow) | 0, (72 * grow) | 0, (16 * grow) | 0);
+  }
+
+  /** A jagged spark between two things, white at its heart. */
+  function leapOf(ctx, a) {
+    const k = 1 - a.t / 0.5, p = view(ctx, a.ax, a.ay, surf(a.ax, a.ay) + 1.2), q = view(ctx, a.bx, a.by, surf(a.bx, a.by) + 1.2), n = 9, { buf, w, h } = ctx, beat = Math.floor(a.t * 16);
+    let x = p.vx, y = p.vy;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, off = i === n ? 0 : (hash(i, a.seed, beat) - 0.5) * 26, nx = Math.round(p.vx + (q.vx - p.vx) * u + off * 0.5), ny = Math.round(p.vy + (q.vy - p.vy) * u - Math.sin(u * Math.PI) * 26 + off);
+      const steps = Math.max(Math.abs(nx - x), Math.abs(ny - y), 1);
+      for (let s = 0; s <= steps; s++) {
+        const X = Math.round(x + ((nx - x) * s) / steps), Y = Math.round(y + ((ny - y) * s) / steps);
+        for (let g = -3; g <= 3; g++) if (X + g >= 0 && X + g < w && Y >= 0 && Y < h) { const c = Math.abs(g); add(buf, Y * w + X + g, (c < 1 ? 255 : c < 2 ? 190 : 60) * k | 0, (c < 1 ? 250 : c < 2 ? 150 : 34) * k | 0, (c < 1 ? 255 : c < 2 ? 255 : 120) * k | 0); }
+      }
+      x = nx; y = ny;
+    }
+  }
+
+  const surfWet = (x, y) => world.inBounds(Math.floor(x), Math.floor(y)) && world.ground[Math.floor(y) * world.w + Math.floor(x)] <= GROUND.SHALLOW;
+  /** A wave on the sea, running outward: a dark back, a white crest, and it breaks on the shore. */
+  function foam(ctx, f) {
+    const { buf, w, h } = ctx, k = Math.max(0, 1 - f.t / FOAM), r = f.r * Math.min(1, f.t / (FOAM * 0.8));
+    for (const [late, share] of [[0, 1], [2.2, 0.6], [4.4, 0.35]]) {
+      const R1 = r - late;
+      if (R1 <= 0.2) continue;
+      const n = Math.round(R1 * PX * 8);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.2832, wob = R1 + 0.22 * Math.sin(a * 9 + late);
+        const x = f.x + Math.cos(a) * wob, y = f.y + Math.sin(a) * wob;
+        if (!surfWet(x, y)) continue;
+        const X = Math.round((x - y) * 16 - ctx.camX), Y = Math.round((x + y) * 8 - world.seaLevel * 8 - ctx.camY), q = Math.round(235 * k * share);
+        for (let s = 0; s < 9; s++) if (X >= 0 && X < w && Y - 6 + s >= 0 && Y - 6 + s < h) mix(buf, (Y - 6 + s) * w + X, s < 5 ? CREST : BACK, s < 5 ? q : q >> 1);
+      }
+    }
+  }
+
   function cometGround(ctx, c) {
     const p = view(ctx, c.x, c.y, c.z), k = c.t / c.fall;
     oval(ctx, p.vx, p.vy, Math.round(8 + 46 * k), Math.round(4 + 23 * k), 256 - Math.round(120 * k));
     ring(ctx, c.x, c.y, TUNING.meteor.killRadius + 0.6 * (1 - k), 4, [255, 80, 40], 0.4 + 0.5 * (Math.floor(c.t * 8) & 1));
   }
-  function comet(ctx, vx, vy) {
-    glow(ctx, vx, vy, 70, 70, 190, 96, 30);
+  function comet(ctx, vx, vy, big = 11) {
+    glow(ctx, vx, vy, big * 6 + 4, big * 6 + 4, 190, 96, 30);
     const { buf, w, h } = ctx;
-    for (let y = -11; y <= 11; y++) for (let x = -11; x <= 11; x++) {
+    for (let y = -big; y <= big; y++) for (let x = -big; x <= big; x++) {
       const d = Math.hypot(x, y) + hash(x >> 2, y >> 2, 4) * 2.4, X = vx + x, Y = vy + y;
-      if (d > 11.5 || X < 0 || Y < 0 || X >= w || Y >= h) continue;
+      if (d > big + 0.5 || X < 0 || Y < 0 || X >= w || Y >= h) continue;
       // white hot below, where it meets the air, dark rock with glowing cracks above
-      const face = (y - x) / 15 + (hash((x + 40) >> 1, (y + 40) >> 1, 6) - 0.5) * 0.5;
-      buf[Y * w + X] = d > 10 ? ROCK[0] : face > 0.55 ? ROCK[5] : face > 0.25 ? ROCK[4] : face > 0 ? ROCK[3] : hash((x + 40) >> 1, (y + 40) >> 1, 7) > 0.84 ? ROCK[3] : face > -0.4 ? ROCK[2] : ROCK[1];
+      const face = (y - x) / (big * 1.36) + (hash((x + 40) >> 1, (y + 40) >> 1, 6) - 0.5) * 0.5;
+      buf[Y * w + X] = d > big - 1 ? ROCK[0] : face > 0.55 ? ROCK[5] : face > 0.25 ? ROCK[4] : face > 0 ? ROCK[3] : hash((x + 40) >> 1, (y + 40) >> 1, 7) > 0.84 ? ROCK[3] : face > -0.4 ? ROCK[2] : ROCK[1];
     }
   }
   return show;
 }
 /** The light each miracle leaves behind it. */
 const HUES = { rain: COLORS.water, heal: COLORS.pink, bounty: COLORS.gold, fire: COLORS.ember, lightning: COLORS.violet, meteor: COLORS.ember };
+const CREST = hex('#f4fcff'), BACK = hex('#5fb0cc');
 const withPlace = ([mod, opts], x, y, z) => [mod, { x, y, z, ...opts }];
 const ROCK = [rgb(44, 14, 14), hex('#7a5f58'), hex('#5a4240'), hex('#d9481c'), hex('#ffac3a'), hex('#fff3b8')];

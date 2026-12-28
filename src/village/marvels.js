@@ -134,7 +134,11 @@ export function createMarvels(game, sim) {
   /** The warmth round lit windows. */
   function windows(ctx, vx, vy) { const k = game.renderer.light.now.lamps * this.a; glow(ctx, vx - 4, vy - 5, 20, 12, (60 * k) | 0, (35 * k) | 0, (9 * k) | 0); }
 
-  function sails(ctx, vx, vy) { ctx.blit(getSprite('mill-sails', { f: Math.floor(now() * (game.motion.reduced ? 1 : 7) + this.a) & 7 }), vx + HUB.dx, vy + HUB.dy); }
+  function sails(ctx, vx, vy) {
+    const fast = this.a.whirl > now(); // struck by lightning: they race (src/miracles/home.js)
+    if (fast) glow(ctx, vx + HUB.dx, vy + HUB.dy, 34, 34, 60, 44, 110);
+    ctx.blit(getSprite('mill-sails', { f: Math.floor(now() * (game.motion.reduced ? 1 : fast ? 29 : 7) + this.a.id) & 7 }), vx + HUB.dx, vy + HUB.dy);
+  }
   const puffs = (n, w, up, seed) => function (ctx, vx, vy) {
     const t = now();
     for (let k = 0; k < n; k++) {
@@ -213,7 +217,7 @@ export function createMarvels(game, sim) {
         if (b.type !== 'wonder' && b.type !== 'windmill' && b.type !== 'bathhouse') continue;
         if (b.type === 'wonder') { if (b.stage === 'done' && b.god === 'kind') green = true; if (!near(ctx, b.x, b.y, b.z, 200)) continue; } else if (!near(ctx, b.x, b.y, b.z, 90)) continue;
         const D = b.x + b.y;
-        if (b.type === 'windmill') { if (b.stage === 'done') push(ctx, b.x, b.y, b.z, D + 0.02, sails, b.id); continue; }
+        if (b.type === 'windmill') { if (b.stage === 'done') push(ctx, b.x, b.y, b.z, D + 0.02, sails, b); continue; }
         if (b.type === 'bathhouse') {
           if (b.stage !== 'done') continue;
           const open = day > 0.5 || day < 0.24;
@@ -228,7 +232,7 @@ export function createMarvels(game, sim) {
         else if (b.god === 'cruel') push(ctx, b.x, b.y, b.z, D + 0.02, fire, b);
         else push(ctx, b.x, b.y, b.z, D + 0.02, stars);
       }
-      if (green && !calm()) for (const b of world.query({ kind: 'building' })) if (b.type === 'field' && b.owner === 'player' && b.stage === 'done' && near(ctx, b.x, b.y, b.z, 50)) {
+      if (!calm()) for (const b of world.query({ kind: 'building' })) if ((green || b.golden) && b.type === 'field' && b.owner === 'player' && b.stage === 'done' && near(ctx, b.x, b.y, b.z, 50)) {
         const beat = t * 0.6 + hash(b.id, 1), u = beat % 1, n = Math.floor(beat) * 7 + b.id;
         if (u < 0.4) push(ctx, b.x - 1.2 + hash(n, 2) * 2.4, b.y - 1.2 + hash(n, 3) * 2.4, b.z + 0.8, b.x + b.y + 1, still(getSprite('glint', { f: Math.floor(u * 7.4) })));
       }

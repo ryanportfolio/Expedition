@@ -14,9 +14,11 @@ export const MIRACLE_LIST = [
 export const MIRACLES = MIRACLE_LIST.map((m) => m.id);
 
 export const TUNING = {
+  /** With worship at its cap the next miracle is mighty: this much wider, and counted for this much more. */
+  mighty: { reach: 1.5, awe: 1.5, chain: 4, chainReach: 5.5, twister: 6.5, twisterSpeed: 1.7, shower: 4 },
   /** How much a miracle counts for with those who see it: the `awe` of the act it emits. 1 for the bare
    * miracle, more for what it did, for the crowd that saw it and for the way it was thrown. */
-  awe: { fallen: 0.4, hurt: 0.12, temple: 1.2, mended: 0.12, saved: 0.4, seen: 0.05, thrown: 0.3, max: 2 },
+  awe: { fallen: 0.4, hurt: 0.12, temple: 1.2, mended: 0.12, saved: 0.4, seen: 0.05, thrown: 0.3, max: 2, most: 3 }, // `most`: of a mighty one
   /** A kind miracle in the other village: this many leave for the player's town there and then, no more often
    * than every `rest` seconds. */
   follow: { count: 2, rest: 25, crowd: 3 },

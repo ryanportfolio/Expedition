@@ -97,9 +97,36 @@ export function createReactions(game, { scare, hurry = () => true }) {
     tell(x, y, 'fear', n);
   }
 
-  events.on('miracle-cast', ({ miracle, x, y } = {}) => {
+  /** Theirs who are saved from what the player did to them turn their backs and fold their arms. */
+  function sulk(x, y, r) {
+    turn++;
+    for (const v of world.query({ kind: 'villager', x, y, r: r + SEE })) {
+      if (v.owner !== 'rival' || !free(v)) continue;
+      const k = pick(v.id, turn);
+      feel(v, 2 * v.x - x, 2 * v.y - y, [['folded', 3 + k * 1.4, k < 0.6 ? 'anger' : null]], 0.4 + Math.hypot(v.x - x, v.y - y) * RIPPLE);
+    }
+  }
+  /** One of the jokes of src/miracles/home.js: everybody near is delighted. */
+  events.on('delight', ({ what, x, y, r } = {}) => {
+    turn++;
+    const theirs = what === 'wave' ? world.query({ kind: 'villager', x, y, r: r + 14 }) : [];
+    for (const v of theirs) if (free(v)) feel(v, x, y, [['point', 1.2, 'wonder'], ['cheer', 1.2, pick(v.id, turn) < 0.5 ? 'fish' : 'heart']], Math.hypot(v.x - x, v.y - y) * RIPPLE);
+    if (theirs.length) return;
+    for (const v of crowd(x, y, r, 0)) {
+      const k = pick(v.id, turn), wait = 0.1 + Math.hypot(v.x - x, v.y - y) * RIPPLE * 0.6;
+      if (what === 'song') feel(v, x, y, [['dance', 5 + k * 2, k < 0.3 ? 'heart' : 'note'], ['cheer', 1.4, 'note']], wait);
+      else feel(v, x, y, [['point', 0.6, 'wonder'], ['cheer', 1.8 + k, what === 'catch' && k > 0.5 ? 'fish' : 'heart']], wait);
+    }
+  });
+  events.on('miracle-cast', ({ miracle, x, y, joke, amends, mighty } = {}) => {
     const m = BY_ID.get(miracle);
-    if (!m) return;
+    if (!m || (joke && !m.kind)) return;
+    if (amends) sulk(x, y, m.radius);
+    if (mighty && miracle === 'heal') { // nobody can keep still
+      turn++;
+      for (const v of crowd(x, y, m.radius * 1.5 + SEE, 0)) if (!(amends && v.owner === 'rival')) feel(v, x, y, [['dance', 6 + pick(v.id, turn) * 2, pick(v.id, turn + 1) < 0.5 ? 'heart' : 'note'], ['cheer', 1.4, 'heart']], 0.4 + Math.hypot(v.x - x, v.y - y) * RIPPLE);
+      return;
+    }
     if (m.kind) awe(x, y, m.radius, miracle);
     else if (miracle === 'fire') dread(x, y, m.radius, true, 'fire');
     else if (miracle === 'meteor') { // they see it coming

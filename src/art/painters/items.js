@@ -73,5 +73,16 @@ function ore() {
   return outline(fromMap(map, key, 3), idx('rock', 0));
 }
 
-export const sprites = { wood, grain, ore };
-export const previews = { wood: [], grain: [], ore: [] };
+/** A striped melon with a slice cut out of it: a feast fell from the sky. */
+function melon() {
+  const key = { d: idx('heal', 1), g: idx('heal', 3), l: idx('heal', 5), r: idx('rose', 5), R: idx('rose', 6), k: idx('ink', 1), w: idx('ui-parchment', 6) };
+  return outline(fromMap(['..lgdg...', '.lgldgd..', 'lgldgldgd', 'lgldgwRRw', 'gldgdRkRr', '.gdgdRRkw', '..dgddww.'], key, 4), idx('heal', 0));
+}
+/** Two fat silver fish, head to tail. */
+function fishHeap() {
+  const key = { w: idx('ui-parchment', 7), b: idx('water', 6), d: idx('water', 4), k: idx('ink', 1), p: idx('rose', 6) };
+  return outline(fromMap(['...wwww...bb', '..wwwwwbbbb.', '.wkwwbbbbb..', '.pwwbbbbdbb.', '...bbbbwwwbb', 'dd.wwwwwwkw.', '.dbbbbbwwwp.', 'dd.ddddddd..'], key, 6), idx('water', 1));
+}
+
+export const sprites = { wood, grain, ore, melon, 'fish-heap': fishHeap };
+export const previews = { wood: [], grain: [], ore: [], melon: [], 'fish-heap': [] };

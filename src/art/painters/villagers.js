@@ -38,7 +38,7 @@ const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'idle', 'c
 export const JOB_GLOW = Object.freeze({
   farmer: ['fire', 5], forester: ['heal', 4], miner: ['lightning', 3], builder: ['fire', 3], worshipper: ['lightning', 5],
 });
-const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry',
+const POSES = ['idle', 'walk', 'work', 'carry', 'pray', 'flee', 'dead', 'cheer', 'kneel', 'point', 'wave', 'cower', 'dizzy', 'angry', 'folded',
   'sit', 'sip', 'dance', 'chat', 'fish', 'sweep', 'water', 'plant', 'bucket', 'douse', 'mourn', 'stretch', 'reach', 'doze'];
 const FACINGS = ['se', 'sw', 'ne', 'nw'];
 
@@ -169,6 +169,8 @@ function frameSpec(job, pose, f, off = false) {
       return { legs: LEGS.kneel, dy: 3, lean: f % 2, back: [1, 0], front: [7, 0] };
     case 'dizzy':
       return { legs: f % 2 ? LEGS.stand : LEGS.walk[1], lean: [-1, 0, 1, 0][f], back: [1, 1], front: [7, 5] };
+    case 'folded': // arms crossed, a foot tapping
+      return { legs: f % 2 ? LEGS.stand : LEGS.walk[1], back: [5, 4], front: [3, 4] };
     case 'angry':
       return { legs: LEGS.stand, lean: f % 2, back: [1, 5], front: f % 2 ? [8, 1] : [8, -1] };
     case 'sit':

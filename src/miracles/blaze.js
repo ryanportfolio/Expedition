@@ -11,11 +11,13 @@ import { packRGBA } from '../art/lut.js';
 const FRAMES = 16, FPS = 14;
 const WELL = 0.85; // hp from which a building or tree looks whole
 const HEAT = [[0.13, '#7a1f12'], [0.24, '#c9341a'], [0.38, '#ee6a1c'], [0.55, '#ffa62e'], [0.76, '#ffdc62'], [1.02, '#fffbe0']].map(([t, c]) => [t, hex(c)]);
+// The same flame in pale gold: worship, not burning (the temple with the bar full).
+const HOLY = [[0.13, '#b87a1c'], [0.24, '#e8a92e'], [0.38, '#ffd052'], [0.55, '#ffe88e'], [0.76, '#fff8d8'], [1.02, '#ffffff']].map(([t, c]) => [t, hex(c)]);
 const SIZES = [[9, 13], [13, 20], [19, 31], [25, 44]]; // px wide and tall
 const baked = [];
 
 /** Picture `f` of a flame of size s: noise that climbs, cut by the shape of a flame. */
-function bake(s, f) {
+function bake(s, f, heats = HEAT) {
   const [W, H] = SIZES[s], w = W + 2, h = H + 2, data = new Uint32Array(w * h), cx = (w - 1) / 2, t = f / FRAMES;
   const wave = Math.sin(t * Math.PI * 2);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -24,7 +26,7 @@ function bake(s, f) {
     const v = Math.abs(x - cx - lean) / Math.max(0.6, half);
     const n = noise(x * 0.34 + s * 11, y * 0.2 + t * 8, 8) * 0.68 + noise(x * 0.7 + 30, y * 0.42 + t * 16, 16) * 0.32;
     const heat = (s < 2 ? 1 : 1.16) - u * 1.02 - v * v * 0.8 + (n - 0.5) * (0.7 + u * 1.5);
-    for (let k = HEAT.length - 1; k >= 0; k--) if (heat > HEAT[k][0]) { data[y * w + x] = HEAT[k][1]; break; }
+    for (let k = heats.length - 1; k >= 0; k--) if (heat > heats[k][0]) { data[y * w + x] = heats[k][1]; break; }
   }
   return { w, h, ax: w >> 1, ay: h - 2, data };
 }
@@ -33,7 +35,9 @@ const flame = (s, f) => (baked[s * FRAMES + f] ??= bake(s, f));
 /** Bakes every flame ahead of the first fire, one per step (src/render/warm.js). */
 export function* bakeFlames() { for (let s = 0; s < SIZES.length; s++) for (let f = 0; f < FRAMES; f++) { flame(s, f); yield; } }
 
-function paintFlame(ctx, vx, vy) { stampRgb(ctx, flame(this.size, this.f), vx, vy, this.flip); }
+const holy = [];
+const holyFlame = (s, f) => (holy[s * FRAMES + f] ??= bake(s, f, HOLY));
+function paintFlame(ctx, vx, vy) { stampRgb(ctx, (this.holy ? holyFlame : flame)(this.size, this.f), vx, vy, this.flip); }
 
 /** Where flames stand on a sprite: columns across it, each on its topmost pixel and sunk into it. */
 const seats = new WeakMap();
@@ -175,6 +179,18 @@ export function createBlaze(game, { motes, ground, isWet }) {
       }
     },
 
+    /** One flame for this frame, sorted in with the world: `size` 0..3, u and v px from the point; `sacred`: in gold. */
+    flame(ctx, x, y, z, u, v, size, seed, depth, sacred = false) {
+      const sx = (x - y) * 16 + u - ctx.camX, sy = (x + y) * 8 - z * 8 - v - ctx.camY;
+      if (sx < -16 || sy < -4 || sx > ctx.w + 16 || sy > ctx.h + 46) return;
+      const it = item();
+      it.x = x + u / 32; it.y = y - u / 32; it.z = z + v / 8; it.sortDepth = depth;
+      it.holy = sacred;
+      it.size = size; it.f = Math.floor(time * FPS + seed * FRAMES) % FRAMES; it.flip = seed * 7 % 1 > 0.5;
+      ctx.list.push(it);
+      flames++;
+    },
+
     /** Light on the ground, before anything standing is drawn; also darkens what is burning. */
     drawGround(ctx, night) {
       used = 0; flames = 0; lights.length = 0;
@@ -205,16 +221,8 @@ export function createBlaze(game, { motes, ground, isWet }) {
         if (world.get(id) !== e || !(e.hp > 0) || e.hp >= WELL || burning.has(id)) { if (!burning.has(id)) e.lut = undefined; hurt.delete(id); continue; }
         e.lut = sooty(game.renderer.lut, e.hp < 0.45 ? 1 : 0);
       }
-      const at = game.motion?.enabled ? game.motion : null, now = time * FPS;
-      const push = (x, y, z, u, v, size, seed, depth) => {
-        const sx = (x - y) * 16 + u - ctx.camX, sy = (x + y) * 8 - z * 8 - v - ctx.camY;
-        if (sx < -16 || sy < -4 || sx > ctx.w + 16 || sy > ctx.h + 46) return;
-        const it = item();
-        it.x = x + u / 32; it.y = y - u / 32; it.z = z + v / 8; it.sortDepth = depth;
-        it.size = size; it.f = Math.floor(now + seed * FRAMES) % FRAMES; it.flip = seed * 7 % 1 > 0.5;
-        ctx.list.push(it);
-        flames++;
-      };
+      const at = game.motion?.enabled ? game.motion : null;
+      const push = (x, y, z, u, v, size, seed, depth) => api.flame(ctx, x, y, z, u, v, size, seed, depth);
       for (const g of grass) {
         if (!g.lit) continue;
         const age = time - g.at, left = g.end - time;

@@ -39,7 +39,7 @@ function gap(a, b) {
 /** Largest centre-to-corner distance of an entity's footprint (0 for a point). */
 const halfDiag = (e) => (e.tx === undefined || !(e.fw > 0) ? 0 : Math.hypot(e.fw, e.fh ?? e.fw) / 2);
 
-export function createFire(game, { isWet, show }) {
+export function createFire(game, { isWet, show, blame = () => {} }) {
   const T = TUNING.fire;
   const states = new Map(); // id -> { age, dying, gen, blaze }
   let stumps = []; // burnt trees that will grow back: { id, x, y, species, left }
@@ -52,32 +52,34 @@ export function createFire(game, { isWet, show }) {
   const byKind = (table, e) => (e.kind === 'building' ? table[e.type] : undefined) ?? table[e.kind] ?? table.other;
 
   /** The blaze a fire lit from outside joins: this tick's blaze if it is near, else a new one. */
-  function blazeFor(e) {
-    if (lastBlaze && lastBlaze.at === time && Math.hypot(e.x - lastBlaze.x, e.y - lastBlaze.y) <= 2 * T.radius) return lastBlaze;
-    lastBlaze = { at: time, x: e.x, y: e.y, left: T.spreadBudget, wood: T.woodBudget };
+  function blazeFor(e, by) {
+    if (lastBlaze && lastBlaze.at === time && lastBlaze.by === by && Math.hypot(e.x - lastBlaze.x, e.y - lastBlaze.y) <= 2 * T.radius) return lastBlaze;
+    lastBlaze = { by, at: time, x: e.x, y: e.y, left: T.spreadBudget, wood: T.woodBudget };
     return lastBlaze;
   }
 
   /** Sets e burning to at least `amount`. False when it can't burn or stands in the rain.
    * A fire lit here (miracle, lightning, anything outside this module) starts or joins a blaze at
-   * generation 0. */
-  function ignite(e, amount = T.startBurning) {
-    return light(e, amount, null);
+   * generation 0. `by`: 'player' when the player's miracle lit it, and all it spreads to is then the
+   * player's doing too (amends.js). */
+  function ignite(e, amount = T.startBurning, by = null) {
+    return light(e, amount, null, by);
   }
 
-  function light(e, amount, from) {
+  function light(e, amount, from, by = null) {
     if (!canBurn(e) || isWet(e.x, e.y)) return false;
     e.burning = Math.max(e.burning > 0 ? e.burning : 0, amount);
-    track(e, from);
+    track(e, from, by);
     return true;
   }
 
-  function track(e, from = null) {
+  function track(e, from = null, by = null) {
     if (states.has(e.id)) return states.get(e.id);
-    const s = { age: 0, dying: false, gen: from ? from.gen + 1 : 0, blaze: from ? from.blaze : blazeFor(e) };
+    const s = { age: 0, dying: false, gen: from ? from.gen + 1 : 0, blaze: from ? from.blaze : blazeFor(e, by) };
     states.set(e.id, s);
     show.sync();
     show.blaze.light(e);
+    if (s.blaze.by === 'player') blame(e);
     return s;
   }
 

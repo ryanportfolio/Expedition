@@ -13,6 +13,7 @@ const SLANT = 0.17; // px sideways per px down
 const FRONT = 1e5; // sort depth over everything standing
 const NEAR = hex('#d6eaf6'), FAR = hex('#8fb4cf'), CROWN = hex('#eef8ff');
 const BOW = ['#ff7a6e', '#ffb15e', '#ffe777', '#8fdc7a', '#6fbff0', '#a58af0'].map(hex);
+const BANK = [[-88, -16, 5], [92, -10, 9], [6, -34, 3]]; // the clouds behind a mighty one: px to the side and up, and how far on each is
 const BOW_R = 104, BOW_TIME = 6.5;
 
 export function createSky(game) {
@@ -30,13 +31,13 @@ export function createSky(game) {
     clear() { clouds = []; bows = []; darks = []; level = 0; },
 
     /** A cloud over (x, y) that rains on r tiles until `secs` from now. */
-    rain(x, y, r, secs) {
-      const c = { x, y, r, t: 0, end: secs, z: ground(x, y), f: -1, pic: null, seed: Math.round(x * 7 + y * 13) };
+    rain(x, y, r, secs, big = false) {
+      const c = { big, x, y, r, t: 0, end: secs, z: ground(x, y), f: -1, pic: null, seed: Math.round(x * 7 + y * 13) };
       clouds.push(c);
       return c;
     },
-    /** A rainbow with its feet round (x, y). */
-    rainbow(x, y) { bows = [{ x, y, z: ground(x, y), t: 0 }]; },
+    /** A rainbow with its feet round (x, y); `double`: a second, fainter one over it, its colours turned about. */
+    rainbow(x, y, double = false) { bows = [{ x, y, z: ground(x, y), t: 0, double }]; },
     /** Darkens the day to `left` (r, g, b shares), over `rise` s, for `hold` s, and back over `fall` s. */
     darken(left, rise, hold, fall) { darks.push({ left, t: 0, rise, hold, fall }); },
     /** How hard it rains from cloud c now, 0..1. */
@@ -80,17 +81,17 @@ export function createSky(game) {
     },
 
     draw(ctx) {
-      for (const b of bows) ctx.list.push({ x: b.x, y: b.y, z: b.z, id: -9000001, sortDepth: b.x + b.y - 4.5, draw: (c, vx, vy) => rainbow(c, vx, vy, b.t) });
+      for (const b of bows) ctx.list.push({ x: b.x, y: b.y, z: b.z, id: -9000001, sortDepth: b.x + b.y - 4.5, draw: (c, vx, vy) => { rainbow(c, vx, vy, b.t); if (b.double) rainbow(c, vx, vy, b.t - 0.5, BOW_R + 30, 0.7, true); } });
       for (const c of clouds) {
         ctx.list.push({ x: c.x, y: c.y, z: c.z, id: -9000002, sortDepth: FRONT, draw: (q) => pourDown(q, c) });
-        ctx.list.push({ x: c.x, y: c.y, z: c.z, id: -9000003, sortDepth: FRONT + 1, draw: (q, vx, vy) => body(q, c, vx, vy) });
+        ctx.list.push({ x: c.x, y: c.y, z: c.z, id: -9000003, sortDepth: FRONT + 1, draw: (q, vx, vy) => { if (c.big) for (const [dx, dy, late] of BANK) body(q, c, vx + dx, vy + dy, late); body(q, c, vx, vy); } });
       }
     },
   };
 
-  function body(ctx, c, vx, vy) {
+  function body(ctx, c, vx, vy, late = 0) {
     if (vx < -130 || vx > ctx.w + 130 || vy + BASE < -10 || vy - 170 > ctx.h) return;
-    const f = Math.floor(c.t * FPS + c.seed) % FRAMES;
+    const f = Math.floor(c.t * FPS + c.seed + late) % FRAMES;
     const k = c.t < GATHER ? c.t / GATHER : c.t > c.end ? 1 - (c.t - c.end) / PART : 1;
     if (k >= 1) c.pic = cloudFrame(f);
     else { // new pictures as it forms: 15 a second are plenty
@@ -140,18 +141,18 @@ export function createSky(game) {
   }
   function spot(buf, w, h, x, y) { if (x >= 0 && y >= 0 && x < w && y < h) mix(buf, y * w + x, CROWN, 190); }
 
-  function rainbow(ctx, vx, vy, t) {
-    const k = Math.min(1, t / 1.2, (BOW_TIME - t) / 1.8) * 140, { buf, w, h } = ctx;
+  function rainbow(ctx, vx, vy, t, R = BOW_R, share = 1, back = false) {
+    const k = Math.min(1, t / 1.2, (BOW_TIME - t) / 1.8) * 140 * share, { buf, w, h } = ctx;
     if (k <= 0) return;
     const seen = Math.min(1, t / 1.6); // it draws itself from the left foot over to the right
-    for (let y = -BOW_R; y <= 0; y++) {
+    for (let y = -R; y <= 0; y++) {
       const Y = vy + y;
       if (Y < 0 || Y >= h) continue;
-      for (let x = -BOW_R; x <= BOW_R; x++) {
-        const d = BOW_R - Math.hypot(x, y * 1.12), i = d >> 1, X = vx + x;
-        if (d < 0 || i >= BOW.length || X < 0 || X >= w || (x + BOW_R) / (2 * BOW_R) > seen) continue;
+      for (let x = -R; x <= R; x++) {
+        const d = R - Math.hypot(x, y * 1.12), i = d >> 1, X = vx + x;
+        if (d < 0 || i >= BOW.length || X < 0 || X >= w || (x + R) / (2 * R) > seen) continue;
         const foot = Math.min(1, -y / 34); // the feet melt into the grass
-        mix(buf, Y * w + X, BOW[i], Math.round(k * foot));
+        mix(buf, Y * w + X, BOW[back ? BOW.length - 1 - i : i], Math.round(k * foot));
       }
     }
   }
