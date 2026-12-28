@@ -26,7 +26,7 @@ The engine is plain JavaScript ES modules with no framework. Vite serves and bui
 | `src/world/world.js` | Tile grid, bilinear `heightAt`, entity store with a spatial grid, `loadMap`. |
 | `src/render/blit.js` | Sprite blit in the shared sprite format. |
 | `src/render/buffer.js` | View buffer: a `Uint32Array` that shares memory with an `ImageData`. |
-| `src/render/simd.js` | Darkens four pixels at a time in WebAssembly, for shadows, clouds and the view's edges. Without it `light.js` does the same sums in JavaScript. |
+| `src/render/simd.js` | Shades four pixels at a time in WebAssembly, for shadows, clouds, lamplight and the edges of the view. Without it `light.js` does the same sums in JavaScript. |
 | `src/render/warm.js` | Gets the first of everything ready between frames while the title shows. |
 | `src/audio/bank-worker.js` | Builds the sound bank off the main thread. |
 | `src/render/drawlist.js` | Per-frame list of world items, sorted by depth before drawing. |

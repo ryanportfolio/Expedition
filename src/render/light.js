@@ -88,7 +88,7 @@ export function createLight() {
   let mask = new Uint8Array(0); // 1: in the shadow of something still; 2: of something moving, this frame
   let kept = [], keptFor = '', walked = new Int32Array(1024); // runs [from, to) of the 1s, what they were worked out from, pixels set to 2
   const still = [], moving = [];
-  let glow = new Uint8Array(0), glowRuns = [], glowFor = '', added = null, addedFor = -1; // summed ring brightness per pixel, kept like the shadows
+  let glow = new Uint8Array(0), glowRuns = [], glowFor = [], lightIn = null, added = null, addedFor = -1; // summed ring brightness per pixel, kept like the shadows
   let edge = null, edgeIn = null; // the vignette of this view size, and the view buffer its factors were copied into
   const edges = new Map(); // `w,h` -> vignette, for the sizes the zoom steps go through
   let now = EVENING;
@@ -199,23 +199,22 @@ export function createLight() {
     },
 
     /** Lamplight after dark: `lamps` ({ x, y, z }) and the doorstep of every finished house. */
-    pools({ buf, w, h, camX, camY, world }, lamps) {
+    pools({ buf, w, h, camX, camY, world, view }, lamps) {
       if (now.lamps <= 0.02) return;
-      const spots = [];
-      let key = `${w},${h}`;
+      const spots = [w, h], fast = view?.fast; // the view's size, then left, top and strength of each pool in it
       const add = (x, y, z, ring) => {
         const p = worldToScreen(x, y, z), left = Math.round(p.sx - camX) - POOL.rx, top = Math.round(p.sy - camY) - POOL.ry;
         if (left + 2 * POOL.rx < 0 || left >= w || top + 2 * POOL.ry < 0 || top >= h) return;
         spots.push(left, top, ring);
-        key += `,${left},${top},${ring}`;
       };
       for (const l of lamps) add(l.x, l.y, l.z, LAMP);
       for (const b of world.query({ kind: 'building' })) if (b.stage === 'done' && (b.type === 'house' || b.type === 'temple')) add(b.x + 0.35, b.y + 0.75, b.z ?? 0, DOORSTEP);
-      if (key !== glowFor) {
-        glowFor = key;
+      const moved = spots.length !== glowFor.length || spots.some((v, i) => v !== glowFor[i]);
+      if (moved) {
+        glowFor = spots;
         if (glow.length !== w * h) glow = new Uint8Array(w * h);
         else glow.fill(0);
-        for (let i = 0; i < spots.length; i += 3) pool(w, h, spots[i], spots[i + 1], spots[i + 2]);
+        for (let i = 2; i < spots.length; i += 3) pool(w, h, spots[i], spots[i + 1], spots[i + 2]);
         glowRuns = [];
         for (let i = 0, open = -1; i <= glow.length; i++) {
           const on = i < glow.length && glow[i] > 0;
@@ -223,11 +222,20 @@ export function createLight() {
           else if (!on && open >= 0) { glowRuns.push(open, i); open = -1; }
         }
       }
-      if (addedFor !== now.lamps) {
+      const turned = addedFor !== now.lamps;
+      if (turned) {
         addedFor = now.lamps;
         added = POOL.color.map((c) => Uint8Array.from({ length: BRIGHT + 1 }, (_, n) => Math.min(255, Math.round((c * now.lamps * n) / (LAMP * POOL.bands)))));
       }
       const [ar, ag, ab] = added;
+      if (fast) {
+        if (moved || turned || lightIn !== fast) {
+          lightIn = fast;
+          for (let r = 0; r < glowRuns.length; r += 2) for (let i = glowRuns[r], end = glowRuns[r + 1]; i < end; i++) { const n = glow[i]; fast.light[i] = (ab[n] << 16) | (ag[n] << 8) | ar[n]; }
+        }
+        for (let r = 0; r < glowRuns.length; r += 2) fast.add(glowRuns[r], glowRuns[r + 1] - glowRuns[r]);
+        return;
+      }
       for (let r = 0; r < glowRuns.length; r += 2) for (let i = glowRuns[r], end = glowRuns[r + 1]; i < end; i++) {
         const c = buf[i], n = glow[i], R = (c & 255) + ar[n], G = ((c >>> 8) & 255) + ag[n], B = ((c >>> 16) & 255) + ab[n];
         buf[i] = 0xff000000 | ((B > 255 ? 255 : B) << 16) | ((G > 255 ? 255 : G) << 8) | (R > 255 ? 255 : R);

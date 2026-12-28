@@ -1,5 +1,5 @@
-// Darkening four pixels at a time, in WebAssembly: cloud shadows, long shadows and the soft edges of the
-// view all scale the colours of a large part of the picture every frame, and in plain JavaScript that
+// Shading four pixels at a time, in WebAssembly: cloud shadows, long shadows, lamplight and the soft edges
+// of the view all change the colours of a large part of the picture every frame, and in plain JavaScript that
 // was the largest fixed cost of a big window.
 //
 // The view's pixels live in the module's own memory, so nothing is copied to use it. Where WebAssembly
@@ -9,6 +9,7 @@
 //
 //   scale(at, n, r, g, b)   n pixels from pixel `at` on, by one factor (0..256) a channel
 //   scaleBy(at, n)          n pixels from pixel `at` on, each by its own factor (0..255) in `factors`
+//   add(at, n)              adds `light` (0x00BBGGRR a pixel) to n pixels from `at` on, stopping at 255
 //
 // There is no build step here, so the module is put together from its instructions below.
 
@@ -22,6 +23,7 @@ const LOAD = simd(0x00, 0, 0), STORE = simd(0x0b, 0, 0); // four pixels, any ali
 const LOAD1 = simd(0x5c, 0, 0), STORE1 = simd(0x5a, 0, 0, 0); // one pixel
 const SPLAT16 = simd(0x10), lane16 = (i) => simd(0x1a, i), OR = simd(0x50), NARROW = simd(0x66);
 const LOW = simd(0x89), HIGH = simd(0x8a), SHR16 = simd(0x8d), MUL16 = simd(0x95); // bytes to 16 bits and back
+const LIGHTER = simd(0x70); // adds bytes, stopping at 255
 const OPAQUE = simd(0x0c, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
 const NOTHING = simd(0x0c, ...new Array(16).fill(0));
 
@@ -48,30 +50,37 @@ function moduleBytes() {
     ...loop(2, 4, [...get(1), ...LOAD1, ...set(3), ...get(0), ...get(0), ...LOAD, ...set(4), ...half(4, LOW, spread(3, 0, 1)), ...half(4, HIGH, spread(3, 2, 3)), ...NARROW, ...OPAQUE, ...OR, ...STORE, ...step(0, 16), ...step(1, 4)]),
     ...loop(2, 1, [...get(0), ...get(0), ...LOAD1, ...set(4), ...half(4, LOW, [...get(1), 0x2d, 0, 0, ...SPLAT16]), ...NOTHING, ...NARROW, ...OPAQUE, ...OR, ...STORE1, ...step(0, 4), ...step(1, 1)]),
   ]);
+  // add(p, q, n): q the light, four bytes a pixel
+  const add = func([I32], [
+    ...loop(2, 4, [...get(0), ...get(0), ...LOAD, ...get(1), ...LOAD, ...LIGHTER, ...STORE, ...step(0, 16), ...step(1, 16)]),
+    ...loop(2, 1, [...get(0), ...get(0), ...LOAD1, ...get(1), ...LOAD1, ...LIGHTER, ...STORE1, ...step(0, 4), ...step(1, 4)]),
+  ]);
   return Uint8Array.from([
     0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
     ...section(1, [2, 0x60, 5, I32, I32, I32, I32, I32, 0, 0x60, 3, I32, I32, I32, 0]),
     ...section(2, [1, ...text('e'), ...text('m'), 2, 0, 0]), // the memory comes from outside
-    ...section(3, [2, 0, 1]),
-    ...section(7, [2, ...text('scale'), 0, 0, ...text('scaleBy'), 0, 1]),
-    ...section(10, [2, ...scale, ...scaleBy]),
+    ...section(3, [3, 0, 1, 1]),
+    ...section(7, [3, ...text('scale'), 0, 0, ...text('scaleBy'), 0, 1, ...text('add'), 0, 2]),
+    ...section(10, [3, ...scale, ...scaleBy, ...add]),
   ]);
 }
 
 let compiled; // undefined: not tried yet, null: not to be had here
-/** Room for n pixels: { data (Uint32Array), factors (Uint8Array), scale, scaleBy }, or null. */
+/** Room for n pixels: { data, light (Uint32Array), factors (Uint8Array), scale, scaleBy, add }, or null. */
 export function simdBuffer(n) {
   if (!(n > 0)) return null;
   try {
     if (compiled === undefined) { const bytes = moduleBytes(); compiled = WebAssembly.validate(bytes) ? new WebAssembly.Module(bytes) : null; }
     if (!compiled) return null;
-    const m = new WebAssembly.Memory({ initial: Math.ceil((n * 5 + 16) / 65536) });
-    const { scale, scaleBy } = new WebAssembly.Instance(compiled, { e: { m } }).exports;
+    const m = new WebAssembly.Memory({ initial: Math.ceil((n * 9 + 16) / 65536) });
+    const { scale, scaleBy, add } = new WebAssembly.Instance(compiled, { e: { m } }).exports;
     return {
       data: new Uint32Array(m.buffer, 0, n),
-      factors: new Uint8Array(m.buffer, n * 4, n),
+      light: new Uint32Array(m.buffer, n * 4, n),
+      factors: new Uint8Array(m.buffer, n * 8, n),
       scale: (at, count, r, g, b) => scale(at * 4, count, r, g, b),
-      scaleBy: (at, count) => scaleBy(at * 4, n * 4 + at, count),
+      scaleBy: (at, count) => scaleBy(at * 4, n * 8 + at, count),
+      add: (at, count) => add(at * 4, (n + at) * 4, count),
     };
   } catch {
     compiled = null;
