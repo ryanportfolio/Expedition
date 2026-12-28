@@ -109,9 +109,10 @@ const M = {
   /** A handful of grain running through fingers: nothing but kernels, thick at first, then the last few. */
   *grain(r) {
     const out = room(0.42);
-    for (let i = 0; i < 52; i++) {
+    for (let i = 0; i < 84; i++) {
       const at = 0.006 + 0.37 * r.next() ** 1.5, f = 1150 + 1500 * r.next() ** 1.4;
-      yield* body(out, r, at, { lo: f, hi: f * 2.3, n: 3, ring: 0.014, loud: (0.15 + 0.85 * r.next() ** 2) * (1 - at), fall: 0.3 });
+      blow(out, r, at, { hz: f * 1.5, ms: 0.9, loud: (0.12 + 0.88 * r.next() ** 2.5) * (1 - at) }); // dry: no tone in it
+      if (i % 12 === 0) yield;
     }
     return finish(out, 0.5);
   },

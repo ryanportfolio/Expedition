@@ -302,6 +302,7 @@ const D = {
   'villager-died': [2.6, (s) => {
     for (const [f, p] of [[73, 0.3], [147, 0.26], [175, 0.2], [220, 0.16]]) s.tone('triangle', f, { a: 0.18, peak: p, end: 2.4, hold: 0.2 });
     s.hiss(['bandpass', 600, 0.7, [[320, 1.1]]], { a: 0.3, peak: 0.2, end: 1.3 });
+    [[0.35, 880], [0.85, 698], [1.4, 587]].forEach(([at, f], i) => s.ting(f, 0.075 - 0.012 * i, 1.1, at, 0.01)); // a small bell, going down
   }, 0.5],
   /** The other village is ours: a wide warm chord under everyone's cheer. */
   'village-converted': [2.9, (s) => {
@@ -318,7 +319,7 @@ const D = {
   }, 0.4],
   /** Rising ticks as hearts reach the bar (k = how many, of 16); dull ones for skulls. */
   'belief-hearts': [2.3, (s, k) => { const n = Math.round(4 + 12 * k); for (let i = 0; i < n; i++) s.ting(523 * 2 ** ([0, 2, 4, 7, 9][i % 5] / 12 + (i >= 10 ? 1 : i >= 5 ? 0.5 : 0) * (i >= 10 ? 1 : 0) + (i >= 5 && i < 10 ? 1 / 12 : 0)), 0.13 + 0.004 * i, 0.4, i * 0.07, 0.004); }, 0.25],
-  'belief-skulls': [2.0, (s, k) => { const n = Math.round(4 + 12 * k); for (let i = 0; i < n; i++) s.knock(150 + 70 * s.r.next() - 3 * i, 0.3 + 0.3 * s.r.next(), i * 0.07 + 0.035 * s.r.next()); s.tone('triangle', 196, { a: 0.15, peak: 0.16, end: 0.5 + n * 0.08, glide: [[98, 0.45 + n * 0.08]] }); }, 0.25],
+  'belief-skulls': [2.0, (s, k) => { const n = Math.round(4 + 12 * k); for (let i = 0; i < n; i++) s.knock(150 + 70 * s.r.next() - 3 * i, 0.3 + 0.3 * s.r.next(), i * 0.07 + 0.035 * s.r.next()); s.tone('sine', 78, { a: 0.1, peak: 0.24, end: 0.5 + n * 0.08 }); s.tone('triangle', 185, { a: 0.15, peak: 0.16, end: 0.5 + n * 0.08, glide: [[98, 0.45 + n * 0.08]] }); }, 0.25],
 
   // ---------------------------------------------------------------- families
   /** A goose on its way with a bundle: wings come nearer, two honks, wings again. */
@@ -338,12 +339,12 @@ const D = {
   firework: [2.4, (s) => { s.take('burst', 0.8, 0, 0.85 + 0.3 * s.r.next()); if (s.r.next() < 0.6) s.take('sparks', 0.12 + 0.12 * s.r.next(), 0.24, 0.8 + 0.4 * s.r.next()); }, 0.6],
   /** Everybody has found a place: a shout, and here we go. */
   feast: [2.1, (s) => {
-    s.take('say:hey', 0.42, 0, 0.92); s.take('say:hey', 0.34, 0.11, 1.05); s.take('say:hey', 0.36, 0.23, 0.82);
-    s.take('say:laugh', 0.24, 0.5, 0.95); s.take('say:hey', 0.26, 0.72, 0.98); s.take('say:hey', 0.24, 0.9, 0.86);
-    for (let i = 0; i < 6; i++) s.take('clap', 0.14, 0.9 * Math.floor(i / 3) + 0.03 * i, 0.75 + 0.3 * s.r.next());
+    [0.84, 1.1, 0.95, 1.2, 0.78].forEach((rate, i) => s.take('say:hey', 0.4 - 0.04 * i, i * 0.2 + 0.05 * s.r.next() * (i > 0), rate));
+    s.take('say:laugh', 0.24, 1.05, 1);
+    for (let i = 0; i < 6; i++) s.take('clap', 0.1 + 0.08 * s.r.next(), 0.9 * Math.floor(i / 3) + 0.035 * i, 0.7 + 0.4 * s.r.next());
   }, 0.16],
   /** Laughter and shouts out of a dancing crowd. */
-  revel: [2.2, (s) => { for (let i = 0; i < 4; i++) s.take(i === 2 ? 'say:hey' : 'say:laugh', 0.34 - 0.05 * i, i ? i * 0.3 + 0.18 * s.r.next() : 0, 0.8 + 0.3 * s.r.next()); }, 0.14],
+  revel: [2.2, (s) => { s.take('say:laugh', 0.36, 0, 0.94 + 0.12 * s.r.next()); s.take('say:hey', 0.24, 0.42 + 0.12 * s.r.next(), 0.88 + 0.2 * s.r.next()); s.take('say:laugh', 0.24, 0.85 + 0.25 * s.r.next(), 1.05); s.take('wood', 0.18, 0.3, 1.2); }, 0.14],
   /** Low voices of people who dare not look up. */
   'voice-chant': [3.0, (s) => { const f = s.hz(110) / 110; for (let i = 0; i < 4; i++) s.take('say:chant', 0.34, 0.14 * i, f / s.v); }, 0.4],
 
@@ -368,7 +369,7 @@ const D = {
     }
   }, 0.45],
   /** Feet on the deck. */
-  aboard: [0.7, (s) => { for (const [at, l] of [[0, 1], [0.24 + 0.04 * s.r.next(), 0.7]]) { s.take('beam', 0.42 * l, at, 1.35 + 0.25 * s.r.next()); s.hiss(['lowpass', 380, 0.6], { at, a: 0.008, peak: 0.6 * l, end: 0.1, kind: 'brown' }); } }, 0.12],
+  aboard: [1.0, (s) => { let at = 0; for (let i = 0; i < 4; i++) { s.take('beam', 0.4 - 0.07 * i, at, 1.15 + 0.3 * s.r.next()); s.hiss(['lowpass', 380, 0.6], { at, a: 0.008, peak: 0.55 - 0.1 * i, end: 0.1, kind: 'brown' }); at += 0.17 + 0.05 * s.r.next(); } }, 0.16],
   /** Ropes off, canvas out, and the water takes hold of it. */
   'ship-sail': [3.0, (s) => {
     s.take('strain', 0.35, 0, 1.1); s.take('sail', 0.9, 0.35, 0.95); s.take('strain', 0.4, 1.35, 0.8);
@@ -430,7 +431,8 @@ const D = {
     s.tone('sine', 68 * s.v, { a: 0.008, peak: 0.85, end: 0.36, glide: [[41, 0.2]] });
     s.tone('triangle', 104 * s.v, { a: 0.005, peak: 0.3, end: 0.17, glide: [[62, 0.12]] });
     s.hiss(['lowpass', 330, 0.6], { a: 0.006, peak: 0.95, end: 0.19, kind: 'brown' });
-    for (let i = 0; i < 2; i++) s.take('ore', 0.05 + 0.04 * k, 0.06 + 0.09 * i + 0.04 * s.r.next(), 0.5 + 0.1 * s.r.next());
+    for (let i = 0; i < 2; i++) s.take('ore', 0.025 + 0.02 * k, 0.08 + 0.09 * i + 0.04 * s.r.next(), 0.45 + 0.1 * s.r.next());
+    s.tone('sine', 47, { at: 0.05, a: 0.03, peak: 0.4, end: 0.42 }); // the ground, a moment later
   }, 0.12],
   /** Hm. Two kinds: a nod, and a question. */
   'giant-grunt': [1.15, (s) => s.take(s.r.next() < 0.5 ? 'giant:hum' : 'giant:ask', 0.75), 0.16],

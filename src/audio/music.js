@@ -12,7 +12,7 @@ const FADE = 1.7; // time constant (s) of a piece leaving
 
 /** `out`: { dry, room } to play into; the desk's own music channel when left out. `group`: plays
  * nothing but that kind of piece, with short breaks (the tavern's band). */
-export function createMusic(mixer, { seed = 1, firstAt = 1.5, group = null, out = { dry: mixer.song, room: mixer.songRoom } } = {}) {
+export function createMusic(mixer, { seed = 1, firstAt = 2.4, group = null, out = { dry: mixer.song, room: mixer.songRoom } } = {}) {
   const ctx = mixer.ctx, score = createScore(seed);
   let play = null; // { piece, at, i, desk, mood }
   let nextAt = firstAt, turnedAt = null, count = 0;

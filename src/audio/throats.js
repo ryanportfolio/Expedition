@@ -89,7 +89,7 @@ const WORDS = {
   /** A scream: up at once, then falling and running out of breath. */
   eek: (f, i) => [{ at: 0, len: 0.26 + 0.04 * i, f: [f * 1.35, f * 1.7, f * 1.55, f * 1.15], v: i % 2 ? ['ah', 'ah', 'eh'] : ['eh', 'ah', 'ah'], soft: 0.012 }],
   /** "Ta-daa", said thankfully. */
-  thanks: (f) => [{ at: 0, len: 0.11, f: [f * 1.1, f * 1.15], v: ['ah'], on: 't', k: 0.8 }, { at: 0.16, len: 0.27, f: [f * 1.5, f * 1.42, f * 1.18], v: ['ah', 'oh'], on: 't' }],
+  thanks: (f) => [{ at: 0, len: 0.11, f: [f * 1.1, f * 1.15], v: ['ah'], on: 't', k: 0.8 }, { at: 0.16, len: 0.27, f: [f * 1.34, f * 1.3, f * 0.98], v: ['ah', 'oh'], on: 't', soft: 0.03 }],
   /** A bit of talk by a fire: words nobody can make out, with the tune of a real sentence. */
   chat: (f, i) => {
     const r = createRng(i * 71 + 5), vowels = ['ah', 'eh', 'oh', 'er', 'ee', 'oo'], out = [], n = 5 + (i % 3);
@@ -104,7 +104,7 @@ const WORDS = {
   /** "Ha-ha-ha", running down. */
   laugh: (f, i) => {
     const r = createRng(i * 37 + 3), out = [], n = 3 + (i % 3);
-    for (let k = 0, at = 0; k < n; k++) { const len = 0.075 + 0.06 * r.next(); out.push({ at, len, f: [f * (1.3 - k * 0.07 + 0.08 * r.next()), f * (1.12 - k * 0.07)], v: [['ah', 'eh', 'oh', 'ah', 'er'][i]], on: 'h', k: (1 - k * 0.14) * (0.8 + 0.3 * r.next()), soft: 0.014 }); at += len + 0.035 + 0.045 * r.next(); }
+    for (let k = 0, at = 0; k < n; k++) { const len = 0.075 + 0.06 * r.next(); out.push({ at, len, f: [f * (1.3 - k * 0.07 + 0.08 * r.next()), f * (1.12 - k * 0.07)], v: [['ah', 'eh', 'ah', 'ee', 'ah'][i]], on: 'h', k: (1 - k * 0.14) * (0.8 + 0.3 * r.next()), soft: 0.014 }); at += len + 0.035 + 0.045 * r.next(); }
     return out;
   },
   /** A new child: a hiccup of a giggle. */

@@ -23,7 +23,8 @@ const LOOK_EVERY = 0.4; // s between two looks at what the camera sees
 const RIVAL_NEAR = 20; // tiles from the middle of the view to the other village: its music plays
 const SWING = 14; // tiles/s: a load moved faster than this is heard in the air
 const WARM_MS = 1.5; // ms of a frame spent building the bank until it is done
-const HURRY = [2, 5]; // for the first s after the click that starts the game: this many ms
+const SLOW_FRAME = 14; // ms between two frames past which it builds a third as much
+const HURRY = [3, 5]; // for the first s after the click that starts the game: this many ms
 const BIG = new Set(['miracle-lightning', 'miracle-meteor', 'miracle-fire', 'temple-falls', 'volcano-roar', 'lava-bomb']); // the music makes way
 
 export function create(game) {
@@ -34,7 +35,7 @@ export function create(game) {
   let hoverId = null, amount = 0, grabbedAt = -1, lastSpeed = 0, snoreT = 0, revelAt = 0;
   const thrown = new Map(); // entity id -> whether it left the hand at speed
   // frame side
-  let lookAt = 0, seen = null, hot = null, menu = false, pressed = false;
+  let drawnAt = 0, lookAt = 0, seen = null, hot = null, menu = false, pressed = false;
   const cues = []; // what the music is to do: [what, sim time]
 
   const sys = {
@@ -85,7 +86,9 @@ export function create(game) {
         const clicks = interfaceSounds();
         if (!player.ready) { cues.length = 0; return; }
         const now = player.ctx.currentTime;
-        player.warm(now < HURRY[0] ? HURRY[1] : WARM_MS); // costs nothing once all that was asked for is there
+        const t = performance.now(), busy = t - drawnAt > SLOW_FRAME;
+        drawnAt = t;
+        player.warm(now < HURRY[0] ? HURRY[1] : busy ? WARM_MS / 3 : WARM_MS); // costs nothing once all that was asked for is there
         player.mixer.setPaused(!!game.paused);
         if (!sys.muted) {
           for (const id of clicks) player.ui(...id);
@@ -99,7 +102,7 @@ export function create(game) {
         const mood = sys.mood();
         for (const [what, when] of cues.splice(0)) {
           if (what === 'arrive') player.music.arrive(now);
-          else if (what === 'hush') player.music.hush(now, 16, 1.6);
+          else if (what === 'hush') player.music.hush(now, 28, 1.6);
           else if (what === 'win') player.music.win(now, mood);
           else player.music.play(what, now, mood, Math.max(0.02, BEAT - (q.time - when) - 0.05)); // from the next step of the dance
         }
@@ -121,7 +124,7 @@ export function create(game) {
   function hand(dt) {
     const sh = game.systems.hand, h = sh?.state, p = game.input.pointer;
     if (!h) return;
-    const over = sh.target !== undefined ? sh.target?.id ?? null : h.hoverId ?? null;
+    const over = h.hoverId ?? null; // not hand.target: that looks it up again on every read
     if (over !== hoverId) {
       hoverId = over;
       if (over !== null && !h.held?.length && game.state?.screen !== 'title') q.push(req('hover', 0.22, 0.5, null, 'hover'));

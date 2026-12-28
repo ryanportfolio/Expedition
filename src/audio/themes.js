@@ -150,7 +150,7 @@ export const THEMES = {
   },
   // ---- the night at sea, as long as the crossing
   sailing: {
-    hour: 'sea', home: 62, mode: 'major', bpm: 97, bar: 3, steady: true, strum: [[0, 0], [0.5, 2], [1, 3], [1.5, 4], [2, 5], [2.5, 4]], under: 'harp', leads: ['flute'], drum: null, form: [['A', 0], 'close'],
+    hour: 'sea', level: 3, home: 62, mode: 'major', bpm: 97, bar: 3, steady: true, strum: [[0, 0], [0.5, 2], [1, 3], [1.5, 4], [2, 5], [2.5, 4]], under: 'harp', leads: ['flute'], drum: null, form: [['A', 0], 'close'],
     A: { chords: [0, 2, 1, 0, 3, 3, 4, 0], tune: '4:2 7:1 | 9:3 | 8:1 7:1 5:1 | 4:3 | 5:2 7:1 | 10:2 9:1 | 8:2 6:1 | 7:3' },
     B: { chords: [0, 2, 1, 0, 3, 3, 4, 0], tune: '4:3 | 9:3 | 8:3 | 4:3 | 5:3 | 10:3 | 8:3 | 7:3' },
   },

@@ -25,7 +25,7 @@ const KINDS = {
   /** Wide wooden flute, blown gently. */
   flute: {
     tones: [1, 0.36, 0.17, 0.05, 0.026, 0.012, 0.006], thin: 0.5, rise: 0.055, late: 0.022, jitter: 0.09, drift: 0.0026,
-    vib: { rate: 4.7, pitch: 0.0036, swell: 0.13, after: 0.45, over: 0.7 }, air: { level: 0.052, chiff: 0.24, low: 700, high: 4200 },
+    vib: { rate: 4.7, pitch: 0.0036, swell: 0.13, after: 0.45, over: 0.7 }, air: { level: 0.034, chiff: 0.15, low: 700, high: 4200 },
   },
   /** A pipe with a cane reed: hollow, a little nasal. */
   reed: {
