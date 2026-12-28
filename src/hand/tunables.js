@@ -42,10 +42,22 @@ export const HAND = {
   pickPad: 2, // grow every sprite's box by this much on each side
   pickMin: 10, // boxes smaller than this are widened to it (10 px villagers stay easy to grab)
   hitBox: { creature: { w: 40, h: 76 }, villager: { w: 8, h: 12 }, default: { w: 12, h: 12 } }, // entities without a sprite
-  reach: 26, // screen px: a small thing this near the pointer is picked when nothing is right under it
-  storeReach: 6, // screen px: that reach with the pointer on one of the player's stores, where people always mill about
-  stick: 9, // screen px: the thing already picked out keeps its place until another is this much nearer
-  small: ['villager', 'orb', 'wood', 'grain', 'ore', 'guest', 'beast', 'scroll'], // kinds with that reach
+  // Who is caught first. reach: screen px from the pointer at which it still counts (0: only when right on it);
+  // late: screen px it is held back, so of two things the one with the smaller distance + late is taken.
+  catch: {
+    tale: { reach: 48, late: -14 }, // people and things of a tale that is on
+    person: { reach: 34, late: 0 },
+    beast: { reach: 34, late: 2 },
+    orb: { reach: 26, late: 8 },
+    loose: { reach: 16, late: 16 },
+    rock: { reach: 0, late: 24 },
+    tree: { reach: 0, late: 30 },
+    big: { reach: 0, late: 30 }, // the giant
+  },
+  storeReach: 10, // screen px: that reach with the pointer on one of the player's stores, where people always mill about
+  stick: 12, // screen px: the thing already picked out keeps its place until another is this much nearer
+  hold: 0.2, holdReach: 70, // s a small thing stays picked out once the pointer has slipped off it, and how far off (screen px)
+  pull: { px: 10, wait: 0.12, far: 26 }, // screen px a press on a tree has to move, held at least that long, to pull it up; or this far at once
   queryRadius: 10, // tiles around the pointer's ground point searched for candidates
 
   // ---- stroke and slap

@@ -3,8 +3,10 @@
 // points the creature somewhere.
 //
 // What a press will do is always shown: pressTarget() picks it, the outline is drawn round it, and
-// leftDown acts on that same pick. A small thing (a villager, an orb) is caught when the pointer is
-// near it (pickReach in src/hand/pick.js) and wins over the field or store it stands on.
+// leftDown acts on that same pick. Small things are caught from a way off, those of a tale first, then
+// people, and win over the tree, field or store they stand by (pickReach in src/hand/pick.js). Once picked
+// out one stays so for HAND.hold seconds after the pointer slips off it, unless the pointer has clearly
+// gone to something else. A press on a tree must move HAND.pull px before it comes up.
 //
 // Input map (user decisions): left press on a grabbable thing grabs it; dragging carries it and
 // letting go releases it with the pointer's speed (slow = drop, fast = throw). Left-drag back and
@@ -61,7 +63,7 @@
 import * as splash from 'pixelfx/fx/water/splash';
 import { HAND, isGrabbable, releaseVelocity, bulkRate, heftOf, PILE_KINDS } from '../hand/tunables.js';
 import { stepBody, predictLanding } from '../hand/flight.js';
-import { pickEntity, pickReach } from '../hand/pick.js';
+import { pickEntity, pickReach, sortOf, distanceTo } from '../hand/pick.js';
 import { MIRACLE_RAMP, areaOf, affects, createCircle, drawArc, drawTip } from '../hand/aim.js';
 import { TUNING } from '../miracles/tuning.js';
 import { createAside } from '../hand/aside.js';
@@ -124,6 +126,7 @@ export function create(game) {
   const circle = createCircle(), spot = createCircle(), aside = createAside();
   let stacked = null, stackedOn = null; // ids of rocks lying on another, and the map they are on
   const tickler = createStrokeTracker(HAND.tickle);
+  let keep = { id: null, t: -99 }; // the small thing the pointer last picked out by itself, and when
   let tickled = { id: null, at: -99, sx: 0, sy: 0 };
   const tracker = createStrokeTracker({
     within: HAND.strokeWindow, need: HAND.strokeReversals, minTravel: HAND.strokeMinTravel, fullSpeed: HAND.strokeFullSpeed,
@@ -133,12 +136,23 @@ export function create(game) {
   });
 
   const near = () => (p.hit ? { x: p.x, y: p.y } : null);
-  const canTouch = (e) => !e.sinking && !e.held && (e.kind === 'creature' || isGrabbable(e));
+  const canTouch = (e) => !e.sinking && !e.held && !e.inside && (e.kind === 'creature' || isGrabbable(e));
   /** Whatever a left press would act on now: { e } to take hold of (or the giant), else { b, kind } to
    * draw from, else {}. The same answer for the outline and for the press itself. */
-  function pressTarget() {
+  function pressTarget(now = pickNow()) {
+    const e = keep.id != null && hand.time - keep.t <= HAND.hold ? world.get(keep.id) : null;
+    if (!e || e === now.e || !canTouch(e)) return now;
+    const { d } = distanceTo(e, p.sx, p.sy, camera, world, game.display.scale);
+    if (d > HAND.holdReach) return now;
+    // gone to something else: right on another small thing, one that is caught no later than this
+    if (now.e && HAND.catch[sortOf(now.e)].reach && HAND.catch[sortOf(now.e)].late <= HAND.catch[sortOf(e)].late
+      && distanceTo(now.e, p.sx, p.sy, camera, world, game.display.scale).d < 3) return now;
+    return { e };
+  }
+  /** What the pointer picks out by itself, whatever was picked out before. */
+  function pickNow() {
     const b = buildingUnder((o) => sim().handSource(o));
-    const e = pickReach(world, camera, p.sx, p.sy, canTouch, near(), { scale: game.display.scale, keepId: hand.hoverId, reachPx: b && b.type !== 'field' ? HAND.storeReach : HAND.reach });
+    const e = pickReach(world, camera, p.sx, p.sy, canTouch, near(), { scale: game.display.scale, keepId: hand.hoverId, crowdReach: b && b.type !== 'field' ? HAND.storeReach : Infinity });
     if (e) return { e };
     if (!b) return {};
     const kind = b.type === 'store' ? sim().handSource(b, { kind: storeKindAt(b) }) : sim().handSource(b);
@@ -196,13 +210,6 @@ export function create(game) {
     if (button === 2) order = null; // the land is being dragged: not an order
     if (button !== 0 || covered()) return;
     if (gesture) gesture.dragged = true;
-    // a press on a tree that moves before it is held still pulls the tree up
-    if (press?.mode === 'pending') {
-      const { id, sx, sy } = press;
-      const e = world.get(id);
-      press = null;
-      if (e && canTouch(e)) { grab(e); press = { mode: 'grab', t: 0, sx, sy }; }
-    }
   });
   events.on('key-down', ({ code }) => {
     if (code !== 'Escape') return;
@@ -395,6 +402,17 @@ export function create(game) {
     hand.pouring = hand.drawing = null;
     if (!press) return;
     press.t += dt;
+    if (press.mode === 'pending') {
+      // a press on a tree that is dragged pulls it up; a slip of a few px in a quick click does not
+      const { id, sx, sy, t } = press, far = Math.hypot(p.sx - sx, p.sy - sy) * game.display.scale, { px, wait, far: off } = HAND.pull;
+      if (far >= off || (far >= px && t >= wait)) {
+        const e = world.get(id);
+        press = null;
+        if (!e || !canTouch(e)) return;
+        grab(e);
+        press = { mode: 'grab', t: 0, sx, sy };
+      }
+    }
     if (press.mode === 'pending' && press.t >= HAND.treeDrawDelay) {
       const rocks = press.src === 'rock';
       press = { mode: 'draw', t: 0, kind: rocks ? 'ore' : 'wood', trees: !rocks, rocks, stores: false, ready: true };
@@ -793,7 +811,11 @@ export function create(game) {
     topple();
     stepFlights(dt);
 
-    hand.hoverId = !list.length && p.inside ? pressTarget().e?.id ?? null : null;
+    if (list.length || !p.inside) { hand.hoverId = null; keep.id = null; } else {
+      const now = pickNow(), { e } = pressTarget(now);
+      if (e && e === now.e && HAND.catch[sortOf(e)].reach) keep = { id: e.id, t: hand.time };
+      hand.hoverId = e?.id ?? null;
+    }
     hand.drop = list.length ? dropHint(list[0]) : null;
     tickle();
     hand.petting = strokeT > 0 ? gesture?.creatureId ?? hand.petting : null;

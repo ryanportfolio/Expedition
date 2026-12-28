@@ -69,23 +69,45 @@ export function pickEntity(world, camera, sx, sy, filter, near = null, T = HAND)
   return best;
 }
 
+/** What sort of thing e is to the hand: a key of HAND.catch. */
+export function sortOf(e) {
+  if (e.tale && e.kind !== 'tree') return 'tale';
+  if (e.kind === 'villager' || e.kind === 'guest') return 'person';
+  if (e.kind === 'beast') return 'beast';
+  if (e.kind === 'orb' || e.kind === 'scroll') return 'orb';
+  if (e.kind === 'wood' || e.kind === 'grain' || e.kind === 'ore') return 'loose';
+  return e.kind === 'rock' ? 'rock' : e.kind === 'tree' ? 'tree' : 'big';
+}
+
+/** Screen px from view pixel (sx, sy) to the box of e as it is drawn (0 on it), and to the box's middle. */
+export function distanceTo(e, sx, sy, camera, world, scale, T = HAND) {
+  const b = entityBox(e, camera, T, world.drawnAt?.(e) ?? e);
+  return {
+    d: Math.hypot(Math.max(b.x0 - sx, 0, sx - b.x1), Math.max(b.y0 - sy, 0, sy - b.y1)) * scale,
+    mid: Math.hypot((b.x0 + b.x1) / 2 - sx, (b.y0 + b.y1) / 2 - sy) * scale,
+  };
+}
+
 /**
- * What the hand means to touch at view pixel (sx, sy): the front-most thing right under it, else the
- * nearest small thing (HAND.small) within `reachPx` screen px (HAND.reach). `scale` is the display scale, so the
- * reach feels the same at every zoom. `keepId` is the thing picked out last: it counts as HAND.stick
- * screen px nearer, so the choice does not flicker between two people walking side by side.
+ * What the hand means to touch at view pixel (sx, sy). People aim by eye and a little off, and what they aim
+ * at is small and walks, so the pointer need not be on it. Every candidate costs its distance in screen px
+ * plus a handicap by its sort (HAND.catch), and the cheapest wins: someone 20 px away beats the tree right
+ * under the pointer, wherever the leaves are, and the lost child of a tale beats them both. Trees, rocks and
+ * the giant count only when the pointer is on their pixels, and among those the front-most. `scale` is the
+ * display scale, so it feels the same at every zoom. `keepId` is the thing picked out last: it counts as
+ * HAND.stick px nearer, so the choice does not flicker between two people walking side by side.
+ * `crowdReach` caps the reach for everything but a tale: over a store people always mill about.
  */
-export function pickReach(world, camera, sx, sy, filter, near, { scale = 3, keepId = null, reachPx = HAND.reach } = {}, T = HAND) {
-  const hit = pickEntity(world, camera, sx, sy, filter, near, T);
-  if (hit || !near) return hit;
-  const reach = reachPx / scale, stick = T.stick / scale;
-  let best = null, bd = reach;
-  for (const e of world.query({ x: near.x, y: near.y, r: T.queryRadius })) {
-    if (!T.small.includes(e.kind) || !filter(e)) continue;
-    const b = entityBox(e, camera, T, world.drawnAt?.(e) ?? e);
-    const d = Math.hypot(Math.max(b.x0 - sx, 0, sx - b.x1), Math.max(b.y0 - sy, 0, sy - b.y1));
-    const score = d - (e.id === keepId ? stick : 0); // the one outlined also stays in reach that much longer
-    if (score < bd || (!best && score <= bd)) { best = e; bd = score; }
+export function pickReach(world, camera, sx, sy, filter, near, { scale = 3, keepId = null, crowdReach = Infinity } = {}, T = HAND) {
+  const big = pickEntity(world, camera, sx, sy, (e) => T.catch[sortOf(e)].reach === 0 && filter(e), near, T);
+  let best = big, cost = big ? T.catch[sortOf(big)].late : Infinity;
+  for (const e of near ? world.query({ x: near.x, y: near.y, r: T.queryRadius }) : world.entities.values()) {
+    const sort = sortOf(e), { reach, late } = T.catch[sort];
+    if (reach === 0 || !filter(e)) continue;
+    const { d, mid } = distanceTo(e, sx, sy, camera, world, scale, T), stick = e.id === keepId ? T.stick : 0;
+    if (d - stick > (sort === 'tale' ? reach : Math.min(reach, crowdReach))) continue;
+    const c = d + mid * 0.15 + late - stick;
+    if (c < cost) { best = e; cost = c; }
   }
   return best;
 }

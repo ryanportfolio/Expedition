@@ -958,7 +958,7 @@ section('the amount label stays in view', () => {
 });
 
 // What is outlined is what a press takes: a villager near the pointer wins over the ripe field under it,
-// from as far off as HAND.reach and no further, and the job shown before letting go is the job given.
+// from as far off as HAND.catch says and no further, and the job shown before letting go is the job given.
 section('the target is what a press takes, and small things are easy to catch', () => {
   const f = setup();
   const { game, world, camera, s, step, middle, moveTo } = f;
@@ -975,10 +975,10 @@ section('the target is what a press takes, and small things are easy to catch', 
   for (const scale of [2, 3, 6]) {
     game.display.setScale(scale);
     camera.centerOn(field.x, field.y, world.heightAt(field.x, field.y));
-    const q = middle(v), off = Math.round(half + (HAND.reach * 0.7) / scale), far = Math.round(half + HAND.reach / scale) + 4;
+    const q = middle(v), off = Math.round(half + (HAND.catch.person.reach * 0.7) / scale), far = Math.round(half + (HAND.catch.person.reach + HAND.stick) / scale) + 4;
     moveTo({ sx: q.sx + off, sy: q.sy });
     ok(hs.target?.id === v.id, `scale ${scale}: ${off} px beside a villager on a ripe field picks the villager (${hs.target?.kind})`);
-    moveTo({ sx: q.sx + far, sy: q.sy });
+    moveTo({ sx: q.sx + far, sy: q.sy }); step(HAND.hold + 0.1); // the outline holds a moment first
     ok(hs.target?.id === field.id, `scale ${scale}: ${far} px beside him it is the field (${hs.target?.kind})`);
   }
   game.display.setScale(3);
