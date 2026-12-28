@@ -127,6 +127,11 @@ section('the layer: own size, redrawn only on change', () => {
   game.state.power = 77;
   show(game);
   ok(ui.layer.draws > n && ui.last.play.miracles.fill === barFill(77, 100, 118), 'new worship redraws it');
+  // a real mouse gives device px: the very edge of a button works though a game pixel there is wider
+  game.display.setScale(4);
+  const edge = ui.layout().pause, dx = (edge.x + edge.w) * 3 - 1, dy = (edge.y + 9) * 3;
+  game.input.move(Math.floor(dx / 4), Math.floor(dy / 4), { x: dx, y: dy });
+  ok(show(game).hot === 'pause', 'the last device pixel of the pause button is the pause button');
   // the pointer finds the same panel at every zoom
   for (const s of [2, 3, 4, 6]) { game.display.setScale(s); point(game, ui.layout().pause); ok(show(game).hot === 'pause', `zoom ${s}: the pointer is on the pause button (${ui.last.hot})`); }
 });
@@ -183,6 +188,20 @@ section('what just happened', () => {
   ok(drop({ thrown: false })?.title === 'A new worshipper' && v.job === 'worshipper', `a villager set down at the temple: "${ui.last.tip?.title}"`);
 });
 
+section('training says something only when the giant learned', () => {
+  const game = newGame(), ui = game.systems.ui, cs = game.systems.creature;
+  run(game, DT);
+  game.events.emit('stroke', { creatureId: cs.entity.id, strength: 1 });
+  run(game, DT * 2);
+  ok(cs.state().feedback?.judged || show(game).tip?.title !== 'Good giant', 'rubbed before it did anything: no claim that it learned');
+  for (let i = 0; i < 60 && !cs.brain.serialize().recent.length; i++) run(game, 1);
+  game.events.emit('stroke', { creatureId: cs.entity.id, strength: 1 });
+  run(game, DT * 2);
+  ok(show(game).tip?.title === 'Good giant', `rubbed after an act: "${ui.last.tip?.text}"`);
+  game.state.belief = 0.5 - 1e-12;
+  ok(show(game).model.belief === 0.5, 'a quarter reached but for rounding shows as reached');
+});
+
 section('advisors', () => {
   const game = newGame(), ui = game.systems.ui;
   run(game, 3);
@@ -212,6 +231,14 @@ section('markers for a village off screen', () => {
   key(game, 'KeyH');
   run(game, 2);
   ok(ui.layout().edges.every((x) => x.who === 'rival'), 'H goes home');
+  // both off the left side under two advisors: the signs do not cover each other or the advisors
+  for (const window of WINDOWS) {
+    const g = newGame({ window });
+    run(g, 2);
+    g.camera.x = g.camera.bounds().maxX - g.display.w;
+    const L = g.systems.ui.layout(), rects = [...L.edges.map((x) => x.rect), ...['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].box, L.advice[w].face] : []))];
+    ok(L.edges.length === 2 && L.edges.every((x) => x.side === 'left' && rects.every((r) => r === x.rect || !overlaps(r, x.rect))), `${window.join('x')}: two signs on the left stand apart`);
+  }
 });
 
 section('title', () => {
@@ -243,6 +270,11 @@ section('pause menu and settings', () => {
   const v = ui.toView(vol.track.x + vol.track.w - 1, vol.y + 4);
   game.input.synth.move(v.sx, v.sy); game.input.synth.down(0); game.input.synth.up(0);
   ok(game.settings.volume === 1, `a click at the end of the sound bar is full volume (${game.settings.volume})`);
+  // press at one end, end up at the other with no frame between
+  const lo = ui.toView(vol.track.x, vol.y + 4);
+  game.input.synth.move(lo.sx, lo.sy); game.input.synth.down(0); show(game);
+  game.input.synth.move(v.sx, v.sy); game.input.synth.up(0);
+  ok(game.settings.volume === 1, `the slider ends where the mouse let go (${game.settings.volume})`);
   // by keys alone: down to Menu size, right makes it larger; down to a switch, Enter flips it
   key(game, 'ArrowDown'); key(game, 'ArrowDown'); key(game, 'ArrowRight');
   const before = ui.layer.w;
@@ -269,6 +301,53 @@ section('pause menu and settings', () => {
   const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, val) => kept.set(k, val) };
   createSettings(store).set('volume', 0.25);
   ok(createSettings(store).volume === 0.25 && !createSettings(store).set('volume', 7) && createSettings({ getItem: () => '{bad' }).volume === 0.7, 'settings are kept, bad values refused, unreadable ones ignored');
+});
+
+section('nothing happens behind the menu or the card', () => {
+  const game = newGame(), ui = game.systems.ui, s = game.input.synth, { hand, miracles } = game.systems;
+  run(game, 1);
+  const casts = [];
+  game.events.on('miracle-cast', (p) => casts.push(p));
+  const take = () => {
+    const orb = game.world.get(miracles.orbs.orbOn('rain'));
+    const v = game.camera.worldToView(orb.x, orb.y, orb.z);
+    s.move(v.sx, v.sy - 4);
+    s.down(0);
+    run(game, 0.2);
+    return hand.state.held.length === 1;
+  };
+  ok(take(), 'the hand holds the rain orb');
+  key(game, 'KeyP');
+  const power = game.state.power, cam = game.camera.x;
+  s.up(0);
+  ok(casts.length === 0 && game.state.power === power && hand.state.held.length === 1, 'letting go while paused casts nothing');
+  s.move(200, 180); s.down(1); s.move(240, 180); s.up(1);
+  ok(game.camera.x === cam, 'a middle drag while paused moves nothing');
+  key(game, 'Escape');
+  ok(!ui.menuOpen && hand.state.held.length === 1, 'Esc closes the menu and leaves the hand alone');
+  run(game, 0.2);
+  ok(casts.length === 0 && hand.state.held.length === 0, 'back in play the orb goes home uncast');
+  run(game, 6);
+  ok(take(), 'the hand holds an orb again');
+  game.state.won = true;
+  run(game, DT);
+  s.up(0);
+  run(game, 0.2);
+  ok(ui.winOpen && casts.length === 0 && hand.state.held.length === 0, 'behind the win card it is not cast either');
+});
+
+section('a full hand still works the panels', () => {
+  const game = newGame(), ui = game.systems.ui, { hand } = game.systems;
+  run(game, DT);
+  const two = game.world.query({ kind: 'villager' }).filter((v) => v.owner === 'player').slice(0, 2);
+  for (const v of two) v.held = true;
+  hand.state.held = two.map((v) => v.id);
+  hand.state.heldId = two[0].id;
+  hand.state.stowed = true;
+  key(game, 'Digit1');
+  ok(ui.build.kind === null, 'no building can be picked');
+  click(game, hit(game, 'pause'));
+  ok(ui.menuOpen && hand.state.held.length === 2, 'the pause button works and nothing is put down');
 });
 
 section('win card', () => {

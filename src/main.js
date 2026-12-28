@@ -24,10 +24,8 @@ window.addEventListener('resize', () => {
 game.input.attach(canvas, window, (clientX, clientY) => {
   const r = canvas.getBoundingClientRect();
   const d = game.display;
-  return {
-    sx: Math.floor(((clientX - r.left) * d.dpr) / d.scale),
-    sy: Math.floor(((clientY - r.top) * d.dpr) / d.scale),
-  };
+  const x = (clientX - r.left) * d.dpr, y = (clientY - r.top) * d.dpr;
+  return { sx: Math.floor(x / d.scale), sy: Math.floor(y / d.scale), dev: { x, y } };
 });
 installDevHooks(game);
 

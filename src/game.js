@@ -43,7 +43,7 @@ export function createGame({ seed = 1, canvas = null, worldSize = 64, store = ca
   const camera = createCamera({
     display, input, world, events, settings,
     carrying: () => game.systems.hand.state.held.length > 0,
-    smooth: () => game.motion.enabled && !game.motion.reduced,
+    paused: () => game.paused, smooth: () => game.motion.enabled && !game.motion.reduced,
   });
   const game = {
     world, events, input, display, camera, settings,

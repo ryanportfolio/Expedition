@@ -20,6 +20,7 @@ export function createInput(events) {
     pointer: {
       sx: 0, sy: 0, // view px
       x: 0, y: 0, z: 0, hit: false, // world tiles (front-most terrain hit)
+      dev: null, // { x, y } device px from the canvas's corner; null for synthetic input
       inside: false,
       buttons: 0, // bitmask: 1 left, 2 right, 4 middle
       vsx: 0, vsy: 0, // view px / s over the last ~100 ms
@@ -31,8 +32,9 @@ export function createInput(events) {
     keys: new Set(),
 
     // ---- internal entry points (DOM and synthetic share these)
-    move(sx, sy) {
+    move(sx, sy, dev = null) {
       const p = input.pointer;
+      p.dev = dev;
       p.sx = sx; p.sy = sy; p.inside = true;
       resolveWorld();
       sample();
@@ -119,7 +121,7 @@ export function createInput(events) {
       const at = (e) => {
         const v = toView(e.clientX, e.clientY);
         const w = canvas.width || 1, h = canvas.height || 1; // the canvas buffer is the view
-        return { sx: Math.min(Math.max(v.sx, 0), w - 1), sy: Math.min(Math.max(v.sy, 0), h - 1) };
+        return { sx: Math.min(Math.max(v.sx, 0), w - 1), sy: Math.min(Math.max(v.sy, 0), h - 1), dev: v.dev ?? null };
       };
       const sync = (now) => {
         const was = input.pointer.buttons;
@@ -128,7 +130,7 @@ export function createInput(events) {
       };
       const pointer = (e) => {
         const v = at(e);
-        input.move(v.sx, v.sy);
+        input.move(v.sx, v.sy, v.dev);
         sync(e.buttons ?? 0);
       };
       win.addEventListener('pointermove', pointer);

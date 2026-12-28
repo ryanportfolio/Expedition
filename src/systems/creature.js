@@ -141,7 +141,10 @@ export function create(game) {
   function setDown(obj) {
     let { x, y } = entity;
     if (obj.kind === 'rock' || obj.kind === 'tree') {
-      if (act?.from && act.stage === 0) ({ x, y } = act.from);
+      if (act?.from && act.stage === 0) {
+        ({ x, y } = act.from);
+        if (act.rooted) obj.uprooted = false; // back in its hole: it spreads and is replanted as before
+      }
       else ({ x, y } = openSpot(x, y));
     }
     world.move(obj, x, y, world.heightAt(x, y));
@@ -512,7 +515,7 @@ export function create(game) {
     if (o) act.from = { x: o.x, y: o.y };
     if (verb === 'eat' && o?.kind === 'villager') hold(o);
     if (verb === 'throw') {
-      if (o.kind === 'tree') o.uprooted = true;
+      if (o.kind === 'tree') { act.rooted = !o.uprooted; o.uprooted = true; }
       hold(o);
     }
     if (verb === 'haul' && act.stage === 0) {

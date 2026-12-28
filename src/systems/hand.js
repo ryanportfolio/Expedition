@@ -78,6 +78,7 @@ export function create(game) {
     load: null, // { kind, count, amount } of what is held, for the label and checks
     pouring: null, // id of the site wood is being poured into this tick
     hoverId: null,
+    escaped: false, // the last Esc dropped something or let go of the giant (the interface then does not pause)
     time: 0,
     flights: new Map(), // id -> { x, y, z, vx, vy, vz, bounces, landed, thrown, hit, fromX, fromY }
     sinking: new Map(), // id -> { t }
@@ -138,12 +139,16 @@ export function create(game) {
     else if (button === 2) rightDown();
     updatePose();
   });
+  /** The pause menu or the win card is up: the hand does nothing behind it. */
+  const covered = () => game.paused || !!game.systems?.ui?.winOpen;
+  let lateUp = false; // the button came up behind one of them: it counts at the next tick
   events.on('pointer-up', ({ button }) => {
-    if (button === 0) leftUp();
+    if (button === 0 && covered()) lateUp = true;
+    else if (button === 0) leftUp();
     updatePose();
   });
   events.on('drag-start', ({ button }) => {
-    if (button !== 0) return;
+    if (button !== 0 || covered()) return;
     if (gesture) gesture.dragged = true;
     // a press on a tree that moves before it is held still pulls the tree up
     if (press?.mode === 'pending') {
@@ -155,7 +160,10 @@ export function create(game) {
   });
   events.on('key-down', ({ code }) => {
     if (code !== 'Escape') return;
+    hand.escaped = false;
+    if (covered()) return;
     if (game.systems?.ui?.build?.kind) return; // Esc puts a picked building away; the hand keeps what it holds
+    hand.escaped = hand.held.length > 0 || game.state.selectedCreature != null;
     if (hand.held.length) shake();
     else game.state.selectedCreature = null;
   });
@@ -555,6 +563,11 @@ export function create(game) {
 
   function update(dt) {
     hand.time += dt;
+    if (lateUp) {
+      lateUp = false;
+      // an orb let go over the menu or the card was not aimed at anything: it goes back uncast
+      if (heldList()[0]?.kind === 'orb') { shake(); press = null; } else leftUp();
+    }
     grabT = Math.max(0, grabT - dt);
     slapT = Math.max(0, slapT - dt);
     strokeT = Math.max(0, strokeT - dt);
@@ -564,7 +577,7 @@ export function create(game) {
     if (p.hit) { hand.x = p.x; hand.y = p.y; }
     hand.ground = world.heightAt(hand.x, hand.y);
 
-    if (p.buttons & 1) work(dt);
+    if (p.buttons & 1 && !covered()) work(dt);
     else hand.pouring = null;
 
     let list = heldList();

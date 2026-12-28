@@ -22,22 +22,23 @@ const WHEEL_STEP = 100;
 const GLIDE_TIME = 0.7; // s
 const PAN_KEYS = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
-/** `carrying()` says whether the hand holds something, `smooth()` whether glideTo may take its time. */
-export function createCamera({ display, input, world, events = null, settings = null, carrying = () => false, smooth = () => false }) {
+/** `carrying()` says whether the hand holds something, `smooth()` whether glideTo may take its
+ * time, `paused()` whether the view must stay where it is. */
+export function createCamera({ display, input, world, events = null, settings = null, carrying = () => false, smooth = () => false, paused = () => false }) {
   let dragLast = null;
   let glide = null; // { t, x0, y0, x1, y1 }
   // The event, not input.wheel: that keeps a remainder under one step long after the wheel stopped.
-  events?.on('wheel', () => { glide = null; });
+  events?.on('wheel', () => { if (!paused()) glide = null; });
   // Middle drag: anchor at the press, not at the first tick after it, so movement between the press
   // and that tick still pans (round 42: a quick drag lost its start). The release applies the
   // movement since the last tick the same way.
   events?.on('pointer-down', (e) => {
-    if (e.button !== 1) return;
+    if (e.button !== 1 || paused()) return;
     dragLast = { sx: e.sx, sy: e.sy };
     glide = null;
   });
   events?.on('pointer-up', (e) => {
-    if (e.button !== 1 || !dragLast) return;
+    if (e.button !== 1 || !dragLast || paused()) return;
     camera.x -= e.sx - dragLast.sx; camera.y -= e.sy - dragLast.sy;
     dragLast = null;
     camera.clamp();

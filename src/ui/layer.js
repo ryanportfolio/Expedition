@@ -68,6 +68,11 @@ export function createLayer(gameCanvas = null) {
       if (c2d && view.image) c2d.putImageData(view.image, 0, 0);
       return true;
     },
+    /** The pointer in layer px. From its device position when there is one: a game pixel can span the
+     * edge of a button, so going through the view's grid would miss by up to one of them. */
+    pointer(display, p) {
+      return p.dev ? { x: Math.floor(p.dev.x / layer.scale), y: Math.floor(p.dev.y / layer.scale) } : layer.fromView(display, p.sx, p.sy);
+    },
     /** Game view px -> layer px. */
     fromView(display, sx, sy) {
       const k = display.scale / layer.scale;

@@ -95,7 +95,6 @@ export function create(game) {
   let pinned = null; // uiCapture pinned by assignment
   let news = null; // { title, text, bad, until }
   let stats = null, statsAt = -1;
-  let handUsedEsc = false, hadSelection = false;
   let look = { key: '', since: 0 }; // what the hand rests on
   let last = null; // what the last frame drew, for checks
   const build = { kind: null, placed: [], lastTry: null };
@@ -170,13 +169,16 @@ export function create(game) {
         L.advice[who] = { ...a, id: say[who].id };
         y = Math.max(a.face.y + a.face.h, a.box.y + a.box.h) + 7;
       }
-      for (const e of L.edges) { // a marker on the left goes under the advisors
-        if (e.side === 'left') while (['lamb', 'crow'].some((w) => L.advice[w] && (overlaps(e.rect, L.advice[w].box) || overlaps(e.rect, L.advice[w].face)))) e.rect.y += 6;
+      // markers on the left go under the advisors, and under each other
+      const taken = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].box, L.advice[w].face] : []));
+      for (const e of L.edges) if (e.side === 'left') {
+        while (taken.some((r) => overlaps(e.rect, r))) e.rect.y += 1;
+        taken.push({ ...e.rect, h: e.rect.h + 4 });
       }
     }
     return L;
   }
-  const pointer = () => (input.pointer.inside && display.w ? layer.fromView(display, input.pointer.sx, input.pointer.sy) : null);
+  const pointer = () => (input.pointer.inside && display.w ? layer.pointer(display, input.pointer) : null);
 
   /** Everything a click can land on now, front first: [{ id, rect }]. */
   function hits(L) {
@@ -217,7 +219,8 @@ export function create(game) {
     const p = pointer();
     if (!p) return false;
     const L = currentLayout(), near = 8;
-    return [...panelRects(L), ...L.edges.map((e) => e.rect)].some((r) => contains({ x: r.x - near, y: r.y - near, w: r.w + 2 * near, h: r.h + 2 * near }, p.x, p.y));
+    const say = ['lamb', 'crow'].flatMap((w) => (L.advice[w] ? [L.advice[w].face, L.advice[w].box] : []));
+    return [...panelRects(L), ...L.edges.map((e) => e.rect), ...say].some((r) => contains({ x: r.x - near, y: r.y - near, w: r.w + 2 * near, h: r.h + 2 * near }, p.x, p.y));
   };
 
   // ---------------------------------------------------------------- flow
@@ -231,6 +234,7 @@ export function create(game) {
     st.screen = 'play';
     starts++;
     events.emit('game-start', {});
+    news = judge = dropped = null; // the village has been living behind the title: its news is old
     return true;
   }
   function closeWin() { const was = !!win; win = null; return was; }
@@ -253,8 +257,7 @@ export function create(game) {
   events.on('miracle-fizzle', ({ miracle, cost, power }) => {
     tell(`Not enough worship for ${miracle}`, `It costs ${cost} and you have ${Math.floor(power)}. Set people at your temple to pray.`, true);
   });
-  const judged = () => actionText(st.creatureThought?.judged ?? st.creatureThought?.key ?? 'idle');
-  // the creature system sets the judged action while this same event is being handled: read it next tick
+  // read a tick later: the creature system works out the act it is judged for while handling this event
   let judge = null;
   events.on('stroke', () => { judge = 'stroke'; });
   events.on('slap', () => { judge = 'slap'; });
@@ -283,7 +286,6 @@ export function create(game) {
     const b = game.world.get(buildingId);
     if (!b || b.owner === 'player') tell('Destroyed', `${b ? 'Your' : 'A'} ${kind} is gone.`, true);
   });
-  events.on('shake', () => { handUsedEsc = true; });
 
   // ---------------------------------------------------------------- build
   /** The placement the pointer would make now: { kind, tx, ty, ok, reason } or null. */
@@ -294,9 +296,11 @@ export function create(game) {
     const v = village()?.validate?.(build.kind, tx, ty, 'player') ?? { ok: false, reason: 'no village' };
     return { kind: build.kind, tx, ty, ok: !!v.ok, reason: v.ok ? null : v.reason };
   }
+  const handFull = () => !!game.systems.hand?.state?.held?.length;
   /** Picks a kind for placing (the picked kind again puts it away). Returns the picked kind. */
   function pickBuild(kind) {
-    if (!playing() || win || menu || !BUILD_KINDS.includes(kind)) return build.kind;
+    // with a full hand a click puts down what it holds, so it cannot also place a building
+    if (!playing() || win || menu || handFull() || !BUILD_KINDS.includes(kind)) return build.kind;
     build.kind = build.kind === kind ? null : kind;
     return build.kind;
   }
@@ -365,8 +369,7 @@ export function create(game) {
     if (code === 'Escape' || code === 'KeyP') {
       // Esc first undoes what is in progress; the hand, whose listener runs before this one, has
       // already dropped what it held or let go of the giant
-      const busy = code === 'Escape' && (handUsedEsc || hadSelection);
-      handUsedEsc = hadSelection = false;
+      const busy = code === 'Escape' && !!game.systems.hand?.state?.escaped;
       if (win) closeWin();
       else if (menu) openMenu(false);
       else if (code === 'Escape' && cancelBuild()) return;
@@ -391,12 +394,20 @@ export function create(game) {
       return;
     }
     if (button === 2) { cancelBuild(); return; }
-    if (button !== 0 || game.systems.hand?.state?.held?.length) return;
+    if (button !== 0) return;
     const id = hitAt(L, p);
     if (id) click(id);
     else if (build.kind) placeAtPointer();
   });
-  events.on('pointer-up', () => { if (menu) menu.drag = null; });
+  events.on('pointer-up', () => {
+    if (!menu?.drag) return;
+    followSlider(); // the last move may not have been drawn yet
+    menu.drag = null;
+  });
+  function followSlider() {
+    const p = pointer(), item = menuLayout(layer.w, layer.h).items.find((i) => i.id === menu.drag);
+    if (p && item) slide(item, p.x);
+  }
 
   // ---------------------------------------------------------------- tips
   /** The tip for a panel: { title, text } or null. */
@@ -466,7 +477,7 @@ export function create(game) {
       people: n.population, grain: n.grain, wood: n.wood, ore: n.ore, kind: build.kind,
       alignment: r2(st.alignment),
       power: Math.floor(Math.max(0, Number.isFinite(st.power) ? st.power : 0)), powerCap: VILLAGE.powerCap ?? 100, costs: costs(),
-      belief: st.won ? 1 : Math.floor((st.belief || 0) * 200) / 200,
+      belief: st.won ? 1 : Math.floor((st.belief || 0) * 200 + 1e-6) / 200,
       mix: st.won && !(al.mix?.impress || al.mix?.scare) ? { impress: +(st.wonHow !== 'scare'), scare: +(st.wonHow === 'scare') } : { impress: r2(al.mix?.impress), scare: r2(al.mix?.scare) },
       fading: !!al.fading, won: st.won === true,
       giant: info && { ...mood(info), look: Math.round(info.lean * 2) / 2, needs: Object.fromEntries(P.NEEDS.map((k) => [k, r2(info.needs[k])])) },
@@ -561,11 +572,10 @@ export function create(game) {
     update(dt) {
       resolveTitle();
       if (Number.isFinite(dt) && dt > 0) time += dt;
-      hadSelection = st.selectedCreature != null;
-      handUsedEsc = false;
       if (judge) {
-        if (judge === 'stroke') tell('Good giant', `It will do more of that: ${judged()}.`);
-        else tell('Bad giant', `It will do less of that: ${judged()}.`);
+        // null: it had done nothing yet to be praised or blamed for, and learned nothing
+        const key = creatureSys()?.state?.().feedback?.judged;
+        if (key) tell(judge === 'stroke' ? 'Good giant' : 'Bad giant', `It will do ${judge === 'stroke' ? 'more' : 'less'} of that: ${actionText(key)}.`);
         judge = null;
       }
       if (dropped) tellJob();
@@ -576,8 +586,7 @@ export function create(game) {
       resolveTitle();
       checkWon();
       if (menu?.drag) { // a slider follows the mouse; the sim is stopped, so this runs with the frames
-        const p = pointer(), item = menuLayout(layer.w, layer.h).items.find((i) => i.id === menu.drag);
-        if (p && item && input.pointer.buttons & 1) slide(item, p.x); else menu.drag = null;
+        if (input.pointer.buttons & 1) followSlider(); else menu.drag = null;
       }
       ctx.overlay((c) => { paintWorld(c); paintLayer(c); });
     },

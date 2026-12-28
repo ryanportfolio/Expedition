@@ -49,7 +49,7 @@ export function createCare(world, { order }) {
     if (!e) return false;
     if (ours(e)) {
       if (e.kind === 'villager') return false;
-      if (verb === 'eat') return e.type === 'store' && e.grain >= T.grainBite && grain() - T.grainBite >= reserve();
+      if (verb === 'eat') return e.type === 'store' && e.stage === 'done' && e.hp > 0 && e.grain >= T.grainBite && grain() - T.grainBite >= reserve();
       return verb === 'haul' || verb === 'water';
     }
     if (owned(e)) return ordered(e.x, e.y);
