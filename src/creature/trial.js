@@ -147,6 +147,7 @@ export async function creatureTrial(game, h) {
     {
       const strokeAt = { before: null, after: null };
       const agg = () => brain.table().aggregates.find((x) => x.key === 'water:field')?.score ?? 0;
+      game.systems.village.sim.setDay(0.55); // by day, when there are crops still growing
       const before = actsOf('water:field');
       const off = events.on('act', (a) => {
         if (a.actor === 'creature' && a.verb === 'water' && actsOf('water:field') === before + 1) {

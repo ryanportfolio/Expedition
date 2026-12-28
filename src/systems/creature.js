@@ -298,7 +298,7 @@ export function create(game) {
   // ---- night and bed ---------------------------------------------------------------------------
 
   /** Bedtime by the sim's own clock, which the sky keeps too. */
-  const night = () => { if (debug.night !== null) return debug.night; const p = (game.clock.time / DAY) % 1; return p >= T.bedtime[0] && p < T.bedtime[1]; };
+  const night = () => { if (debug.night !== null) return debug.night; const v = game.systems.village, p = v?.ready ? v.sim.day : (game.clock.time / DAY) % 1; return p >= T.bedtime[0] && p < T.bedtime[1]; };
 
   /** Its bed: open, level ground beside its temple, on the near side. It keeps the same one until
    * something is built there. */
@@ -391,6 +391,7 @@ export function create(game) {
       if (close && (b.type !== 'temple' || b.hp - T.smashDamage >= VILLAGE.templeMinHp - 1e-9)) add('smash:building', b, { use: U.orderRough });
     }
     for (const v of near('villager')) {
+      if (v.inside) continue;
       if (!(v.hp > 0) || v.dying > 0 || !free(v)) continue;
       if (care.ours(v)) add('play:villager', v);
       add('eat:villager', v);

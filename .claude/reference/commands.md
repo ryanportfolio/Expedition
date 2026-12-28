@@ -16,7 +16,7 @@ Run everything from the repo root. Node 24.
 
 Single checks:
 
-- `node scripts/check-<area>.mjs`: one node check (engine, art, island, brain, terrain, village, creature, creature-art, hand, miracles, alignment, ui, audio, ip).
+- `node scripts/check-<area>.mjs`: one node check (engine, art, island, brain, terrain, village, village-lives, town, creature, creature-art, hand, miracles, alignment, ui, audio, ip).
 - `node scripts/render-audio.mjs [--only music-day,effects] [--out <dir>] [--port n]`: every music mood, island scene and effect to WAV + spectrogram PNG, prints loudness, peak, clipping. Silent (offline render). Default out `D:/CoreWise/_artifacts/Expedition/happy-loop-audio/`.
 - `node scripts/browser-check.mjs --scenario <name> [--out <dir>] [--window WxH] [--seed n] [--timeout s]`: one scenario in headed Chrome, off screen and muted. Screenshots and `result.json` go to `D:/screenshots/Expedition/<folder name>/<scenario>/`. Builds into `.tmp/browser-check/<pid>/`, serves on a free port, closes Chrome and the server itself.
 - `node scripts/perf-check.mjs [--town n] [--rival n] [--window WxH[,WxH...]]`: frame time in the worst-case scene (`src/dev/scenarios/perf.js`), headed Chrome, about 80 s; `--town` and `--rival` set the villagers in the player and rival towns (default 600 and 120, `TOWN` in `src/dev/town.js`). Measures two windows by default, `1920x1080` (zoom 1, 640 x 360 view) and `2880x1620` (zoomed all the way out, 960 x 540 view); `--window 1920x1080` runs one. Results per window in `<out>/<W>x<H>/perf.json`, verdicts in `<out>/perf.json`. Exit 1 when any window is over the 16.7 ms p95 budget, or when the scene's end-of-window check or setup asserts fail.

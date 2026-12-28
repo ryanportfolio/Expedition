@@ -435,7 +435,8 @@ function fireRun(seed, { rainAt = null } = {}) {
     const want = mood === 'awe' ? ['cheer', 'point'] : ['cower', 'flee'];
     assert(told.length === 1 && told[0].mood === mood && told[0].count >= 3 && want.some((p) => poses.has(p)), `${owner}: ${miracle} -> ${mood} (${JSON.stringify(told)}, poses ${[...poses]})`);
     t.step(4);
-    assert(game.world.query({ kind: 'villager' }).every((v) => !v.react), `${owner}: nobody is still standing about 7 s after ${miracle}`);
+    // Only what the miracle set off counts: by now people wave, stretch and cheer over their own affairs again.
+    assert(game.world.query({ kind: 'villager' }).every((v) => !v.react || game.clock.time - v.reactAt < 3.5), `${owner}: nobody is still standing about 7 s after ${miracle}`);
   }
 }
 

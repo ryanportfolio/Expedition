@@ -647,6 +647,7 @@ function nearestPile(game, p) {
 {
   const game = newGame(1);
   const { world } = game;
+  buildings(game, 'player', 'store')[0].wood = 0; // or nobody goes cutting
   game.clock.run(30 * 30, game.tick);
   const cutter = villagers(game, 'player').find((v) => v.job === 'forester' && !v.carry) ?? villagers(game, 'player').find((v) => v.job === 'forester');
   const at = (v) => ({ x: Math.floor(v.x) + 0.5, y: Math.floor(v.y) + 0.5 });
@@ -661,6 +662,8 @@ function nearestPile(game, p) {
   for (let i = 0; i < 40 * 30 && !picked; i++) { game.tick(1 / 30); picked = !!flying.carriedBy || !world.get(flying.id); }
   check(picked, 'in flight: the same wood is picked up once it has landed (the check above can fail)');
 
+  buildings(game, 'player', 'store')[0].wood = 0;
+  game.systems.village.sim.setDay(0.5); // a morning, with the working day ahead
   const trees = () => world.query({ kind: 'tree' });
   const felled = (flag) => {
     const before = new Set(trees().map((t) => t.id));

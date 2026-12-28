@@ -11,6 +11,7 @@
 //
 // Emits `reaction { x, y, mood: 'awe' | 'fear', count }` when CROWD or more react to one thing.
 import { MIRACLE_LIST } from '../miracles/tuning.js';
+import { pick } from './day.js';
 
 const SEE = 7; // tiles past a miracle's own radius from which people react to it
 const RIPPLE = 0.07; // seconds later for each tile farther away: it runs through a crowd
@@ -23,18 +24,12 @@ const TURNS = ['se', 'sw', 'nw', 'ne'];
 const HARD_LANDING = 5; // tiles/s: a landing that leaves you seeing stars
 
 const BY_ID = new Map(MIRACLE_LIST.map((m) => [m.id, m]));
-/** 0..1 from a villager id and a salt. */
-function pick(id, salt) {
-  let h = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(salt + 11, 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 15), 0xc2b2ae35);
-  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
-}
 
 export function createReactions(game, { scare, hurry = () => true }) {
   const { world, events } = game;
   let time = 0, look = 0, turn = 0;
 
-  const free = (v) => v.job !== undefined && v.hp > 0 && !(v.dying > 0) && !v.held && !v.airborne && !v.sinking;
+  const free = (v) => v.job !== undefined && v.hp > 0 && !v.inside && v.task?.kind !== 'fire' && !(v.dying > 0) && !v.held && !v.airborne && !v.sinking;
   const sign = (v, name, opts) => { if (name) game.systems.miracles?.show?.motes.sign(v, name, opts); };
 
   /** Villager v plays `steps` ([pose, seconds, sign]) turned to (x, y), after `wait` seconds. The pose
@@ -106,7 +101,7 @@ export function createReactions(game, { scare, hurry = () => true }) {
     if (v?.kind !== 'villager' || water || !free(v)) return;
     if (speed < HARD_LANDING) return;
     v.flee = 0; // whatever they were running from, first they see stars
-    feel(v, v.x + 1, v.y, [['dizzy', 1.9, 'spark'], ['angry', 1.5, 'anger']]);
+    feel(v, v.x + 1, v.y, [['dizzy', 5.5, 'spark'], ['angry', 1.5, 'anger']]);
   });
   events.on('building-destroyed', ({ buildingId } = {}) => { // the temple itself: everyone sees that
     const b = world.get(buildingId);
@@ -139,7 +134,7 @@ export function createReactions(game, { scare, hurry = () => true }) {
   }
 
   return {
-    feel,
+    feel, sign,
     update(dt) {
       time += dt;
       look += dt;

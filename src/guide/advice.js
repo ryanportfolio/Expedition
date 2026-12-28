@@ -187,7 +187,7 @@ export const ADVICE = [
     id: 'lamb-grain', who: 'lamb', priority: 40,
     when: (s) => grainLow(s) && s.home.field !== null && s.home.farmersSet === 0,
     done: (s) => !s.home || s.home.farmersSet > 0 || s.home.grain >= s.home.pop * 30,
-    text: 'Grain is low. Who can farm?',
+    text: 'Grain is low. They miss bread.',
     point: (s) => at(s.home?.field),
   },
   {
