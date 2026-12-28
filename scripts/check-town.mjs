@@ -13,7 +13,8 @@ import { check, MIN, W, newGame, villagers, buildings, spotNear, stepSampler, fi
 const store = (game, owner = 'player') => buildings(game, owner, 'store')[0];
 const place = (game, kind) => { const v = game.world.sites.village, vs = game.systems.village, at = spotNear(vs, kind, v.x, v.y); return at && game.world.get(vs.placeBlueprint(kind, ...at)); };
 const listen = (game, ...types) => { const out = []; for (const t of types) game.events.on(t, (e) => out.push({ type: t, ...e })); return out; };
-const act = (game, weight, n = 1) => { const r = game.systems.alignment.ring(); for (let i = 0; i < n; i++) game.events.emit('act', { actor: 'player', verb: 'cast', target: 'x', weight, x: r.x, y: r.y }); };
+// Each deed in full, however often: how people tire of one is in check-rival.mjs.
+const act = (game, weight, n = 1) => { const r = game.systems.alignment.ring(); game.systems.alignment.tuning.tired = 0; for (let i = 0; i < n; i++) game.events.emit('act', { actor: 'player', verb: 'cast', target: 'x', weight, x: r.x, y: r.y }); };
 
 // ---- what each kind says about itself
 for (const k of PLACEABLE.filter((o) => KINDS[o].tab !== 'trim')) {

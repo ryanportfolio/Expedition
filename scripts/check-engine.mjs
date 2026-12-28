@@ -317,7 +317,7 @@ section('game', () => {
   const game = createGame({ seed: 5 });
   for (const k of ['world', 'events', 'rng', 'clock', 'input', 'camera', 'display', 'renderer', 'fx', 'systems', 'debug', 'scenario'])
     ok(k in game, `game.${k} exists`);
-  ok(JSON.stringify(SYSTEM_ORDER) === JSON.stringify(['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'tales', 'voyage', 'ui', 'audio']), 'system order per spec');
+  ok(JSON.stringify(SYSTEM_ORDER) === JSON.stringify(['terrain', 'village', 'creature', 'hand', 'miracles', 'alignment', 'tales', 'rival', 'voyage', 'ui', 'audio']), 'system order per spec');
   ok(JSON.stringify(Object.keys(game.systems)) === JSON.stringify(SYSTEM_ORDER), 'systems created in spec order');
   // wrap every system's update to record the call order
   const calls = [];
@@ -329,7 +329,7 @@ section('game', () => {
   }
   game.display.setDevice(1920, 1080, 1);
   game.clock.run(3, game.tick);
-  ok(calls.length === 30 && calls.slice(0, 10).join(',') === SYSTEM_ORDER.join(','), `every stub update ran in order each tick (${calls.length} calls)`);
+  ok(calls.length === 3 * SYSTEM_ORDER.length && calls.slice(0, SYSTEM_ORDER.length).join(',') === SYSTEM_ORDER.join(','), `every stub update ran in order each tick (${calls.length} calls)`);
 
   // camera: keys pan, wheel zooms about the pointer, clamp holds
   const { camera, input, display } = game;

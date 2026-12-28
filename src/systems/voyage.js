@@ -67,6 +67,7 @@ export function create(game) {
       Object.assign(fresh.state, keep);
       fresh.systems.alignment.load(null);
       if (luggage) { fresh.systems.creature.setup(); fresh.systems.creature.brain.load(luggage.brain); fresh.systems.creature.luggage.grown = luggage.grown; }
+      fresh.systems.rival.luggage.set(game.systems.rival.luggage.get()); // the other god has gone ahead
       fresh.clock.ticks = game.clock.ticks; // the giant's night and the sky go on
       fresh.systems.ui.load({ size: 0, came: 0, guide: guide.guide });
     });

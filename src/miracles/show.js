@@ -81,6 +81,13 @@ export function createShow(game, { isWet }) {
       if (saved) motes.sign(e, 'heart', { life: 2.4, wait: 0.5 });
     },
 
+    /** Nobody saw it: a closed eye hangs over the spot, and what was given fades to grey. */
+    unseen(x, y) {
+      const z = surf(x, y);
+      motes.sign({ x, y, z }, 'unseen', { life: 3.4, up: 34 });
+      puffs(x, y, 12, 26, COLORS.steam, 5);
+    },
+
     /** Where a kind miracle fell: the grass stays green and flowers stand in a ring, for minutes. */
     bless(x, y, r) {
       ground.green(x, y, r + 0.9);

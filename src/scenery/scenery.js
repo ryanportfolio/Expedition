@@ -331,7 +331,7 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps(), ...(game.systems.village?.sim?.trims?.lamps() ?? [])] : []),
+    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps(), ...(game.systems.village?.sim?.trims?.lamps() ?? [])].filter((l) => !game.systems.rival?.snuffed(l.x, l.y)) : []),
     wild, life, motes,
     /** Something heavy came by at (x, y) with speed (vx, vy): the loose props within r go flying. How many. */
     knock(x, y, r, vx, vy) {

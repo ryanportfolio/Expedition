@@ -50,6 +50,7 @@ const dir = (d, k) => ({ x: d.x * k, y: d.y * k });
 // ---- pace, place, safety, over a long game nobody plays
 {
   const game = newGame({ seed: 5 }), T = game.systems.tales;
+  game.systems.rival.update = () => {}; // the other god does take a roof tile (check-rival.mjs)
   let most = 0, firstAt = null;
   const hp = () => game.world.query({ kind: 'building' }).filter((b) => b.owner === 'player' && b.stage === 'done').every((b) => b.hp >= 1);
   let whole = true;

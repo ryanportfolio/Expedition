@@ -42,6 +42,7 @@ const DT = 1 / 30;
 
 function newGame(seed = 1, { map = true } = {}) {
   const game = createGame({ seed });
+  game.systems.alignment.tuning.tired = 0; // a deed counts in full each time here; how they tire of one is in check-rival.mjs
   game.display.setDevice(1920, 1080, 1);
   if (map) {
     game.world.loadMap(buildIsland());

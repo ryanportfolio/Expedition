@@ -56,6 +56,7 @@ export default async function alignment(t, game) {
   renderer.addTerrainPass(lutGroundPass);
   systems.village.setup();
   const al = systems.alignment, st = game.state, tun = al.tuning;
+  tun.tired = 0; // every deed in full here; how people tire of one is in scripts/check-rival.mjs
   const conversions = [];
   events.on('village-converted', (p) => conversions.push({ ...p, t: game.clock.time }));
 

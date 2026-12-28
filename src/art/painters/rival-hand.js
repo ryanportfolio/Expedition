@@ -1,0 +1,225 @@
+// The other god: a plump velvet glove with a lace cuff, gold buttons and one ring too big for it. Where the
+// player's hand is ice and light with an arm that dissolves, this one is cloth, and it is vain about it. It
+// goes on two fingers when it thinks nobody looks, and its thumb is as good as a nose.
+//
+//   rival-hand { pose, f, wet, soot }
+//     walk      tiptoe on two fingers, f 0-3             run    the same in a hurry, f 0-3
+//     freeze    caught: stock still on tiptoe            kneel  down on two knuckles
+//     hover     hanging loose, fingers idling, f 0-1     pinch  finger and thumb together, holding something
+//     pat       flat, palm down, f 0-1                   fist   shaken at someone, f 0-1
+//     wag       one finger, no no no, f 0-1              shy    thrown up against what is coming, f 0-1
+//     wave      fingers up, f 0-1                        limp   knocked silly, flat on its back, f 0-1
+//     sleep     curled up on its side, f 0-1             snap   two fingers snapped, f 0-1
+//   rival-bag     its travelling bag                     rival-loot { what }  tile, cake, frog, pot, flower, purse
+//   rival-mark    the small round picture of it for the view's edge
+//
+// The velvet is painted in the `lightning` ramp; src/rival/draw.js draws it with a LUT where that ramp is
+// plum. Anchors: walk, run, freeze, kneel, limp and sleep stand on their fingertips or side; hover, pinch,
+// pat and snap hang from the sky and are anchored at the fingertips; fist, wag, shy and wave rise from the
+// cuff. All face right.
+import { idx } from '../palette.js';
+import { createSprite, ellipse, outline, px, rect, trim } from '../sprite.js';
+
+const INK = idx('ink', 0);
+const V = (s) => idx('lightning', Math.max(0, Math.min(7, s)));
+const GOLD = (s) => idx('fire', s), LACE = (s) => idx('ui-parchment', s), GEM = (s) => idx('heal', s);
+
+/** A round limb from (x0, y0) r0 to (x1, y1) r1, lit from the upper left, with a dark seam round it so
+ * that fingers in front of each other stay apart. */
+function limb(s, x0, y0, r0, x1, y1, r1, lift = 0) {
+  const dx = x1 - x0, dy = y1 - y0, L = dx * dx + dy * dy || 1, R = Math.max(r0, r1) + 1;
+  for (let y = Math.floor(Math.min(y0, y1) - R); y <= Math.max(y0, y1) + R; y++) for (let x = Math.floor(Math.min(x0, x1) - R); x <= Math.max(x0, x1) + R; x++) {
+    const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / L)), r = r0 + (r1 - r0) * t;
+    const ox = x - x0 - dx * t, oy = y - y0 - dy * t, d = Math.hypot(ox, oy);
+    if (d > r + 0.25) continue;
+    const nx = ox / r, ny = oy / r, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+    const lit = -0.5 * nx - 0.62 * ny + 0.6 * nz;
+    px(s, x, y, d > r - 0.55 && lit < 0.55 ? V(1) : V(Math.round(2.4 + lift + lit * 3.6)));
+  }
+}
+/** A finger through its points [[x, y], ...]. */
+function finger(s, pts, r = 3.4, lift = 0) { for (let i = 1; i < pts.length; i++) limb(s, pts[i - 1][0], pts[i - 1][1], r + 0.2 - i * 0.1, pts[i][0], pts[i][1], r - i * 0.25, lift); }
+/** The ring, across a finger at (x, y); `up`: the finger runs up and down. */
+function ring(s, x, y, up = true) {
+  if (up) { rect(s, x - 3, y, 7, 2, GOLD(5)); rect(s, x - 3, y + 1, 7, 1, GOLD(3)); px(s, x - 3, y, GOLD(7)); } else { rect(s, x, y - 3, 2, 7, GOLD(5)); rect(s, x + 1, y - 2, 1, 6, GOLD(3)); }
+  rect(s, x - 1, y - 1, 3, 3, GEM(4)); px(s, x - 1, y - 1, GEM(7)); px(s, x + 1, y + 1, GEM(2)); px(s, x, y - 1, GEM(6));
+}
+/** The lace cuff at (x, y), opening in direction (dx, dy) (away from the hand), with its gold band. */
+function cuff(s, x, y, dx, dy, w = 8) {
+  const d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d, vx = -uy, vy = ux;
+  // lace in soft folds that fans out from the wrist to a scalloped hem, then the band
+  for (let o = 2; o <= 11; o += 0.4) for (let q = -w * 1.75; q <= w * 1.75; q += 0.4) {
+    const half = w * (0.86 + (o - 2) * 0.09), k = q / half, fold = Math.sin(k * 9.5);
+    if (Math.abs(k) > 1 || o > 9.3 + 1.5 * Math.abs(fold)) continue;
+    const lit = (vx + vy > 0 ? -k : k) * 0.9, hem = o > 8.1 && o < 8.9;
+    px(s, x + ux * o + vx * q, y + uy * o + vy * q, LACE(hem ? 4 : Math.max(3, Math.min(7, Math.round(6 + lit + (fold > 0.55 ? 0.9 : fold < -0.75 ? -1.4 : 0))))));
+  }
+  for (let q = -w * 0.86; q <= w * 0.86; q += 0.4) for (let o = -0.5; o <= 2.5; o += 0.5) px(s, x + ux * o + vx * q, y + uy * o + vy * q, GOLD(o > 1.6 ? 3 : q * (vx + vy) < 0 ? 6 : 5));
+  for (const q of [-w * 0.45, w * 0.1, w * 0.62]) px(s, x + ux + vx * q, y + uy + vy * q, GOLD(2));
+}
+/** Three stitched seams down the back of the glove from (x, y) along (dx, dy). */
+function seams(s, x, y, dx, dy, n = 6) { for (const k of [-1, 0, 1]) for (let i = 0; i < n - Math.abs(k); i++) px(s, x + k * 4 * Math.abs(dy) + dx * i, y + k * 4 * Math.abs(dx) + dy * i, V(i % 2 ? 6 : 2)); }
+
+// ---- on two fingers: the palm rides high, the thumb points where it goes
+const STEPS = {
+  walk: [
+    [[[27, 27], [31, 34], [30, 43]], [[20, 28], [17, 35], [11, 41]], 0],
+    [[[27, 27], [28, 35], [26, 43]], [[20, 28], [21, 34], [16, 38]], -1],
+    [[[27, 27], [25, 35], [19, 42]], [[20, 28], [24, 34], [25, 43]], 0],
+    [[[27, 27], [32, 32], [32, 38]], [[20, 28], [20, 36], [18, 43]], -1],
+  ],
+  run: [
+    [[[27, 26], [35, 31], [41, 38]], [[19, 27], [11, 32], [3, 34]], -2],
+    [[[27, 26], [31, 34], [27, 42]], [[19, 27], [18, 34], [10, 38]], 0],
+    [[[27, 26], [20, 33], [10, 35]], [[20, 27], [29, 32], [36, 39]], -2],
+    [[[27, 26], [24, 34], [17, 39]], [[20, 27], [25, 35], [23, 43]], 0],
+  ],
+  freeze: [[[[27, 27], [30, 35], [29, 43]], [[20, 28], [18, 35], [18, 43]], -2], [[[27, 27], [30, 35], [29, 43]], [[20, 28], [18, 35], [18, 43]], -2]],
+  kneel: [[[[28, 32], [37, 36], [31, 42]], [[20, 33], [27, 39], [18, 42]], 5]],
+};
+function legs(pose, f) {
+  const set = STEPS[pose], [front, back, dy] = set[f % set.length], s = createSprite(50, 50, 24, 45), run = pose === 'run', bow = pose === 'kneel';
+  const at = (pts) => pts.map(([x, y], i) => [x + 1, y + 1 + (i === 0 ? dy : 0)]);
+  const X = run ? 3 : 0, cx = bow ? 9 : 17 - X, cy = bow ? 13 : 9 + dy;
+  cuff(s, cx + 1, cy + 2, bow ? -0.85 : run ? -0.75 : -0.35, bow ? -0.4 : -1);
+  finger(s, at(back), 3.5, -1);
+  limb(s, 15, 24 + dy, 4, 13, 27 + dy, 3.4, -1); // two more, tucked up behind
+  limb(s, 23, 19 + dy, 10, 22, 22 + dy, 9.4);
+  if (bow) limb(s, 13, 18, 7, 23, 24, 9);
+  limb(s, 17, 26 + dy, 3.8, 16, 30 + dy, 3);
+  finger(s, at(front), 3.7, 0.4);
+  ring(s, Math.round(at(front)[1][0]), Math.round((at(front)[0][1] + at(front)[1][1]) / 2) + 1);
+  // the thumb: a nose, sniffing ahead; straight up when caught
+  if (pose === 'freeze') finger(s, [[31, 17 + dy], [36, 14 + dy], [36, 7 + dy]], 3.3, 0.6);
+  else finger(s, bow ? [[31, 26], [36, 31]] : [[31, 18 + dy], [38, 17 + dy + (f & 1)], [42, 20 + dy + (f & 1)]], 3.4, 0.6);
+  seams(s, 20 - X, 14 + dy + (bow ? 6 : 0), 0.35, 1, 5);
+  return s;
+}
+
+// ---- from above: the arm comes out of the sky
+function hanging(pose, f) {
+  const s = createSprite(52, 52, 26, 46), w = f & 1;
+  cuff(s, 23, 9, -0.1, -1);
+  if (pose === 'pinch' || pose === 'snap') {
+    finger(s, [[15, 24], [10, 29], [13, 35 - w]], 3.3, -1); finger(s, [[19, 26], [14, 33], [18, 39 - w]], 3.4, -0.6);
+    limb(s, 23, 18, 9.6, 23, 23, 9.2);
+    finger(s, pose === 'snap' && w ? [[29, 24], [36, 30], [31, 36]] : [[29, 23], [34, 32], [27, 43]], 3.6, 0.3);
+    finger(s, pose === 'snap' && w ? [[24, 27], [18, 34], [25, 40]] : [[22, 27], [20, 35], [25, 43]], 3.6, 0.6);
+    ring(s, 21, 32);
+  } else if (pose === 'pat') {
+    const y = 29 + w * 2;
+    s.ay = 38;
+    finger(s, [[17, 25], [10, y + 4]], 3.4, -1);
+    limb(s, 22, 18, 9.2, 24, 24, 9);
+    for (const [a, b, l] of [[31, -3, -0.6], [29, 1, 0], [26, 5, 0.5]]) finger(s, [[a - 3, 23 + b * 0.6], [a + 5, y + b * 0.6 - 1], [a + 12, y + b + 1]], 3.4, l);
+    ring(s, 35, Math.round(y + 2), false);
+  } else { // hover: a lazy, elegant droop
+    finger(s, [[30, 22], [37, 26], [38, 33 + w]], 3.3, -0.6);
+    finger(s, [[15, 23], [11, 31], [13, 38 - w]], 3.1, -1);
+    limb(s, 23, 18, 9.8, 23, 23, 9.4);
+    finger(s, [[17, 27], [15, 35], [18, 42 - w]], 3.4, -0.2);
+    finger(s, [[23, 28], [23, 36], [25, 44 + w]], 3.5, 0.2);
+    finger(s, [[29, 27], [30, 34], [32, 41 - w]], 3.4, 0.4);
+    ring(s, 23, 34);
+  }
+  seams(s, 23, 14, 0, 1, 6);
+  return s;
+}
+
+// ---- from below: the arm stands up and has its say
+function rising(pose, f) {
+  const s = createSprite(50, 52, 24, 49), w = f & 1, k = w ? 1 : -1;
+  cuff(s, 24, 40, 0, 1);
+  if (pose === 'fist' || pose === 'wag') {
+    limb(s, 24, 33, 9, 24, 26, 10.4);
+    if (pose === 'wag') finger(s, [[27, 21], [28 + k * 3, 12], [28 + k * 6, 4]], 3.6, 0.3);
+    for (const [x, l] of [[32, -0.4], [26, 0], [20, 0.3], [15, 0.6]].slice(pose === 'wag' ? 1 : 0)) limb(s, x, 18 + (x < 17 ? 2 : 0), 3.9, x, 25, 3.6, l);
+    finger(s, [[33, 30], [28, 30], [21, 28]], 3.7, 0.8);
+    ring(s, 20, 20);
+  } else { // wave, shy: a palm held up
+    const spread = pose === 'shy' ? 1.35 : 1, tip = pose === 'shy' ? 2 * w : 0, lean = pose === 'wave' ? k * 2.5 : 0;
+    limb(s, 24, 33, 9, 24 + lean * 0.3, 27, 9.8);
+    for (const [a, h, l] of [[10, 9, -0.4], [4, 4, 0], [-3, 4, 0.2], [-9, 8, 0.5]]) finger(s, [[24 + a * 0.75, 23], [24 + a * spread + lean * 0.7, 15 + tip], [24 + a * spread * 1.25 + lean * 1.4, h + tip]], 3.3, l);
+    finger(s, [[17, 31], [9, 27 - (pose === 'shy' ? 3 : 0)], [6 + lean, 21]], 3.5, 0.6);
+    ring(s, Math.round(24 - 4 + lean * 0.5), 13 + tip);
+  }
+  seams(s, 24, 28, 0, 1, 6);
+  return s;
+}
+
+/** Flat on its back, fingers in the air and twitching; or asleep on its side, curled like a cat. */
+function lying(pose, f) {
+  const s = createSprite(56, 36, 27, 31), w = f & 1;
+  cuff(s, 13, 23, -1, 0.15);
+  if (pose === 'sleep') {
+    finger(s, [[36, 15], [44, 18], [45, 25]], 3.4, -0.6); finger(s, [[34, 14], [43, 21], [40, 28]], 3.5, 0);
+    limb(s, 21, 22 - w, 8, 30, 21 - w, 9.2);
+    finger(s, [[31, 22], [39, 25], [33, 29]], 3.5, 0.5); finger(s, [[21, 27], [28, 30]], 3.4, 0.6);
+    ring(s, 37, 24, false);
+  } else {
+    limb(s, 21, 24, 7.6, 30, 24, 8.8);
+    for (const [x0, y0, x1, y1, x2, y2, l] of [[36, 27, 44, 27, 50, 24 - w, -0.4], [35, 22, 43, 18, 47, 11 + w, 0], [32, 19, 37, 12, 36, 4 + w, 0.2], [27, 18, 27, 10, 22, 5 - w, 0.5]]) finger(s, [[x0, y0], [x1, y1], [x2, y2]], 3.4, l);
+    finger(s, [[23, 27], [30, 31]], 3.4, 0.6);
+    ring(s, 36, 13);
+  }
+  seams(s, 20, 22, 1, 0, 5);
+  return s;
+}
+
+const KINDS = { walk: legs, run: legs, freeze: legs, kneel: legs, hover: hanging, pinch: hanging, pat: hanging, snap: hanging, fist: rising, wag: rising, shy: rising, wave: rising, limp: lying, sleep: lying };
+function hand({ pose = 'hover', f = 0, wet = false, soot = false } = {}) {
+  const s = (KINDS[pose] ?? hanging)(pose, f);
+  if (wet || soot) for (let i = 0; i < s.data.length; i++) { // drenched velvet hangs dark; a god struck by his own bolt is black
+    const v = s.data[i];
+    if (v >= V(0) && v <= V(7)) s.data[i] = soot ? idx('ink', Math.max(0, v - V(0) - 2)) : V(v - V(0) - 1);
+    else if (soot && v >= LACE(0) && v <= LACE(7)) s.data[i] = idx('ink', Math.max(1, v - LACE(0) - 2));
+  }
+  return outline(trim(s), INK);
+}
+
+// ---- things ------------------------------------------------------------------------------------
+function map(rows, key, ax, ay = rows.length - 1) {
+  const s = createSprite(Math.max(...rows.map((r) => r.length)), rows.length, ax, ay);
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (key[ch]) px(s, x, y, key[ch]); }));
+  return outline(s, INK);
+}
+const K = {
+  r: idx('tile', 4), R: idx('tile', 5), d: idx('tile', 2), w: LACE(7), W: LACE(5), c: idx('rose', 6), C: idx('rose', 5), y: GOLD(5), Y: GOLD(6), o: GOLD(3),
+  g: GEM(4), G: GEM(6), h: GEM(2), k: idx('ink', 1), b: idx('bark', 5), B: idx('bark', 3), l: idx('bark', 6), v: V(4), V: V(6), u: V(2),
+};
+const LOOT = {
+  tile: [['....RRR.......', '...RrrrRR.....', '.RRRrrrrrRR...', 'RrrrRRrrrrrRR.', 'RrrrrrRRrrrrr.', 'drrrrrrrRRrrd.', '.ddrrrrrrrrd..', '...ddrrrrrd...', '.....ddddd....'], 6],
+  cake: [['....c....', '...cCc...', '..wwwww..', '.wwcwwcw.', '.CcCcCcC.', '.wwwwwww.', '.WwWwWwW.', 'yyyyyyyyy', '.ooooooo.'], 4],
+  frog: [['.GG..GG.', 'GkGggGkG', '.gggggg.', 'gGGGGGGg', 'ggwwwwgg', 'h.gggg.h', 'hh....hh'], 4],
+  flower: [['..c.c..', '.cCcCc.', '..cYc..', '.cCcCc.', '..c.c..', '...h...', '.h.h...', '..hh.h.', '...hh..', '...h...'], 3],
+  purse: [['..v.v..', '...v...', '..yyy..', '.vVvvu.', 'vVyvvvu', 'vvvyvvu', '.vvvuu.'], 3],
+  can: [['..kkkk...', '.k....k..', 'yYYYYYy.y', 'yYYYyyooY', 'yYYyyyo..', 'yyyyyoo..', '.ooooo...'], 4],
+  hammer: [['kkkkk.', 'WwwWk.', 'kkkkk.', '..b...', '..b...', '..b...', '..B...'], 2],
+};
+const loot = ({ what = 'tile' } = {}) => map(LOOT[what]?.[0] ?? LOOT.tile[0], K, LOOT[what]?.[1] ?? 4);
+/** A travelling bag, packed in a hurry: some lace hangs out. */
+const bag = () => map(['....yyy....', '...y...y...', '.uvvvvvvvu.', 'uvVVVvvvvvu', 'yyyyyoyyyyy', 'uvvvvYvvvvu', 'uvvvvvvvvuu', '.uuuuuuuuw.', '........wWw'], K, 5);
+/** A washtub, afloat. */
+function tub() {
+  const s = createSprite(42, 17, 20, 6);
+  ellipse(s, 20, 5, 19, 4, idx('bark', 1), idx('bark', 6));
+  for (let y = 5; y < 16; y++) {
+    const half = 19 - Math.max(0, y - 7) * 0.7;
+    for (let x = Math.ceil(20 - half); x <= 20 + half; x++) {
+      const k = (x - 20) / half, foot = 5 + Math.sqrt(Math.max(0, 1 - k * k)) * 4;
+      if (y < foot || y > foot + 6) continue;
+      px(s, x, y, Math.abs(y - foot - 3) < 1 ? GOLD(k < 0 ? 4 : 3) : idx('bark', x % 5 === 0 ? 2 : k < -0.3 ? 6 : k < 0.4 ? 5 : 3));
+    }
+  }
+  return outline(s, INK);
+}
+/** Its face for the round marker at the view's edge: a small raised glove. */
+const mark = () => { const s = marked(); for (let i = 0; i < s.data.length; i++) { const v = s.data[i] - V(0); if (v >= 0 && v < 8) s.data[i] = idx('rose', v); } return s; };
+const marked = () => map(['..v.v.v...', '.vVvVvV.v.', '.vVvVvVvV.', '.vVvVvVvV.', 'v.vVvvvvV.', 'vVvvvvvvu.', '.vvvyvvvu.', '..vvvvvu..', '..yyyyyy..', '.wWwWwWw..'], K, 4, 9);
+
+export const sprites = { 'rival-hand': hand, 'rival-loot': loot, 'rival-bag': bag, 'rival-tub': tub, 'rival-mark': mark };
+const F = { walk: 4, run: 4, freeze: 1, kneel: 1 };
+export const previews = {
+  'rival-hand': [...Object.keys(KINDS).flatMap((pose) => Array.from({ length: F[pose] ?? 2 }, (_, f) => ({ pose, f }))), { pose: 'limp', soot: true }, { pose: 'hover', wet: true }],
+  'rival-loot': Object.keys(LOOT).map((what) => ({ what })),
+};

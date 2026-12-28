@@ -22,6 +22,8 @@ export function create(game) {
     badges: view.badges,
     paintBadge: view.paintBadge,
     visit(id) {
+      const r = id === 'rival' ? game.systems.rival?.focus() : null;
+      if (r) game.camera.glideTo(r.x, r.y, r.z);
       const t = director.live.find((o) => o.id === id);
       if (!t) return;
       if (t.id !== 'child' || !t.on) { director.show(t); return; }

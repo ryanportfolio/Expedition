@@ -157,6 +157,12 @@ section('event map', () => {
     ['tale-done', { id: 'sheep', kind: 'kind', x: 6, y: 6 }, ['tale-done']],
     ['tale-honk', { x: 6, y: 6 }, ['tale-honk']],
     ['tale-pin', { x: 6, y: 6 }, ['tale-pin']],
+    ['rival-come', { x: 6, y: 6, prank: 'sack' }, ['rival-come']],
+    ['rival-beaten', { x: 6, y: 6, how: 'swat' }, ['rival-beaten']],
+    ['rival-away', { x: 6, y: 6, what: 'sack' }, ['rival-laugh']],
+    ...[['grumble', 'rival-grumble'], ['yelp', 'rival-yelp'], ['bonk', 'rival-bonk'], ['snap', 'rival-snap'], ['tug', 'rival-tug'], ['bolt', 'rival-zap'], ['frog', 'rival-frog'], ['baa', 'rival-baa'], ['squeeze', 'rival-squeeze'], ['bow', 'rival-bow'], ['help', 'voice-wail']]
+      .map(([what, sound]) => ['rival-act', { x: 6, y: 6, what }, [sound]]),
+    ['rival-act', { x: 6, y: 6, what: 'nonsense' }, []],
     ['act', { actor: 'player', verb: 'throw' }, []],
   ];
   const seen = new Set();

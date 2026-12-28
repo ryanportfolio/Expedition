@@ -143,7 +143,7 @@ export function create(game) {
             e.sortDepth = e.tx + e.ty - 1e-3;
           }
           // The windows light up as people come home, and some go out late at night.
-          e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4));
+          e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4) || game.systems.rival?.snuffed(e.x, e.y));
           if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
           e.sprite = getSprite(e.type, opts);
           if (e.flagged) e.sprite = inOurColours(e.sprite);
