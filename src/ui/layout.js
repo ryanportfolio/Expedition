@@ -17,7 +17,7 @@ export const WANT = Object.freeze({ h: 26 });
 export const GOAL = Object.freeze({ w: 176, h: 34, narrow: 122, bar: { x: 34, y: 10, h: 7 } });
 export const GIANT = Object.freeze({ w: 44, h: 46, words: 92 });
 export const MIRACLES = Object.freeze({ h: 46, bar: { x: 20, y: 9, h: 4 }, slot: { x: 7, y: 17, w: 27, h: 24, step: 29 } });
-export const BUILD = Object.freeze({ w: 50, h: 45, tile: { w: 45, h: 45, step: 48 }, cols: 4, pad: 7 });
+export const BUILD = Object.freeze({ w: 50, h: 45, tile: { w: 45, h: 57, step: 48, row: 60 }, cols: 4, pad: 7 });
 export const BUTTON = 18;
 export const EDGE = Object.freeze({ h: 20 });
 /** Debug panel (src/ui/debug.js). */
@@ -52,7 +52,7 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
   const miracles = { x: Math.max(from, Math.min(Math.round((W - mw) / 2), to - mw)), y: base(MIRACLES.h), w: mw, h: MIRACLES.h };
   const doing = giantCard && words ? { x: giantCard.x + giantCard.w + 5, y: giantCard.y + 24, w: Math.min(words + 14, miracles.x - giantCard.x - giantCard.w - 10), h: 18 } : null;
   const T = BUILD.tile, cols = Math.min(BUILD.cols, kinds), rows = Math.ceil(kinds / BUILD.cols);
-  const tw = cols * T.step - (T.step - T.w) + 2 * BUILD.pad, th = rows * T.step - (T.step - T.h) + 2 * BUILD.pad + 3;
+  const tw = cols * T.step - (T.step - T.w) + 2 * BUILD.pad, th = rows * T.row - (T.row - T.h) + 2 * BUILD.pad + 3;
   const trayRect = tray && kinds ? { x: W - MARGIN - tw, y: build.y - RIBBON - 6 - th, w: tw, h: th } : null;
   const S = MIRACLES.slot;
   const out = {
@@ -60,11 +60,11 @@ export function layout(W, H, { giant = true, miracles: nm = 6, kinds = 3, tray =
     want: want ? { x: MARGIN, y: village.y + village.h + 5, w: want, h: WANT.h } : null,
     miracleSlots: Array.from({ length: nm }, (_, i) => ({ x: miracles.x + S.x + i * S.step, y: miracles.y + S.y, w: S.w, h: S.h })),
     buildSlots: trayRect ? Array.from({ length: kinds }, (_, i) => ({
-      x: trayRect.x + BUILD.pad + (i % BUILD.cols) * T.step, y: trayRect.y + BUILD.pad + 1 + Math.floor(i / BUILD.cols) * T.step, w: T.w, h: T.h,
+      x: trayRect.x + BUILD.pad + (i % BUILD.cols) * T.step, y: trayRect.y + BUILD.pad + 1 + Math.floor(i / BUILD.cols) * T.row, w: T.w, h: T.h,
     })) : [],
     /** Where the advisors' faces start, and how low their words may reach. */
     advice: { x: MARGIN, y: village.y + village.h + 5 + (want ? WANT.h + 8 : 6), bottom: (giantCard ? giantCard.y : H) - 14 },
-    edgeY: Math.round(H * 0.4),
+    edgeY: Math.round(H * 0.33),
     debug: null,
   };
   if (under && out.want) { out.want.y = goal.y + goal.h + 6; out.advice.y = out.want.y + WANT.h + 8; } else if (under) out.advice.y = goal.y + goal.h + 8;

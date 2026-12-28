@@ -150,14 +150,11 @@ export function drawTray(c, r, slots, v, hot) {
     rect(c, s.x + 1, s.y + 33, s.w - 2, 1, PAPER[4]);
     // red: planned now, it waits for the wood or ore
     const parts = [['wood', wood, v.wood], ...(ore ? [['ore', ore, v.ore]] : [])];
-    const k1 = ore ? 7 : 11, w = parts.reduce((a, [, n]) => a + k1 + textWidth(short(n)), 0) + (parts.length - 1) * 2;
-    let x = s.x + ((s.w - w) >> 1);
-    for (const [n, cost, have] of parts) {
-      if (ore) rect(c, x, s.y + 37, 5, 5, n === 'wood' ? INK[4] : INK[2]), rect(c, x + 1, s.y + 37, 3, 1, n === 'wood' ? PAPER[2] : PAPER[1]);
-      else picture(c, getSprite(n), x, s.y + 35);
-      text(c, short(cost), x + k1, s.y + 36, have >= cost ? INK[1] : RED[1]);
-      x += k1 + textWidth(short(cost)) + 2;
-    }
+    parts.forEach(([n, cost, have], j) => {
+      const y = s.y + 36 + (parts.length > 1 ? j * 10 : 5);
+      picture(c, getSprite(n), s.x + 7, y);
+      text(c, short(cost), s.x + s.w - 7, y, have >= cost ? INK[1] : RED[1], { align: 'r' });
+    });
   });
 }
 
