@@ -2,7 +2,7 @@
 // settings), and the card shown once when the other village is won.
 import { getSprite } from '../art/registry.js';
 import { FONTS } from 'pixelfx';
-import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, wrap, LINE, paper, ribbon, button, tile, bar, knob, toggle, icon, picture } from './theme.js';
+import { PAPER, INK, CLAY, GOLD, rect, text, textWidth, wrap, LINE, paper, ribbon, button, tile, bar, knob, toggle, icon, iconSize, picture } from './theme.js';
 import { MENU, menuLayout } from './layout.js';
 
 export const TITLE = 'Expedition';
@@ -49,10 +49,10 @@ export function drawTitle(c, hot) {
 }
 
 const HOW = [
-  ['hand-grab', 'Hold the left button', 'Lift people, trees and rocks. Flick to throw.'],
-  ['hand-stroke', 'Rub your giant', 'It does more of what it just did.'],
-  ['hand-slap', 'Right-click your giant', 'It learns not to do that.'],
-  ['orb', 'Drop an orb from the temple', 'A miracle happens where it lands.'],
+  ['gloveGrab', 'mouse', 'Hold to lift, carry and gather. Flick to throw.'],
+  ['heart', 'mouse', 'Rub the giant: more of that!'],
+  ['skull', 'mouseRight', 'Right-click the giant: never again.'],
+  ['orb', 'mouse', 'Drag a miracle to where it should happen.'],
 ];
 /** items: menuLayout().items; at: the item the keyboard is on, or -1. */
 export function drawMenu(c, settings, hot, at) {
@@ -61,15 +61,15 @@ export function drawMenu(c, settings, hot, at) {
   paper(c, r, { r: 6 });
   ribbon(c, 'Paused', c.w >> 1, r.y - 12, { k: 2, align: 'c' });
   if (!M.short) {
-    HOW.forEach(([art, head, line], i) => {
-      const s = { x: r.x + MENU.side, y: M.rows + i * MENU.row, w: 34, h: 24 };
+    HOW.forEach(([art, button, line], i) => {
+      const s = { x: r.x + MENU.side, y: M.rows + i * MENU.row, w: 46, h: 22 };
       tile(c, s);
-      if (art === 'orb') picture(c, getSprite('orb', { miracle: 'rain' }), s.x + 8, s.y + 3, undefined, { k: 2 });
-      else half(c, getSprite(art), s);
-      text(c, head, s.x + 42, s.y + 3, INK[1]);
-      text(c, line, s.x + 42, s.y + 14, INK[3]);
+      const w = art === 'orb' ? { w: 13, h: 13 } : iconSize(art), x = s.x + 14 - (w.w >> 1), y = s.y + 11 - (w.h >> 1);
+      if (art === 'orb') picture(c, getSprite('orb', { miracle: 'rain' }), x, y); else icon(c, art, x, y);
+      icon(c, button, s.x + 30, s.y + 6);
+      text(c, line, s.x + 55, s.y + 8, INK[1]);
     });
-    text(c, 'Move: WASD, arrows or middle button.  Zoom: wheel.', r.x + MENU.side, M.rows + 4 * MENU.row + 1, INK[3]);
+    text(c, 'Move: drag with the right button, or WASD.  Zoom: wheel.', r.x + MENU.side, M.rows + 4 * MENU.row + 1, INK[3]);
     rect(c, r.x + MENU.side, M.set + 2, r.w - 2 * MENU.side, 1, PAPER[4]);
   }
   text(c, 'Settings', r.x + MENU.side, M.set + 5, CLAY[1]);
@@ -86,14 +86,6 @@ export function drawMenu(c, settings, hot, at) {
   });
   return M;
 }
-/** A hand sprite at half size inside tile s. */
-function half(c, sp, s) {
-  for (let j = 0; j < sp.h >> 1; j++) for (let i = 0; i < sp.w >> 1; i++) {
-    const v = sp.data[j * 2 * sp.w + i * 2], x = s.x + 1 + i, y = s.y + 1 + j;
-    if (v && x < s.x + s.w - 1 && y < s.y + s.h - 1) rect(c, x, y, 1, 1, c.lut[v]);
-  }
-}
-
 export function winRects(W, H) {
   const r = { x: (W >> 1) - 110, y: Math.round(H * 0.22), w: 220, h: 74 };
   return { r, close: { x: (W >> 1) - 50, y: r.y + 42, w: 100, h: 20 } };

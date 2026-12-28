@@ -1,6 +1,6 @@
 // Alignment system: the player's good/evil alignment, the world LUT it drives, and the rival
 // village's belief meter that wins the game. Internals in src/alignment/ (numbers in tuning.js,
-// pure math in model.js, ring and belief bar drawing in ring.js).
+// pure math in model.js, ring drawing in ring.js).
 //
 // Alignment (game.state.alignment, -1 evil .. +1 good): every `act` with actor 'player' adds
 // weight * scale to a running sum, and alignment is that sum clamped to [-1, 1]. The sum may bank up
@@ -39,16 +39,16 @@
 // condition anywhere in this system.
 //
 // API: game.systems.alignment.state() -> { alignment, displayAlignment, belief, floor, fading (true
-// while belief is dropping), mix, won, wonHow, ring }, .ring() -> { x, y, r } or null, .bar() -> the belief bar's last drawn rect in view px
+// while belief is dropping), mix, won, wonHow, ring }, .ring() -> { x, y, r } or null
 // ({ x, y, w, h }) or null, .tuning (this game's copy of the numbers).
-// update(dt) touches only game state; draw(ctx) writes the LUT and paints the ring and belief bar.
+// update(dt) touches only game state; draw(ctx) writes the LUT and paints the ring.
 // Ring per map: ring() reads the loaded map's sites on every call and the drawn ring is rebuilt
 // whenever the map or its center or radius changes; a map without sites.rival has no ring, no bar
 // and no influence. The belief bar sits above the rival temple's sprite top (else above the ring
 // center) and is lifted further over any building sprite it would overlap, so it clears roofs.
 import { TUNING } from '../alignment/tuning.js';
 import { clamp, readNumber, actWeight, addAct, bankSum, drift, stepToward, insideRing, beliefStep, splendourPull, decayBelief } from '../alignment/model.js';
-import { buildRing, drawRing, drawBeliefBar, BAR_SIZE } from '../alignment/ring.js';
+import { buildRing, drawRing } from '../alignment/ring.js';
 import { makeLut, alignmentStep } from '../art/lut.js';
 
 const LUT_STEPS = 8; // lut.js quantizes alignment to steps of 1/8
@@ -79,7 +79,6 @@ export function create(game) {
   let converted = false;
   let sweepT = 0;
   let ringCache = null; // { key, height, samples }
-  let barRect = null; // last drawn belief bar, view px
   const initialLut = game.renderer?.lut ?? null; // renderer LUT at create (terrain's neutral LUT)
   let ownLut = null; // the LUT this system set last
 
@@ -213,7 +212,6 @@ export function create(game) {
     tuning,
     state,
     ring,
-    bar: () => (barRect ? { ...barRect } : null),
     get converted() { return converted; },
 
     update(dt) {
@@ -262,8 +260,7 @@ export function create(game) {
         ctx.lut = ctx.tint ? ctx.tint(ownLut) : ownLut; // in the light of the hour, like the rest of the ground
       }
 
-      // 2. Ring on the ground (after terrain, before entities) and the belief bar.
-      barRect = null;
+      // 2. Ring on the ground (after terrain, before entities).
       const r = ring();
       if (!r || !world.height?.length) return;
       const key = `${r.x},${r.y},${r.r}`;
@@ -272,52 +269,7 @@ export function create(game) {
       }
       const b = converted ? 1 : belief();
       drawRing(ctx, ringCache.samples, b, converted);
-      const temple = rivalTemple(r);
-      ctx.overlay((c) => {
-        const p = c.toView(temple.x, temple.y, temple.z);
-        const top = clearOfBuildings(c, p.vx, p.vy - temple.top - BAR_SIZE.h - 2, temple);
-        barRect = drawBeliefBar(c, p.vx, top, b, mix(), converted);
-      });
     },
   };
 
-  /** Where the belief bar sits: the temple nearest the rival temple site (any owner, so it stays
-   * after the conversion), else the ring center (a map with no temple standing there). */
-  function rivalTemple(r) {
-    const site = world.sites?.rivalTemple;
-    const sx = Number.isFinite(site?.x) ? site.x + 0.5 : r.x, sy = Number.isFinite(site?.y) ? site.y + 0.5 : r.y;
-    let best = null, bd = 16; // within 4 tiles
-    for (const e of world.query({ kind: 'building', x: sx, y: sy, r: 4 })) {
-      if (e.type !== 'temple') continue;
-      const d = (e.x - sx) ** 2 + (e.y - sy) ** 2;
-      if (d < bd) { bd = d; best = e; }
-    }
-    if (best) return { x: best.x, y: best.y, z: Number.isFinite(best.z) ? best.z : world.heightAt(best.x, best.y), top: best.sprite ? best.sprite.ay : 24 };
-    return { x: r.x, y: r.y, z: world.heightAt(r.x, r.y), top: 8 };
-  }
-
-  /** Lifts the bar's top (view px) above every building sprite near the temple that its rect would
-   * overlap, so the bar never sits on a roof. Sprite rects cover both facings (flipX mirrors about
-   * the anchor column). Buildings up to 12 tiles away count: the mine's knoll (step 3) stands about
-   * 10 tiles from the rival centre, and from behind the temple its sprite reaches the bar. */
-  function clearOfBuildings(c, cx, top, at) {
-    const x0 = Math.round(cx - (BAR_SIZE.w >> 1)), x1 = x0 + BAR_SIZE.w;
-    const rects = [];
-    for (const e of world.query({ kind: 'building', x: at.x, y: at.y, r: 12 })) {
-      const s = e.sprite;
-      if (!s || !Number.isFinite(s.w)) continue;
-      const p = c.toView(e.x, e.y, Number.isFinite(e.z) ? e.z : world.heightAt(e.x, e.y));
-      const half = Math.max(s.ax, s.w - 1 - s.ax);
-      if (p.vx + half + 1 <= x0 || p.vx - half >= x1) continue;
-      rects.push({ y0: p.vy - s.ay, y1: p.vy - s.ay + s.h });
-    }
-    let y = Math.round(top);
-    for (let moved = true, n = 0; moved && n < 16; n++) {
-      moved = false;
-      for (const rc of rects) {
-        if (y < rc.y1 && y + BAR_SIZE.h > rc.y0) { y = rc.y0 - BAR_SIZE.h - 2; moved = true; }
-      }
-    }
-    return y;
-  }
 }

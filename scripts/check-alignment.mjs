@@ -20,7 +20,7 @@ import { idx } from '../src/art/palette.js';
 import { pickTile, worldToScreen } from '../src/world/iso.js';
 import { TUNING } from '../src/alignment/tuning.js';
 import { addAct, bankSum } from '../src/alignment/model.js';
-import { buildRing, tileSurface, BAR_SIZE } from '../src/alignment/ring.js';
+import { buildRing, tileSurface } from '../src/alignment/ring.js';
 import { registerPainters } from '../src/art/registry.js';
 
 // Node has no import.meta.glob, so the registry starts empty and every sprite is the 8x8
@@ -450,7 +450,6 @@ function placeRival(game) {
   let threw = null;
   try { game.renderer.render(); run(game, 2); game.renderer.render(); } catch (e) { threw = e; }
   check(!threw, `render and update run with no map and no ring${threw ? `: ${threw.message}` : ''}`);
-  check(al.bar() === null, 'no belief bar is drawn on a map without sites.rival');
   game.state.beliefMix = 'garbage';
   game.state.belief = NaN;
   game.state.alignment = 'x';
@@ -475,7 +474,7 @@ function placeRival(game) {
   const r0 = al.ring();
   camera.centerOn(r0.x, r0.y, world.heightAt(r0.x, r0.y));
   renderer.render();
-  check(r0.r === al.tuning.ringRadius && ringPx() > 50 && al.bar() !== null, `island: ring r=${r0.r} and the belief bar are drawn`);
+  check(r0.r === al.tuning.ringRadius && ringPx() > 50, `island: ring r=${r0.r} is drawn`);
   // A small map with the rival site near its edge: the ring moves there and shrinks to fit.
   const W = 18, n = W * W;
   const height = new Uint8Array(n).fill(2), ground = new Uint8Array(n).fill(3);
@@ -492,7 +491,7 @@ function placeRival(game) {
   check(samples.n > 50 && outside === 0, `every visible ring point of the small map lies on the map (${samples.n} samples, ${outside} off)`);
   camera.centerOn(r1.x, r1.y, 2);
   renderer.render();
-  check(ringPx() > 20 && al.bar() !== null, 'new map: the ring and bar are drawn at the new site');
+  check(ringPx() > 20, 'new map: the ring is drawn at the new site');
   // Acts are judged against the recomputed ring: just outside the small radius (still well inside
   // the island-size radius) adds nothing, inside adds belief.
   const b0 = game.state.belief;
@@ -503,11 +502,11 @@ function placeRival(game) {
   // sites.rival off the map: no ring, no bar.
   world.loadMap({ w: W, h: W, seaLevel: 1, height, ground, sites: { rival: { x: 40, y: 40, r: 3 } } });
   renderer.render();
-  check(al.ring() === null && al.bar() === null && ringPx() === 0, `sites.rival off the map: no ring and no bar drawn (${ringPx()} ring px)`);
+  check(al.ring() === null && ringPx() === 0, `sites.rival off the map: no ring drawn (${ringPx()} ring px)`);
   // A map without sites: no ring, no bar, no ring pixels.
   world.loadMap({ w: W, h: W, seaLevel: 1, height, ground });
   renderer.render();
-  check(al.ring() === null && al.bar() === null && ringPx() === 0, `map without sites.rival: no ring and no bar drawn (${ringPx()} ring px)`);
+  check(al.ring() === null && ringPx() === 0, `map without sites.rival: no ring drawn (${ringPx()} ring px)`);
   // Back to the island: the ring returns at the island's site and radius.
   world.loadMap(buildIsland());
   const r2 = al.ring();
@@ -520,85 +519,6 @@ function placeRival(game) {
   for (let y = 0; y < world.h && !wet; y++) for (let x = 0; x < world.w; x++) { const i = y * world.w + x; if (world.ground[i] <= 1 && world.height[i] < world.seaLevel) { wet = { x, y }; break; } }
   check(wet && surf(wet.x + 0.5, wet.y + 0.5) === world.seaLevel, 'ring points over water sit at sea level');
 }
-{
-  // The belief bar clears every building sprite near the rival temple, before and after conversion.
-  const game = newGame(16);
-  const { world, renderer, camera } = game;
-  const al = game.systems.alignment, ring = al.ring();
-  camera.centerOn(ring.x, ring.y, world.heightAt(ring.x, ring.y));
-  const overlaps = () => {
-    const b = al.bar();
-    if (!b) return ['no bar'];
-    const out = [];
-    for (const e of world.query({ kind: 'building' })) {
-      const s = e.sprite;
-      if (!s) continue;
-      const p = toViewPx(game, e);
-      const half = Math.max(s.ax, s.w - 1 - s.ax);
-      if (p.vx + half + 1 > b.x && p.vx - half < b.x + b.w && p.vy - s.ay < b.y + b.h && p.vy - s.ay + s.h > b.y) out.push(`${e.type}#${e.id}`);
-    }
-    return out;
-  };
-  renderer.render();
-  const before = overlaps();
-  for (let i = 0; i < 400 && !game.state.won; i++) act(game, 'player', 1, ring.x, ring.y);
-  run(game, 3);
-  renderer.render();
-  const after = overlaps();
-  check(before.length === 0, `belief bar overlaps no building sprite (${before.join(', ') || 'none'})`);
-  check(game.state.won && after.length === 0, `after the conversion the bar still clears every roof (${after.join(', ') || 'none'})`);
-}
-{
-  // Real sprites, counted in pixels: plant a house roof over the spot where the bar sat before it
-  // learned to clear roofs (just above the temple sprite top), prove the roof covers that spot, then
-  // count opaque building pixels under the drawn bar, unmirrored and mirrored (flipX).
-  const game = newGame(7);
-  const { world, renderer, camera } = game;
-  const al = game.systems.alignment, ring = al.ring();
-  const site = world.sites.rivalTemple;
-  camera.centerOn(site.x, site.y, world.heightAt(site.x, site.y));
-  for (let i = 0; i < 400 && !game.state.won; i++) act(game, 'player', 1, ring.x, ring.y);
-  run(game, 3);
-  renderer.render(); // the village system sets building sprites while drawing
-  const T = world.query({ kind: 'building', x: site.x + 0.5, y: site.y + 0.5, r: 4 }).find((e) => e.type === 'temple');
-  const H = world.query({ kind: 'building' }).find((e) => e.type === 'house' && e.sprite);
-  /** Opaque building-sprite pixels inside rect { x, y, w, h } (view px), placed as the draw list blits them. */
-  const coveredIn = (rect) => {
-    let n = 0;
-    for (const e of world.query({ kind: 'building' })) {
-      const s = e.sprite;
-      if (!s?.data) continue;
-      const p = worldToScreen(e.x, e.y, e.z ?? 0);
-      const vx = Math.round(p.sx - Math.round(camera.x)), vy = Math.round(p.sy - Math.round(camera.y)), dir = e.flipX ? -1 : 1;
-      for (let r = 0; r < s.h; r++) for (let c = 0; c < s.w; c++) {
-        if (!s.data[r * s.w + c]) continue;
-        const X = vx + dir * (c - s.ax), Y = vy - s.ay + r;
-        if (X >= rect.x && X < rect.x + rect.w && Y >= rect.y && Y < rect.y + rect.h) n++;
-      }
-    }
-    return n;
-  };
-  check(T?.sprite && H?.sprite && T.sprite.w > 8 && H.sprite.w > 8, `real painters registered: temple ${T?.sprite?.w}x${T?.sprite?.h}, house ${H?.sprite?.w}x${H?.sprite?.h} (not the 8x8 placeholder)`);
-  const tp = toViewPx(game, T);
-  const oldRect = { x: tp.vx - (BAR_SIZE.w >> 1), y: tp.vy - T.sprite.ay - BAR_SIZE.h - 2, w: BAR_SIZE.w, h: BAR_SIZE.h };
-  const planted = world.spawn('building', { type: 'house', owner: 'player', x: T.x - 1.5, y: T.y - 0.6, z: T.z + 1, sprite: H.sprite });
-  const before = coveredIn(oldRect);
-  check(before > 0, `test setup: the planted roof covers ${before} px of the bar's unlifted spot above the temple`);
-  renderer.render();
-  const bar = al.bar();
-  const covered = bar ? coveredIn(bar) : -1;
-  check(game.state.won && bar && covered === 0 && bar.y < oldRect.y, `converted: the bar covers no building pixel (${covered} covered, top ${bar?.y}, unlifted ${oldRect.y})`);
-  planted.flipX = true;
-  renderer.render();
-  const barF = al.bar();
-  const coveredF = barF ? coveredIn(barF) : -1;
-  check(barF && coveredF === 0, `mirrored roof (flipX): the bar covers no building pixel (${coveredF} covered, top ${barF?.y})`);
-}
-function toViewPx(game, e) {
-  const p = worldToScreen(e.x, e.y, Number.isFinite(e.z) ? e.z : game.world.heightAt(e.x, e.y));
-  return { vx: Math.round(p.sx - Math.round(game.camera.x)), vy: Math.round(p.sy - Math.round(game.camera.y)) };
-}
-
 // ---------------------------------------------------------------- 9. ring drawing
 {
   const game = newGame(12);

@@ -54,7 +54,6 @@ const STATS_EVERY = 0.25; // sim seconds between counts of the village (it walks
 const LOOK_DELAY = 0.7; // sim seconds the hand rests on something before its tip shows
 const BANNER_TIME = 5; // sim seconds a banner stays up
 const READ_TIME = 14; // sim seconds an advisor's line stays open before it folds into the face
-const HIGH = 0.66; // the brain's "high" need
 
 const MIRACLE_TIP = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, [m.name, m.blurb]]));
 /** What the people ask for, in their words, and the building a click takes in hand when they name none. */
@@ -117,10 +116,9 @@ export function create(game) {
       lean: Number.isFinite(s.lean) ? s.lean : (brain?.alignmentLean?.() ?? 0),
     };
   }
+  /** It looks after itself, so only real trouble is worth a badge. */
   function mood(info) {
     if (info.weak) return { mood: 'Weak with hunger', urgent: true, need: 'hunger' };
-    const n = info.needs, top = P.NEEDS.reduce((a, b) => ((n[b] ?? 0) > (n[a] ?? 0) ? b : a));
-    if ((n[top] ?? 0) >= HIGH) return { mood: { hunger: 'Hungry', fatigue: 'Tired', boredom: 'Bored' }[top], urgent: true, need: top };
     if (String(st.creatureThought?.key).startsWith('sleep')) return { mood: 'Asleep', urgent: false };
     return { mood: 'Content', urgent: false };
   }
