@@ -95,8 +95,10 @@ export default async function ui(t, game) {
   t.input.down(0); t.step(1 / 30);
   t.assert(systems.hand.state.heldId === null, 'a press there grabs nothing');
   t.input.up(0);
-  t.step(1.5); // the card took the click: let the view settle at home, then put the rock back under the card
+  t.step(1.5); // the card took the click: let the view settle at home, then look at the rock
   st.uiCapture = false;
+  camera.centerOn(rock.x, rock.y, rock.z);
+  t.step(1 / 30);
   const again = camera.worldToView(rock.x, rock.y, rock.z);
   t.input.move(again.sx, again.sy - (rock.sprite.ay >> 1));
   t.step(1 / 30);

@@ -525,7 +525,8 @@ export function create(game) {
         if (tether && od > R) { ox *= R / od; oy *= R / od; }
         const tx = Math.floor(cx + ox), ty = Math.floor(cy + oy);
         const g = paths.goalNear(f, tx + 0.5, ty + 0.5, 1.5);
-        if (g >= 0 && !(toll?.[g] >= T.toll.building)) { goal = g; break; }
+        // not one just over a cliff, with a long way round to it
+        if (g >= 0 && !(toll?.[g] >= T.toll.building) && (farFromHome() || f.dist[g] <= R * 2)) { goal = g; break; }
       }
     }
     act.path = paths.pathTo(f, goal) ?? [];
