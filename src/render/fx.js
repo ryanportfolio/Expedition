@@ -23,6 +23,11 @@
 // option replaced between ticks (fire.js sets `light`) redraws; mutating an option array in place
 // would not, and nothing does.
 //
+// Two savings on top of that. The first composite of a frame notes the runs of pixels it touched, and
+// later ones visit only those. And with `stagger` on (the real-time loop, which draws several frames a
+// tick) a tick that only moved the effects on redraws the front layer at once and the back layer one
+// frame later, so the two costs never fall in the frame that also ran the tick.
+//
 // Glow: installGlow() puts a faster Painter.glow on pixelfx, with the same output (src/render/glow.js).
 import { createFrame, clearFrame, createFx } from 'pixelfx';
 import { worldToScreen } from '../world/iso.js';
@@ -34,10 +39,26 @@ installGlow();
  * In-place composite of frame f over the view: out is the view's byte view, bg its Uint32Array over
  * the same memory. Byte-identical to pixelfx composite(f, out, bg) with lightK 1; untouched pixels
  * (color alpha 0 and no light) keep their background color, with alpha forced to 255 as pixelfx does.
+ * `note` (an empty array) receives the runs [from, to) of touched pixels.
  */
-export function compositeOver(f, out, bg) {
+export function compositeOver(f, out, bg, note = null) {
   const n = f.w * f.h, C = f.color, L = f.light;
-  for (let i = 0; i < n; i++) {
+  if (note) {
+    let open = -1;
+    for (let i = 0; i < n; i++) {
+      if (C[i] >>> 24 || L[i] & 0xffffff) { if (open < 0) open = i; }
+      else if (open >= 0) { note.push(open, i); open = -1; }
+    }
+    if (open >= 0) note.push(open, n);
+    return compositeRuns(f, out, bg, note);
+  }
+  return compositeRuns(f, out, bg, [0, n]);
+}
+
+/** compositeOver for the pixels in `runs` only. */
+function compositeRuns(f, out, bg, runs) {
+  const C = f.color, L = f.light;
+  for (let r = 0; r < runs.length; r += 2) for (let i = runs[r], end = runs[r + 1]; i < end; i++) {
     const c = C[i], l = L[i] & 0xffffff, ca = c >>> 24;
     if (l === 0) {
       if (ca === 0) {
@@ -63,32 +84,41 @@ export function compositeOver(f, out, bg) {
   return out;
 }
 
+const SAME = 0, TIME = 1, NEW = 2;
+
 export function createFxLayer() {
   const live = [];
   let nextId = 1;
   // per layer: the frame and the signature of what is drawn in it
   const layers = {};
 
-  /** Writes the signature of the current draw into sig; returns true when it equals what was there. */
+  /** Writes the signature of the current draw into sig; returns SAME when it equals what was there, TIME
+   * when only effects moved on or were changed, NEW when the view or the set of effects did. */
   function signature(sig, view, camX, camY) {
-    let i = 0, same = true;
+    let i = 0, same = true, set = true;
     const put = (v) => {
       if (same && (i >= sig.length || !Object.is(sig[i], v))) same = false;
       sig[i++] = v;
     };
-    put(view.w); put(view.h); put(camX); put(camY); put(live.length);
+    const putSet = (v) => {
+      if (set && (i >= sig.length || !Object.is(sig[i], v))) set = false;
+      put(v);
+    };
+    putSet(view.w); putSet(view.h); putSet(camX); putSet(camY); putSet(live.length);
     for (const h of live) {
       const o = h.fx.options;
-      put(h); put(h.fx.t);
+      putSet(h); put(h.fx.t);
       for (const k in o) { put(k); put(o[k]); }
     }
     if (i !== sig.length) same = false;
     sig.length = i;
-    return same;
+    return same ? SAME : set ? TIME : NEW;
   }
 
   const fx = {
     live,
+    /** Let the back layer lag one frame behind a tick (see the header). */
+    stagger: false,
     /** spawn(fxModule, { x, y, z, ...pixelfx options }) -> handle { id, fx, x, y, z, move, stop, done }. */
     spawn(mod, { x = 0, y = 0, z = 0, ...opts } = {}) {
       const inst = createFx(mod, opts);
@@ -110,7 +140,7 @@ export function createFxLayer() {
     /** Composite one layer ('back' or 'front') of every live effect over the view buffer. */
     draw(view, camX, camY, layer) {
       if (!live.length) return;
-      const L = (layers[layer] ??= { frame: null, sig: [] });
+      const L = (layers[layer] ??= { frame: null, sig: [], runs: [], late: false });
       for (const h of live) {
         const p = worldToScreen(h.x, h.y, h.z);
         h.fx.options.x = Math.round(p.sx);
@@ -121,12 +151,18 @@ export function createFxLayer() {
         frame = L.frame = createFrame(view.w, view.h);
         L.sig.length = 0;
       }
-      if (!signature(L.sig, view, camX, camY)) {
+      const change = signature(L.sig, view, camX, camY);
+      if (change === TIME && fx.stagger && layer === 'back' && !L.late) L.late = true; // next frame
+      else if (change !== SAME || L.late) {
+        L.late = false;
         frame.ox = camX; frame.oy = camY;
         clearFrame(frame);
         for (const h of live) h.fx.draw(frame, layer);
+        L.runs.length = 0;
+        compositeOver(frame, view.bytes, view.data, L.runs);
+        return;
       }
-      compositeOver(frame, view.bytes, view.data);
+      compositeRuns(frame, view.bytes, view.data, L.runs);
     },
   };
   return fx;

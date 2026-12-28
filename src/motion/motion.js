@@ -71,6 +71,7 @@ export function createMotion(game) {
       motion.enabled = on;
       world.moved = on ? moved : null;
       world.drawnAt = on ? pickAt : null;
+      game.fx.stagger = on;
       reset();
     },
 
