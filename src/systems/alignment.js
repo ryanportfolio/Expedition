@@ -292,12 +292,12 @@ export function create(game) {
       if (st.belief !== b) st.belief = b; // a corrupt value, read as a number
       mix(); // repairs a corrupt beliefMix
       if (b >= 1 && ring()) { convert(); return; } // belief written to state directly
-      let afraid = 0;
-      for (const o of Object.values(tired)) if (o.side === 'scare' && o.n > afraid) afraid = o.n;
+      let afraid = 0, stirred = 0;
+      for (const o of Object.values(tired)) { if (o.side === 'scare' && o.n > afraid) afraid = o.n; if (o.n > stirred) stirred = o.n; }
       const town = game.systems.village?.ready ? st.town : null;
       // Against the best their town has been: burning it down is feared, not admired.
       if (town) finest = Math.max(finest, town.rivalSplendour ?? 0);
-      const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) * (1 - tuning.fearDims * Math.min(1, afraid / tuning.fearFull)) : 0;
+      const pull = town && ring() ? splendourPull(town.splendour, finest, tuning) * (1 - tuning.fearDims * Math.min(1, afraid / tuning.fearFull)) * (1 + tuning.calm * Math.max(0, 1 - stirred * 2)) : 0;
       if (pull > 0) gain(pull * dt, 'impress'); // what is won stays won
     },
 

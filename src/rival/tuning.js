@@ -36,6 +36,10 @@ export const RIVAL = {
     holds: 9, slip: 13, // s it can keep the dome up; s it is spent when that ran out
     recover: [21, 28], // s it is spent after a catch
     share: 0.35, // what a caught miracle still counts for
+    refund: 0.3, // of its worship comes back
+    nerve: 25, // worship: until it has caught one, it dares only miracles cheaper than this
+    first: 36, // s it is spent after the first catch of a game
+    slow: [0.22, 0.55], // speed of time at the catch, and for how many s
   },
   // ---- its answers (answer.js)
   answer: {

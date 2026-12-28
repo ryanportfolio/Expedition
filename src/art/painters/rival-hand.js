@@ -201,6 +201,13 @@ function drooping(pose, f) {
   limb(s, 21, 18 + w, 8.6, 31, 17 + w, 8.2);
   finger(s, [[36, 21 + w], [40, 28 + w], [39, 40]], 3.5, -0.2); finger(s, [[31, 23 + w], [34, 31 + w], [32, 42 + w]], 3.5, 0.2); finger(s, [[26, 24 + w], [27, 31 + w], [25, 38 + w]], 3.4, 0.5);
   ring(s, 33, 32 + w);
+  // its tongue hangs out between thumb and palm
+  const M = (k) => idx('rose', k), long = 15 + w * 3;
+  ellipse(s, 13, 21 + w, 5, 2, INK, INK);
+  for (let y = 0; y <= long; y++) {
+    const half = y > long - 2 ? 1 : y > long - 4 ? 2 : 3, X = 13 - (y > 5 ? 1 : 0) - (y > 11 ? 1 : 0);
+    for (let x = -half - 1; x <= half + 1; x++) px(s, X + x, 21 + w + y, Math.abs(x) > half || y === long ? INK : x === 0 && y > 1 && y < long - 3 ? M(4) : x < -1 ? M(7) : M(6));
+  }
   seams(s, 20, 14 + w, 1, 0.1, 5);
   return s;
 }

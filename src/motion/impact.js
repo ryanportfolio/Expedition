@@ -162,6 +162,7 @@ export function createImpact(game, { particles }) {
     if (game.motion.enabled && v) soul(v, v.sinking || wet(v.x, v.y) ? 0.9 : 1.3);
   });
 
+  let drag = 0, dragPace = 1; // real seconds for which time runs slowly, and how slowly
   /** Time holds its breath and the ground shakes. */
   function heavy(x, y, z, power) {
     if (calm() || !motes()?.seen(x, y, z, 0)) return;
@@ -174,9 +175,12 @@ export function createImpact(game, { particles }) {
   }
 
   return {
-    clear() { trails = new Map(); tumbles = new Map(); scars = []; rings = []; souls = []; sunk = []; pause = 0; },
-    /** How fast time runs this frame: 0.04 during the blink after a heavy blow, else 1. */
-    pace(dt) { if (pause <= 0) return 1; pause -= dt; return 0.04; },
+    clear() { trails = new Map(); tumbles = new Map(); scars = []; rings = []; souls = []; sunk = []; pause = drag = 0; },
+    /** How fast time runs this frame: 0.04 during the blink after a heavy blow, less than 1 while it drags (slow), else 1. */
+    pace(dt) { if (pause > 0) { pause -= dt; return 0.04; } if (drag > 0) { drag -= dt; return dragPace; } return 1; },
+    /** Lets time run at `share` of its speed for `seconds`: for something at (x, y, z) that must not be missed.
+     * The sim's ticks are the same ones, only later. */
+    slow(share, seconds, x, y, z) { if (calm() || !motes()?.seen(x, y, z, 0)) return; dragPace = share; drag = seconds; },
     get souls() { return souls; }, get scars() { return scars; }, get rings() { return rings; },
     tumbling: (e) => tumbles.has(e),
 

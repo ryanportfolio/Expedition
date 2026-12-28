@@ -7,7 +7,7 @@
 //
 // API: parry(miracle, x, y, mighty): did it catch that one? visit(id) sends it over now (hello, sack, tile, sheep, tempt, cloud, dark, frogs, bolt, gift, or its
 // own choice), answerWith('storm' | 'basket' | 'dare'), state (read only), snuffed(x, y): has it put the lights out there, badge(): what the marker
-// at the view's edge shows, focus(): where it is.
+// at the view's edge shows, focus(): where its mischief is.
 import { createGod } from '../rival/god.js';
 import { createRivalDraw } from '../rival/draw.js';
 
@@ -26,15 +26,27 @@ export function create(game) {
     get state() { return god.state; },
     save: god.save,
     load: god.load,
-    /** Where its mischief is now, for the marker: its storm, those it is leading off, or itself; else null. */
+    /** Where its mischief is now, for the marker and the view that follows it, as drawn between two ticks: the
+     * storm, those a hamper leads off (the one farthest behind, whom the player can still catch), the middle of
+     * the rope, the hamper, or the glove itself, also while it falls; else null. */
     focus() {
-      const s = god.state;
-      if (s.storm) return { x: s.storm.x, y: s.storm.y, z: game.world.heightAt(s.storm.x, s.storm.y) + 6 };
-      const v = s.leavers ? game.world.get(s.leavers.ids[0]) : null;
-      if (v) return { x: v.x, y: v.y, z: v.z };
-      if (!LOUD.has(s.mode) || s.told[0] === -1) return null;
+      const s = god.state, m = game.motion?.enabled ? game.motion : null, k = m ? m.alpha : 1, { world } = game;
+      const drawn = (e) => { const p = m ? m.at(e) : e; return { x: p.x, y: p.y, z: p.z ?? world.heightAt(p.x, p.y) }; };
+      const q = s.storm;
+      if (q) { const x = q.px + (q.x - q.px) * k, y = q.py + (q.y - q.py) * k; return { x, y, z: world.heightAt(x, y) + 5 }; }
+      if (s.leavers) {
+        const h = world.sites.village;
+        let last = null, bd = Infinity;
+        for (const id of s.leavers.ids) { const v = world.get(id), d = v ? Math.hypot(v.x - h.x, v.y - h.y) : Infinity; if (d < bd) { bd = d; last = v; } }
+        if (last) return drawn(last);
+      }
+      const falling = (s.mode === 'stun' || s.mode === 'shy') && s.rude, brews = s.mode === 'home' && s.job?.k === 'brew';
+      if (!brews && !falling && (!LOUD.has(s.mode) || s.told[0] === -1)) return null;
       if (s.mode === 'leave' && s.loot === null) return null;
-      return { x: s.x, y: s.y, z: s.z };
+      const g = { x: s.px + (s.x - s.px) * k, y: s.py + (s.y - s.py) * k, z: s.pz + (s.z - s.pz) * k };
+      const rope = s.rope === null ? null : world.get(s.rope), hamper = s.basket === null ? null : world.get(s.basket);
+      if (rope) { const p = drawn(rope); return { x: (g.x + p.x) / 2, y: (g.y + p.y) / 2, z: (g.z + p.z) / 2 }; }
+      return hamper ? drawn(hamper) : g;
     },
   };
 }

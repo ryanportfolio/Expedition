@@ -173,6 +173,7 @@ section('event map', () => {
       .map(([what, sound]) => ['rival-act', { x: 6, y: 6, what }, [sound]]),
     ['rival-act', { x: 6, y: 6, what: 'nonsense' }, []],
     ['miracle-caught', { x: 6, y: 6, miracle: 'rain' }, ['miracle-rain', 'rival-snap']],
+    ['worship-back', { x: 6, y: 6, amount: 6 }, ['belief-hearts']],
     ['belief-lost', { x: 6, y: 6, amount: 0.02 }, ['tale-done']],
     ['act', { actor: 'player', verb: 'throw' }, []],
   ];
