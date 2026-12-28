@@ -9,6 +9,8 @@
 // lastReason), validate(kind, tx, ty[, owner]) -> { ok, reason }, stats().
 import { createVillageSim } from '../village/sim.js';
 import { createSigns } from '../village/signs.js';
+import { createMarvels } from '../village/marvels.js';
+import { godLook } from '../village/wonder.js';
 import { isDark, isLate, pick } from '../village/day.js';
 import { KINDS } from '../village/config.js';
 import { getSprite } from '../art/registry.js';
@@ -24,7 +26,6 @@ const SPRITE_PAD = 64;
 const riseOf = (b) => Math.min(2, Math.floor((3 * b.progress) / (KINDS[b.type]?.buildTime || 1)));
 /** How much of its wood and ore a blueprint has, 0 to 3, for the pile on its plot. */
 const fedOf = (b) => { const need = b.woodCost + b.oreCost; return need > 0 ? Math.ceil((3 * (b.woodHave + b.oreHave)) / need) : 0; };
-/** What the player's statues show: a kind god, a cruel one, or one not sure yet. */
 /** A building of a village won over keeps its shape and takes the player's colours: roof, cloth and flags. */
 const TURNS = new Uint8Array(256).map((_, i) => i);
 for (const [from, to] of [['copper', 'tile'], ['cloth-rival', 'cloth-player']]) for (let s = 0; s < 8; s++) TURNS[idx(from, s)] = idx(to, s);
@@ -34,7 +35,6 @@ function inOurColours(s) {
   if (!t) turned.set(s, (t = { ...s, data: s.data.map((v) => TURNS[v]) }));
   return t;
 }
-const godLook = (a) => (a > 0.25 ? 'kind' : a < -0.25 ? 'cruel' : 'calm');
 
 /** A home's sprite with nobody up: its panes in plain dark glass, which lamplight does not touch. */
 const GLASS = idx('glass', 0), PANE = idx('ink', 0);
@@ -45,9 +45,25 @@ function darkened(s) {
   return d;
 }
 
+/** A building by moonlight: its upper edges catch the light, so one roof stands out from the next. */
+const mooned = new WeakMap(), FIRE = idx('fire', 0);
+function moonlit(s) {
+  let m = mooned.get(s);
+  if (m) return m;
+  const { w, data } = s, out = data.slice(), dark = (i) => i < 0 || !data[i] || data[i] <= SHADES; // nothing there, or outline ink
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    if (!v || v <= SHADES || (v >= GLASS && v < GLASS + SHADES) || (v >= FIRE && v < FIRE + SHADES)) continue; // what glows by itself needs no moon
+    const lift = dark(i - w) ? 3 : dark(i - 2 * w) || dark(i - 1) ? 2 : 0;
+    if (lift) out[i] = v - ((v - 1) % SHADES) + Math.min(SHADES - 1, ((v - 1) % SHADES) + lift);
+  }
+  mooned.set(s, (m = { ...s, data: out }));
+  return m;
+}
+
 export function create(game) {
   const sim = createVillageSim(game);
-  const signs = createSigns(game, sim);
+  const signs = createSigns(game, sim), marvels = createMarvels(game, sim);
   const picked = new WeakMap(), worn = new WeakMap();
   // Streets lie on the ground: after the land, under everything that stands on it.
   game.renderer?.addTerrainPass((ctx) => { if (sim.ready) sim.streets.draw(ctx, sim.time); });
@@ -116,6 +132,8 @@ export function create(game) {
           if (e.stage === 'building') opts.rise = riseOf(e);
           if (e.stage === 'blueprint') opts.fed = fedOf(e);
           if (e.type === 'statue' && opts.owner === 'player') opts.mood = godLook(game.state.alignment ?? 0);
+          if (e.type === 'wonder') { opts.mood = e.god; opts.rise = e.rise ?? 0; }
+          if (e.stage === 'done' && (e.type === 'wonder' || e.type === 'windmill' || e.type === 'bathhouse')) opts.bare = true; // what moves is drawn apart (marvels.js)
           if (e.type === 'mine') opts.empty = !(e.ore >= 1); // a worked-out mine is boarded up
           if (e.type === 'field') {
             opts.growth = Math.floor(e.growth * 4) / 4;
@@ -126,10 +144,11 @@ export function create(game) {
           }
           // The windows light up as people come home, and some go out late at night.
           e.dark = night && e.stage === 'done' && (e.type === 'house' || e.type === 'villa') && (!(e.indoors > 0) || (late && pick(e.id, today) < 0.4));
-          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}`)) continue;
+          if (same(e, `${e.type}|${opts.owner}|${opts.stage}|${opts.growth}|${opts.empty}|${opts.look}|${opts.rise}|${opts.fed}|${opts.mood}|${opts.hurt}|${opts.ruin}|${e.dark}|${e.flagged ?? 0}|${night}`)) continue;
           e.sprite = getSprite(e.type, opts);
           if (e.flagged) e.sprite = inOurColours(e.sprite);
           if (e.dark) e.sprite = darkened(e.sprite);
+          if (night && e.stage === 'done' && e.type !== 'field') e.sprite = moonlit(e.sprite);
         } else if (e.kind === 'tree' && e.madeBy === 'village') {
           // Saplings grow (step 3): the sprite follows the growth stage the painter draws (quarters).
           // A plain number compare first: the island holds over a thousand trees, nearly all grown.
@@ -137,11 +156,13 @@ export function create(game) {
           if ((e.sprite && e.spriteGrowth === g) || !near(e)) continue;
           e.spriteGrowth = g;
           e.sprite = getSprite('tree', { species: e.species, growth: g, variant: e.id & 3 });
+        } else if (e.kind === 'decor') {
+          if (!e.sprite) e.sprite = getSprite(e.type, { look: e.look });
         } else if (e.madeBy === 'village' && !e.sprite) {
           e.sprite = getSprite(e.kind);
         }
       }
-      if (ctx?.list && ctx.toView) signs.draw(ctx); // last: it reads the sprites just picked
+      if (ctx?.list && ctx.toView) { marvels.draw(ctx); signs.draw(ctx); } // last: they read the sprites just picked
     },
   };
 }

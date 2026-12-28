@@ -173,11 +173,44 @@ export const KINDS = {
   garden: { fw: 2, fh: 2, cost: 150, ore: 60, buildTime: 14, cap: 0, splendour: 10, beauty: 2, name: 'Garden', blurb: 'Flowers and a fountain. Makes people smile.' },
   statue: { fw: 1, fh: 1, cost: 60, ore: 250, buildTime: 16, cap: 0, splendour: 15, beauty: 1, name: 'Statue', blurb: 'You, in stone. It changes as you do.' },
   shrine: { fw: 2, fh: 2, cost: 350, ore: 250, buildTime: 28, cap: 0, splendour: 28, beauty: 0, name: 'Shrine', blurb: 'Prayers count for more, and you can save more.' },
+  windmill: { fw: 2, fh: 2, cost: 450, ore: 120, buildTime: 30, cap: 0, splendour: 18, beauty: 0, reach: 6, name: 'Windmill', blurb: 'Fields near it give twice as much.' },
+  bathhouse: { fw: 3, fh: 3, cost: 500, ore: 300, buildTime: 36, cap: 0, splendour: 30, beauty: 1, name: 'Bathhouse', blurb: 'Hot water. Nobody has ever left it cross.' },
+  harbour: { fw: 2, fh: 2, cost: 500, ore: 100, buildTime: 30, cap: 0, splendour: 22, beauty: 0, name: 'Harbour', blurb: 'Goes on the shore. Boats bring odd things.' },
+  wonder: { fw: 5, fh: 5, cost: 3000, ore: 1000, buildTime: 1300, cap: 0, splendour: 150, beauty: 6, tab: 'wonder', name: 'Wonder', blurb: 'One for each island. It turns out like you.' },
+  // Trims (trims.js): set down by hand at once, for nothing, one tile each.
+  path: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Path', blurb: 'Hold and draw. Again to take it up.' },
+  flowers: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Flowers', blurb: 'For no reason at all.' },
+  hedge: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Hedge', blurb: 'Clipped. Mostly.' },
+  bench: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Bench', blurb: 'They will sit on it.' },
+  lamp: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Lamp', blurb: 'Lit every night.' },
+  tree: { fw: 1, fh: 1, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, tab: 'trim', name: 'Tree', blurb: 'Give it a minute.' },
   mine: { fw: 2, fh: 2, cost: 0, ore: 0, buildTime: 0, cap: 0, splendour: 0, beauty: 0, name: 'Mine', blurb: 'Ore comes out. Miners too, usually.' },
 };
 /** Kinds with beds, and kinds whose copies never bore anyone. */
 export const HOMES = Object.keys(KINDS).filter((k) => KINDS[k].cap > 0);
 export const DECOR = ['garden', 'statue'];
+/** Good neighbours: a home within NICE.reach tiles of one is a finer home (NICE.worth more splendour for each
+ * kind near it, up to NICE.most), and puts out flowers to show it. */
+export const NICE = { kinds: ['garden', 'statue', 'bathhouse', 'tavern', 'shrine'], reach: 5.5, worth: 3, most: 3 };
+
+export const WONDER = {
+  outside: 5, // tiles past the town's land it may stand
+  people: 40, // a smaller town than this has not the hands for it
+  belief: 0.14, // won in the other village the moment it is done
+  crew: 12, crewShare: 0.4, // people at most who build at it, and the share of adults that may
+  growth: 1.7, // how much faster fields grow under a kind one
+  cruelPrice: 0.5, calmPower: 0.5, // what a cruel miracle costs under a cruel one; worship a second from the third
+  stare: 9, // seconds between looks from across the bay
+};
+export const FESTIVAL = {
+  least: 80, // grain that starts one
+  long: [46, 78], // seconds it lasts, by the size of the gift
+  dusk: 7, hour: 0.13, // seconds the day takes to turn, and the hour it turns to
+  tables: 6, crowd: 90, eats: 0.9, keep: 14, // people at most, grain each eats a second, and grain a head the stores keep
+  mood: 0.03, births: 4, after: 90, // mood a second; how much more readily families start, and for how long after
+  stay: 0.4, visitSpeed: 1.9, // share of the visitors who stay; how fast they run over
+};
+export const BOATS = { outside: 11, /* tiles past the town's land a harbour may stand: the sea is where it is */ first: 14, every: [80, 120], sail: 9, dock: 9, sacks: 500, rate: 0.7, pilgrims: 70, party: 3 };
 /** Looks a kind comes in (buildings.js draws them): a new one takes the look its neighbours have least. */
 export const LOOK_COUNT = { house: { player: 7, rival: 4 }, villa: { player: 2, rival: 2 }, garden: { player: 2, rival: 2 } };
 
@@ -188,7 +221,7 @@ export function woodIn(t) {
   return Math.max(1, Math.round((VILLAGE.treeWood[t.species] ?? VILLAGE.treeWood.broad) * (t.growth ?? 1)));
 }
 
-export const PLACEABLE = ['house', 'villa', 'field', 'store', 'tavern', 'garden', 'statue', 'shrine'];
+export const PLACEABLE = ['house', 'villa', 'field', 'store', 'tavern', 'garden', 'statue', 'shrine', 'windmill', 'bathhouse', 'harbour', 'wonder', 'path', 'flowers', 'hedge', 'bench', 'lamp', 'tree'];
 export const JOBS = ['farmer', 'forester', 'miner', 'builder', 'worshipper', 'idle', 'child'];
 /** Resources a store holds, each up to VILLAGE.storeCap. */
 export const STOCK_KINDS = ['grain', 'wood', 'ore'];

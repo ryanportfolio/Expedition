@@ -1350,20 +1350,20 @@ function holdRamps(s) {
 function render(kind, model, opts) {
   const { fw, fh } = KINDS[kind];
   const stage = opts.stage;
-  const s0 = canvas(fw, fh);
+  const s0 = canvas(fw, fh, model.up);
   const ground = createSprite(s0.w, s0.h, s0.ax, s0.ay);
   const mass = createSprite(s0.w, s0.h, s0.ax, s0.ay);
   const g = ctx(mass);
   model.apron(ground, fw, fh);
   // Footings, half the walls, all the walls: then the roof goes on and it is done.
-  if (stage === 'building') { g.clip = Math.round((model.body[4] - 4) * [0.3, 0.65, 1][opts.rise]); g.jag = opts.rise < 2 ? 2 : 0; }
+  if (stage === 'building') { g.clip = model.top ? Math.round((model.top * (opts.rise + 0.7)) / 10) : Math.round((model.body[4] - 4) * [0.3, 0.65, 1][Math.min(2, opts.rise)]); g.jag = model.top ? 5 : opts.rise < 2 ? 2 : 0; }
   const shell = opts.ruin !== 'rubble';
   if (stage === 'wrecked') {
     const tall = model.body[4], stone = kind === 'temple';
     g.clip = shell ? Math.max(9, Math.round(tall * 0.62)) : stone ? 13 : 6;
     g.jag = shell ? 9 : stone ? 12 : 6;
   }
-  model.draw(g, { owner: opts.owner, char: stage === 'wrecked', empty: !!opts.empty });
+  model.draw(g, { owner: opts.owner, char: stage === 'wrecked', empty: !!opts.empty, bare: !!opts.bare });
 
   if (stage === 'blueprint') {
     const out = createSprite(s0.w, s0.h, s0.ax, s0.ay);
@@ -1383,7 +1383,8 @@ function render(kind, model, opts) {
   stamp(out, ground, 0, 0);
   stamp(out, outline(mass, INK, { grow: false }), 0, 0);
   const top = ctx(out);
-  if (stage === 'building') {
+  if (stage === 'building' && model.works) model.works(top, g.clip);
+  else if (stage === 'building') {
     scaffold(top, model.body, g.clip);
     lumber(top, model.body[0] + 0.15, model.body[3] + 0.32);
   }
@@ -1657,12 +1658,20 @@ function normalize(opts = {}) {
     empty: opts.empty ? true : undefined,
     hurt: opts.hurt === 1 || opts.hurt === 2 ? opts.hurt : 0,
     ruin: opts.ruin === 'rubble' ? 'rubble' : 'shell',
-    rise: Number.isInteger(opts.rise) ? Math.max(0, Math.min(2, opts.rise)) : 1,
+    rise: Number.isInteger(opts.rise) ? Math.max(0, Math.min(9, opts.rise)) : 1,
+    bare: opts.bare ? true : undefined,
     fed: Number.isInteger(opts.fed) ? Math.max(0, Math.min(3, opts.fed)) : 0,
     mood: FIGURES[opts.mood] ? opts.mood : 'calm',
     look: Number.isInteger(opts.look) ? Math.max(0, opts.look) : 0,
   };
 }
+
+/** What the painters of other files build with (marvels.js). */
+export const kit = {
+  C, P, hash, box, face, gableY, dome, crag, barrel, sack, basin, decal, cypress, shrub, lumber, hipX, mat, aprons, apron, context: ctx, GLASS, PANE, TALL,
+  /** The sprite of a building of `kind`, all stages, from `model(opts)`. */
+  building: (kind, model, opts) => { const o = normalize(opts); return render(kind, model(o), o); },
+};
 
 const building = (kind) => (opts) => {
   const o = normalize(opts);

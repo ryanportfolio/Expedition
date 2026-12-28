@@ -203,6 +203,8 @@ export function create(game) {
   return {
     tuning,
     state,
+    /** Belief won by something other than a deed there: `share` of the whole, `how` 'impress' or 'scare'. */
+    impress(share, how = 'impress') { const r = ring(); if (converted || !r || !(share > 0)) return; const was = known; gain(share, how); if (known > was) events.emit('belief-gain', { x: r.x, y: r.y, amount: known - was, how }); },
     ring,
     get converted() { return converted; },
     save: () => ({ display, lutTimer, converted, sweepT, bank, known, reached, finest }),

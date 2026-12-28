@@ -17,7 +17,7 @@
 // update(dt) touches only game state; draw(ctx) pushes the orb glows into the draw list and paints the
 // lightning flash over the view buffer (not when game.settings.effects is off or the system asks for
 // reduced motion).
-import { TUNING, MIRACLES } from '../miracles/tuning.js';
+import { TUNING, MIRACLES, MIRACLE_LIST } from '../miracles/tuning.js';
 import { createFire } from '../miracles/fire.js';
 import { createEffects } from '../miracles/effects.js';
 import { createOrbs } from '../miracles/orbs.js';
@@ -32,12 +32,16 @@ export function create(game) {
   const show = createShow(game, { isWet: effects.isWet });
   const fire = createFire(game, { isWet: effects.isWet, show });
 
+  const KIND = Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, m.kind]));
+  /** Worship a miracle costs now: a cruel god's wonder makes the cruel ones cheaper (src/village/wonder.js). */
+  const price = (m) => Math.round(TUNING.costs[m] * (game.systems.village?.sim?.wonders?.priceShare(KIND[m]) ?? 1));
+
   /** Casts `miracle` at (x, y). Pays its cost unless `free`; without enough power the cast fizzles
    * (a small puff, no effect) and returns false. `force` 0..1: how fast the orb was thrown; a hard throw
    * makes a bigger show and counts for a little more. Throws on an unknown miracle name. */
   function cast(miracle, x, y, { free = false, z, force = 0 } = {}) {
     if (!MIRACLES.includes(miracle)) throw new Error(`miracles.cast: unknown miracle "${miracle}"`);
-    const cost = TUNING.costs[miracle];
+    const cost = price(miracle);
     const power = Number.isFinite(game.state.power) ? game.state.power : 0;
     if (!free && power < cost) {
       effects.spawnFizzle(x, y, z ?? game.world.heightAt(x, y));
@@ -61,7 +65,8 @@ export function create(game) {
 
   return {
     cast,
-    costs: () => ({ ...TUNING.costs }),
+    costs: () => Object.fromEntries(MIRACLE_LIST.map((m) => [m.id, price(m.id)])),
+    price,
     ignite: (e, amount) => fire.ignite(e, amount),
     isRaining: (x, y) => effects.isWet(x, y),
     orbs,

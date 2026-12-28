@@ -78,7 +78,7 @@ export function createDrawList() {
     sort,
     draw(ctx) {
       sort();
-      const { buf, w, h, camX, camY, lut, tint } = ctx;
+      const { buf, w, h, camX, camY, lut, tint, folk } = ctx; // folk: people stand out a little after dark
       let from = null, to = null; // an item's own LUT and its colours in this light: neighbours often share it
       for (let i = 0; i < items.length; i++) {
         const it = items[i], x = it.x, y = it.y;
@@ -88,7 +88,7 @@ export function createDrawList() {
         if (!s) continue;
         const own = it.lut;
         if (own && own !== from) { from = own; to = tint?.(own) ?? own; }
-        blit(buf, w, h, s, vx, vy, own ? to : lut, !!it.flipX);
+        blit(buf, w, h, s, vx, vy, own ? to : folk && (it.copyOf ?? it).kind === 'villager' ? folk : lut, !!it.flipX);
       }
     },
   };

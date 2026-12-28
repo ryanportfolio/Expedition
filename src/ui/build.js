@@ -9,6 +9,8 @@ import { idx } from '../art/palette.js';
 import { KINDS, PLACEABLE } from '../village/config.js';
 import { col } from './draw.js';
 import { text, textWidth } from './theme.js';
+import { glow } from '../miracles/paint.js';
+import { godLook } from '../village/wonder.js';
 
 /** Tray order; the number keys pick them in this order. */
 export const BUILD_KINDS = Object.freeze([...PLACEABLE]);
@@ -18,6 +20,8 @@ export const BUILD_KEYS = Object.freeze(Object.fromEntries(BUILD_KINDS.slice(0, 
 export const costOf = (kind) => KINDS[kind]?.cost ?? 0;
 export const priceOf = (kind) => ({ wood: KINDS[kind]?.cost ?? 0, ore: KINDS[kind]?.ore ?? 0 });
 const WORDS = { house: ['Home', 'More beds, more people.'], field: ['Field', 'Grows the grain your people eat.'], store: ['Store', 'Keeps grain, wood and ore.'] };
+/** Set down at once and one after another while the button is held (src/village/trims.js). */
+export const isTrim = (kind) => KINDS[kind]?.tab === 'trim';
 export const nameOf = (kind) => KINDS[kind]?.name ?? WORDS[kind]?.[0] ?? kind;
 export const blurbOf = (kind) => KINDS[kind]?.blurb ?? WORDS[kind]?.[1] ?? '';
 
@@ -41,6 +45,9 @@ const REASON_TEXT = [
   [/^a rock/, 'a rock is in the way'],
   [/^trees/, 'trees are in the way'],
   [/^outside the map/, 'off the island'],
+  [/^needs the shore/, 'put it by the sea'],
+  [/^one wonder/, 'one is enough'],
+  [/^needs a town/, 'your town is too small yet'],
 ];
 export function reasonText(reason) {
   if (!reason) return '';
@@ -55,8 +62,8 @@ const ghostCache = new Map();
 /** The building's finished player sprite recoloured into one ramp: green (heal) when ok, shades
  * lifted so the darkest outline still reads on dark ground; red when not, kept to the fire ramp's
  * low shades (its high shades turn orange and yellow). */
-function tinted(kind, ok) {
-  const src = getSprite(kind, { owner: 'player', stage: 'done' });
+function tinted(kind, ok, mood) {
+  const src = getSprite(kind, { owner: 'player', stage: 'done', ...(mood && (kind === 'wonder' || kind === 'statue') ? { mood } : null) });
   const key = `${kind}|${ok}`;
   const hit = ghostCache.get(key);
   if (hit && hit.src === src) return hit.sprite;
@@ -71,6 +78,20 @@ function tinted(kind, ok) {
   const sprite = { w: src.w, h: src.h, ax: src.ax, ay: src.ay, data };
   ghostCache.set(key, { src, sprite });
   return sprite;
+}
+
+/** A building the plan would help, or that would help it: it glows, and light runs to it from the plan. */
+function touched(ctx, b, fp, heightAt) {
+  const t = ctx.game.clock.time, k = 0.75 + 0.25 * Math.sin(t * 4), gold = col(ctx, 'fire', 6), pale = col(ctx, 'fire', 7), { buf, w, h } = ctx;
+  const dot = (x, y, c) => { if (x >= 0 && y >= 0 && x < w && y < h) buf[y * w + x] = c; };
+  const p = ctx.toView(b.x, b.y, b.z ?? heightAt(b.x, b.y)), q = ctx.toView(fp.cx, fp.cy, heightAt(fp.cx, fp.cy));
+  glow(ctx, p.vx, p.vy - (b.type === 'field' ? 0 : 8), b.fw * 15, b.fw * 10, (120 * k) | 0, (84 * k) | 0, (20 * k) | 0);
+  const c = [[b.tx, b.ty], [b.tx + b.fw, b.ty], [b.tx + b.fw, b.ty + b.fh], [b.tx, b.ty + b.fh]];
+  for (let e = 0; e < 4; e++) for (let i = 0, n = 24 * Math.max(b.fw, b.fh); i <= n; i++) {
+    const x = c[e][0] + ((c[(e + 1) % 4][0] - c[e][0]) * i) / n, y = c[e][1] + ((c[(e + 1) % 4][1] - c[e][1]) * i) / n, v = ctx.toView(x, y, b.z ?? 0);
+    if ((i + Math.floor(t * 14)) % 8 < 5) dot(v.vx, v.vy, gold);
+  }
+  for (let i = 0; i < 5; i++) { const u = (t * 0.9 + i / 5) % 1, x = Math.round(q.vx + (p.vx - q.vx) * u), y = Math.round(q.vy + (p.vy - q.vy) * u - 14 * 4 * u * (1 - u)); dot(x, y, pale); dot(x + 1, y, gold); dot(x, y + 1, gold); }
 }
 
 /**
@@ -100,7 +121,8 @@ export function drawGhost(ctx, hover, heightAt) {
     }
   }
   // dithered sprite
-  const sprite = tinted(hover.kind, ok);
+  if (ok) for (const b of ctx.game?.systems?.village?.sim?.touches?.(hover.kind, fp.ox, fp.oy) ?? []) touched(ctx, b, fp, heightAt);
+  const sprite = tinted(hover.kind, ok, godLook(ctx.game?.state?.alignment ?? 0));
   const at = ctx.toView(fp.cx, fp.cy, heightAt(fp.cx, fp.cy));
   const x0 = at.vx - sprite.ax, y0 = at.vy - sprite.ay;
   let drawn = 0;

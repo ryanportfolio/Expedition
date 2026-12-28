@@ -16,14 +16,14 @@ const listen = (game, ...types) => { const out = []; for (const t of types) game
 const act = (game, weight, n = 1) => { const r = game.systems.alignment.ring(); for (let i = 0; i < n; i++) game.events.emit('act', { actor: 'player', verb: 'cast', target: 'x', weight, x: r.x, y: r.y }); };
 
 // ---- what each kind says about itself
-for (const k of PLACEABLE) {
+for (const k of PLACEABLE.filter((o) => KINDS[o].tab !== 'trim')) {
   const d = KINDS[k];
   check(d.fw > 0 && d.fh > 0 && d.cost > 0 && d.ore >= 0 && d.buildTime > 0 && d.name && d.blurb && d.splendour > 0, `${k} has a size, a price, a name, a line and a worth`);
 }
 check(PLACEABLE.filter((k) => KINDS[k].ore > 0).length >= 5, 'five kinds or more cost ore as well as wood');
 
 // ---- each new kind goes up by itself from the store, wood and ore both paid
-for (const kind of ['villa', 'tavern', 'garden', 'statue', 'shrine']) {
+for (const kind of ['villa', 'tavern', 'garden', 'statue', 'shrine', 'windmill', 'bathhouse']) {
   const game = newGame(3), st = store(game);
   st.wood = 2000; st.ore = 0;
   for (const m of buildings(game, 'player', 'mine')) m.ore = 0;
@@ -59,7 +59,7 @@ check(look({ done: of(fine) }).want === null, 'a content town asks for nothing')
 for (const [need, o, build] of [
   ['homes', { done: of({ ...fine, house: 2 }) }, 'house'],
   ['homes', { done: of({ ...fine, house: 7, tavern: 2, shrine: 2, garden: 5, field: 5 }), pop: 30, grain: 3000 }, 'villa'],
-  ['food', { done: of(fine), grain: 0 }, 'field'], ['food', { done: of({ ...fine, store: 0 }), grain: 0 }, 'store'],
+  ['food', { done: of({ ...fine, field: 2 }), grain: 0 }, 'field'], ['food', { done: of(fine), grain: 0 }, 'windmill'], ['food', { done: of({ ...fine, windmill: 1 }), grain: 0 }, 'field'], ['food', { done: of({ ...fine, store: 0 }), grain: 0 }, 'store'],
   ['fun', { done: of({ ...fine, house: 9, garden: 4 }), pop: 19, grain: 3000 }, 'tavern'],
   ['beauty', { done: of({ ...fine, garden: 0, statue: 0 }) }, 'garden'],
   ['faith', { done: of({ ...fine, house: 12, tavern: 2, garden: 5 }), pop: 30, grain: 3000 }, 'shrine'],
@@ -124,7 +124,7 @@ for (const [need, o, build] of [
 {
   // One who dies on the way does not keep the rest from arriving; cruelty sends them over cowed.
   const game = newGame(2), log = listen(game, 'migrants-leave', 'migrants-arrive');
-  act(game, -1, 4);
+  act(game, -1, Math.ceil(1 / game.systems.alignment.tuning.steps / game.systems.alignment.tuning.beliefGain));
   const g = villagers(game).filter((v) => v.migrant);
   check(log[0]?.how === 'fear' && g.length > 1, `fear sends a group too (${g.length})`);
   game.clock.run(300, game.tick);
@@ -135,7 +135,7 @@ for (const [need, o, build] of [
 {
   // Belief full: everyone left comes, both villages are the player's, the houses there stand empty.
   const game = newGame(4), log = listen(game, 'migrants-leave', 'migrants-arrive', 'village-converted');
-  act(game, 1, 28);
+  act(game, 1, Math.ceil(1 / game.systems.alignment.tuning.beliefGain) + 1);
   check(game.state.won && log.some((e) => e.type === 'village-converted') && villagers(game).every((v) => v.owner === 'player'), 'full belief wins the village');
   const all = villagers(game).length;
   for (let t = 0; t < 4 * MIN && villagers(game).some((v) => v.migrant); t++) game.tick(1 / 30);

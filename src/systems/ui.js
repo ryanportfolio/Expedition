@@ -46,7 +46,7 @@ import { icon, textWidth } from '../ui/theme.js';
 import { drawGesture, drawFlight, FLIGHT } from '../ui/show.js';
 import { drawThought } from '../ui/bubble.js';
 import { drawDebug, tableLines } from '../ui/debug.js';
-import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, drawGhost, reasonText } from '../ui/build.js';
+import { BUILD_KINDS, BUILD_KEYS, priceOf, nameOf, blurbOf, isTrim, drawGhost, reasonText } from '../ui/build.js';
 
 const BANDS = 16, BAND_TIME = 0.9; // layer px of the bands round a scene, and seconds they take to close in
 const NEWS_TIME = 5; // sim seconds a line about what happened stays up
@@ -410,6 +410,23 @@ export function create(game) {
     build.kind = null;
     return was != null;
   }
+  let brush = null; // drawing with a trim: { tx, ty, lay } the last tile, and whether paths are laid or taken up
+  /** While the button is held, a trim goes down on every new tile the pointer comes to. */
+  function paintTrims() {
+    if (!brush) return;
+    const p = input.pointer;
+    if (!(p.buttons & 1) || !isTrim(build.kind)) { brush = null; return; }
+    const tx = Math.floor(p.x), ty = Math.floor(p.y);
+    if (!p.hit || overPanel() || (tx === brush.tx && ty === brush.ty)) return;
+    // every tile on the way, one side at a time, so a quick hand still draws an unbroken path
+    const vs = village();
+    for (let n = 0; n < 60 && (brush.tx !== tx || brush.ty !== ty); n++) {
+      const dx = tx - brush.tx, dy = ty - brush.ty;
+      if (Math.abs(dx) >= Math.abs(dy)) brush.tx += Math.sign(dx); else brush.ty += Math.sign(dy);
+      if (build.kind === 'path' && vs.sim.streets.paved(brush.ty * game.world.w + brush.tx) === brush.lay) continue;
+      if (vs.validate(build.kind, brush.tx, brush.ty, 'player').ok) vs.placeBlueprint(build.kind, brush.tx, brush.ty, 'player');
+    }
+  }
   /** Tries to plan the picked kind at the tile under the pointer. Returns the building id or null. */
   function placeAtPointer() {
     const hover = hoverPlacement();
@@ -418,6 +435,10 @@ export function create(game) {
     const reason = id == null ? vs.lastReason ?? hover.reason : null;
     build.lastTry = { kind: hover.kind, tx: hover.tx, ty: hover.ty, ok: id != null, id, reason, at: time };
     if (id == null) return null; // the ghost under the pointer already says why
+    if (isTrim(hover.kind)) { // it stays in hand, and a held button draws a row of them
+      if (!brush) brush = { tx: hover.tx, ty: hover.ty, lay: hover.kind !== 'path' || vs.sim.streets.paved(hover.ty * game.world.w + hover.tx) };
+      return id;
+    }
     build.placed.push({ id, kind: hover.kind, tx: hover.tx, ty: hover.ty });
     if (!input.keys?.has?.('ShiftLeft') && !input.keys?.has?.('ShiftRight')) build.kind = null; // Shift keeps it in hand for a row of them
     statsAt = -1;
@@ -774,6 +795,7 @@ export function create(game) {
     update(dt) {
       resolveTitle();
       if (Number.isFinite(dt) && dt > 0) time += dt;
+      paintTrims();
       if (judge) {
         // null: it had done nothing yet to be praised or blamed for, and learned nothing
         const key = creatureSys()?.state?.().feedback?.judged;

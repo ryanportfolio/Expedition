@@ -31,6 +31,7 @@ const CLOUD = { field: [1500, 860], speed: [9, 2.2], shade: 0.17, shapes: [
   { at: [620, 470], rx: 200, ry: 66, lumps: [[-0.6, 0.15, 0.4], [-0.15, -0.1, 0.6], [0.4, 0.1, 0.58]] },
   { at: [1240, 560], rx: 140, ry: 50, lumps: [[-0.4, -0.05, 0.55], [0.35, 0.1, 0.6]] },
 ] };
+const NIGHT = { ground: [0.8, 0.84, 0.92], folk: [1.5, 1.42, 1.22] }; // light on the ground and on people in the dark, against everything else's
 const BRIGHT = 40; // where pools overlap they add up to at most this (one lamp's middle is LAMP * bands)
 
 const spans = new WeakMap(); // sprite -> Map(sun position -> Int16Array of [dy, x0, x1, ...])
@@ -92,6 +93,7 @@ export function createLight() {
   let edge = null, edgeIn = null; // the vignette of this view size, and the view buffer its factors were copied into
   const edges = new Map(); // `w,h` -> vignette, for the sizes the zoom steps go through
   let now = EVENING;
+  const grounds = new Map(), folks = new Map(); // the same for the ground and for people, set apart after dark
   const tinted = new Map(); // LUT -> the same LUT in the light of `now`
   let gloom = null; // [r, g, b] shares a miracle leaves of the daylight, or null
 
@@ -104,14 +106,14 @@ export function createLight() {
       const next = seconds === null ? EVENING : lightAt(seconds);
       if (next.step === now.step) return;
       now = next;
-      tinted.clear();
+      tinted.clear(); grounds.clear(); folks.clear();
     },
     get now() { return now; },
     /** Darkens the light for a while: a storm before a bolt (src/miracles/sky.js). null: clear sky. */
     weather(left) {
       if (left ? gloom && left.every((v, i) => v === gloom[i]) : !gloom) return;
       gloom = left ? [...left] : null;
-      tinted.clear();
+      tinted.clear(); grounds.clear(); folks.clear();
     },
     /** The colour of the light now, weather and all: [r, g, b] shares. */
     shade: () => (gloom ? now.tint.map((v, i) => v * gloom[i]) : now.tint),
@@ -131,6 +133,11 @@ export function createLight() {
       if (!out) tinted.set(lut, (out = tintLut(lut, gloom ? { ...now, tint: light.shade() } : now)));
       return out;
     },
+
+    /** The LUT the ground is drawn with. After dark it lies a little darker than what stands on it, and
+     * people a good deal lighter, so roofs and figures stay easy to tell apart. */
+    ground: (lut) => apart(grounds, lut, NIGHT.ground),
+    folk: (lut) => apart(folks, lut, NIGHT.folk),
 
     /** Shadows of the draw-list items that stand on the ground, and of `outside`: things past the view's
      * edge that are not drawn themselves. */
@@ -305,6 +312,13 @@ export function createLight() {
       edges.set(key, (edge = { at, k }));
     },
   };
+
+  function apart(kept, lut, by) {
+    if (!(now.lamps > 0.02) || !lut) return light.tint(lut);
+    let out = kept.get(lut);
+    if (!out) kept.set(lut, (out = tintLut(lut, { ...now, tint: light.shade().map((v, i) => v * (1 + (by[i] - 1) * now.lamps)) })));
+    return out;
+  }
 
   /** Calls run(from, to) for each row of view pixels in the shadow of `sprite` standing at p. */
   function rows({ w, h, camX, camY }, p, sprite, run) {

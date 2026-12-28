@@ -166,6 +166,7 @@ export function drawTray(c, r, slots, v, hot) {
     if (v.wants === k) icon(c, 'heart', s.x + s.w - 10, s.y + 3);
     rect(c, s.x + 1, s.y + 33, s.w - 2, 1, PAPER[4]);
     // red: planned now, it waits for the wood or ore
+    if (!wood && !ore) return; // free
     const parts = [['wood', wood, v.wood], ...(ore ? [['ore', ore, v.ore]] : [])];
     parts.forEach(([n, cost, have], j) => {
       const y = s.y + 36 + (parts.length > 1 ? j * 10 : 5);

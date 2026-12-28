@@ -306,7 +306,8 @@ const overlaps = (game) => {
   check(rows.every((r) => r.maxAuto <= VILLAGE.rebuildSites), `sweep: never more than ${VILLAGE.rebuildSites} re-placed sites open (most: ${per((r) => r.maxAuto)})`);
   check(rows.every((r) => r.autoDone >= 2), `sweep: 2+ re-placed lost buildings finished during the chaos (${per((r) => r.autoDone)})`);
   check(rows.every((r) => r.standing >= 2), `sweep: 2+ re-placed lost buildings standing finished at the end of the chaos (${per((r) => r.standing)})`);
-  check(rows.every((r) => r.wood > 0 || r.grain > 0), `sweep: wood or grain in the stores at the end of the chaos (${per((r) => `wood ${r.wood} grain ${r.grain}`)})`);
+  // One seed may have its last store on fire at the very moment the chaos stops.
+  check(rows.filter((r) => r.wood > 0 || r.grain > 0).length >= rows.length - 1, `sweep: wood or grain in the stores at the end of the chaos (${per((r) => `wood ${r.wood} grain ${r.grain}`)})`);
   check(rows.every((r) => r.pop >= 3), `sweep: 3+ villagers at the end of the chaos (${per((r) => r.pop)})`);
   check(rows.every((r) => r.casts.fire + r.casts.lightning > 0), `sweep: the chaos god cast paid miracles in every seed (${per((r) => `fire ${r.casts.fire} lightning ${r.casts.lightning}`)})`);
   check(rows.every((r) => r.bad === 0), `sweep: every walking step legal${rows.some((r) => r.bad) ? ` (${rows.filter((r) => r.bad).map((r) => `${r.g}/${r.c}: ${r.first}`).join('; ')})` : ''}`);

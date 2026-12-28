@@ -122,7 +122,7 @@ export function createScenery(game) {
     let s = buildings.length + moodStep('player') * 7919 + moodStep('rival') * 104729;
     for (const r of rocks) if (!r.held && !r.airborne) s = (s + hash32(Math.round(r.x * 8), Math.round(r.y * 8), 1)) | 0;
     for (const b of buildings) {
-      const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.type?.charCodeAt(0) ?? 0) * 4;
+      const kind = (isDone(b) ? 1 : 0) + (b.owner === 'rival' ? 2 : 0) + (b.nice ?? 0) * 1021 + (b.type?.charCodeAt(0) ?? 0) * 4;
       s = (Math.imul(s, 31) + hash32(b.id, Math.round(b.x * 2) * 1024 + Math.round(b.y * 2), kind)) | 0;
     }
     return s;
@@ -237,7 +237,8 @@ export function createScenery(game) {
   function dressHouse(world, b, seed) {
     const rival = b.owner === 'rival' ? { owner: 'rival' } : null;
     // A happy home puts out more flowers and pots than a glum one.
-    let left = 1 + moodStep(b.owner) + hash32(seed, 0, S_COUNT) % 2;
+    // One with something handsome near it (a garden, a statue, a bathhouse) more still.
+    let left = 1 + moodStep(b.owner) + (b.nice ?? 0) + hash32(seed, 0, S_COUNT) % 2;
     if (hash32(seed, 1, S_FENCE) % 3 === 0) {
       // A fenced front garden: two fence lengths along one side or round the front corner, flowers outside.
       const corner = hash32(seed, 2, S_FENCE) & 1, hue = hash32(seed, 3, S_FENCE) % 3;
@@ -330,7 +331,7 @@ export function createScenery(game) {
     /** The props standing now: draw items { x, y, z, id, sprite, flipX, casts } with their name, opts and axis. */
     items,
     /** Every lamp post: { x, y, z, h }, h px from the ground to its flame. Empty again after a change of map. */
-    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps()] : []),
+    lamps: () => (game.world.height === mapHeight ? [...lampList, ...wild.lamps(), ...(game.systems.village?.sim?.trims?.lamps() ?? [])] : []),
     wild, life, motes,
     /** Something heavy came by at (x, y) with speed (vx, vy): the loose props within r go flying. How many. */
     knock(x, y, r, vx, vy) {

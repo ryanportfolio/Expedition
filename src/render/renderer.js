@@ -81,7 +81,9 @@ export function createRenderer(game) {
         return ctx;
       }
       if (!terrainPasses[0]?.clears) view.data.fill(renderer.clearColor);
+      ctx.lut = light.ground(renderer.lut);
       for (const pass of terrainPasses) pass(ctx);
+      ctx.lut = light.tint(renderer.lut);
       list.clear();
       overlays.length = 0;
       for (const name of game.systemOrder) systems[name].draw(ctx);
@@ -97,6 +99,7 @@ export function createRenderer(game) {
       light.shadows(ctx, list.items, outside);
       light.pools(ctx, motion ? game.scenery.lamps() : []);
       fx.draw(view, camX, camY, 'back');
+      ctx.folk = light.folk(renderer.lut);
       list.draw(ctx);
       if (motion) light.clouds(ctx, motion.time);
       fx.draw(view, camX, camY, 'front');

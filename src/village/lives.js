@@ -106,7 +106,7 @@ export function createLives(game, S) {
 
   function findPlaces(vill) {
     const mine = S.own(vill.owner).filter((b) => standing(b) && b.tx !== undefined);
-    let key = mine.length;
+    let key = mine.length + (vill.owner === 'player' ? world.query({ kind: 'decor' }).reduce((n, e) => (n * 7 + (e.type === 'bench' && !e.held ? Math.floor(e.x * 4) + Math.floor(e.y * 4) * 997 : 0)) | 0, 0) : 0);
     for (const b of mine) key = (key * 31 + b.id) | 0;
     vill.shore ??= findShore(vill);
     if (vill.placesKey === key && (vill.hearth < 0 || open(vill.hearth % world.w, Math.floor(vill.hearth / world.w)))) return;
@@ -116,7 +116,9 @@ export function createLives(game, S) {
     for (const b of of('tavern')) frontSeats(b, vill.taverns);
     for (const b of of('garden')) frontSeats(b, vill.gardens, true);
     for (const b of [...of('statue'), ...of('shrine')]) frontSeats(b, vill.holy, true);
+    for (const b of of('bathhouse')) { frontSeats(b, vill.gardens, true); frontSeats(b, vill.taverns); }
     vill.gardenList = of('garden');
+    vill.benches = world.query({ kind: 'decor' }).filter((e) => e.type === 'bench' && !e.held && vill.owner === 'player' && open(Math.floor(e.x), Math.floor(e.y))).flatMap((e) => [-0.17, 0.17].map((d) => seat(e.x + d, e.y + 0.08, e.x + d, e.y + 2)));
     vill.hearth = S.campSite(vill);
     vill.ring = [];
     if (vill.hearth >= 0) {
@@ -372,6 +374,7 @@ export function createLives(game, S) {
 
   function evening(v, vill) {
     const r = rng.next(), late = S.day() > 0.1 && S.day() < 0.5;
+    if (vill.benches?.length && rng.next() < 0.22 && sit(v, vill.benches, 'sit', 14 + rng.next() * 12, rng.next() < 0.2 ? 'heart' : null)) return;
     if (r < 0.24 && sit(v, vill.taverns, vill.town.mood > 0.75 && rng.next() < 0.5 ? 'dance' : 'sip', 12 + rng.next() * 14, rng.next() < 0.4 ? 'note' : null)) return;
     if (r < 0.46 && sit(v, vill.ring, 'sit', 18 + rng.next() * 16, rng.next() < 0.3 ? 'note' : null)) return;
     if (r < 0.62 && sit(v, vill.gardens, rng.next() < 0.6 ? 'chat' : 'idle', 12 + rng.next() * 10, rng.next() < 0.2 ? 'heart' : null)) return;
@@ -431,6 +434,7 @@ export function createLives(game, S) {
       send(v, { tile: i, x, y, fx: x + 1, fy: y + (rng.next() < 0.5 ? 1 : -1), pose: 'sweep', t: 5 + rng.next() * 4 });
       return;
     }
+    if (vill.benches?.length && r > 0.9 && sit(v, vill.benches, 'sit', 9)) return;
     if (r < 0.46 && sit(v, vill.gardens, 'water', 4 + rng.next() * 3)) return;
     if (r < 0.62 && sit(v, vill.talks, 'chat', 6 + rng.next() * 6)) return;
     if (r < 0.7 && sit(v, vill.taverns, 'sip', 6 + rng.next() * 5)) return;
@@ -569,6 +573,10 @@ export function createLives(game, S) {
       }
       if (!v.task) vill.staking = null;
       return true;
+    }
+    if (t.kind === 'feast') { // at the festival until it ends (festival.js)
+      const s = t.seat, r = rng.next();
+      return send(v, { tile: s.tile, x: s.x, y: s.y, fx: s.fx, fy: s.fy, pose: s.pose === 'sip' ? (r < 0.7 ? 'sip' : 'chat') : r < 0.8 ? 'dance' : 'cheer', t: 4 + rng.next() * 5, sign: r < 0.12 ? 'heart' : r > 0.86 ? 'note' : null });
     }
     if (t.kind === 'party') {
       v.task = null;
@@ -712,7 +720,7 @@ export function createLives(game, S) {
   events.on('miracle-cast', ({ miracle, x, y } = {}) => { if (S.ready() && Number.isFinite(x)) rouse(x, y, 7, miracle === 'fire' || miracle === 'lightning' || miracle === 'meteor'); });
   events.on('building-complete', ({ buildingId, kind } = {}) => {
     const b = S.ready() ? world.get(buildingId) : null;
-    if (b?.tx !== undefined && ['tavern', 'villa', 'shrine', 'garden', 'statue'].includes(kind)) party(b);
+    if (b?.tx !== undefined && ['tavern', 'villa', 'shrine', 'garden', 'statue', 'windmill', 'bathhouse', 'harbour'].includes(kind)) party(b);
   });
   events.on('villager-died', ({ id } = {}) => { const v = S.ready() ? world.get(id) : null; if (v && !v.migrant) bury(v); });
   events.on('landed', ({ entityId, speed = 0, water } = {}) => {
@@ -722,7 +730,7 @@ export function createLives(game, S) {
   });
 
   return {
-    dayNumber: S.dayNumber, think, spare, play, sleep, leave, enter, fires, tend, greet, stake, child, growUp, duty, partOf, households,
+    dayNumber: S.dayNumber, give, think, spare, play, sleep, leave, enter, fires, tend, greet, stake, child, growUp, duty, partOf, households,
     clear() { coming = []; brigade.clear(); fireT = 0; },
     /** How the work people give themselves ends, by the name in v.work.do. */
     does: {
