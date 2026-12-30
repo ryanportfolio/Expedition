@@ -1,4 +1,4 @@
-// Browser check: build with Vite, serve the build, run one scenario in headed Chrome, save
+// Browser check: build with Vite, serve the build, run one scenario in the shared test Chrome, save
 // screenshots and result.json.
 //
 //   node scripts/browser-check.mjs --scenario <name> [--out <dir>] [--window <WxH>] [--seed <n>] [--timeout <s>]
@@ -12,14 +12,14 @@
 // hold more than 8 colours (blank-image guard).
 // Exit 0 only when the scenario finished, made at least one assert and took at least one screenshot,
 // every assert and pixel check passed and the page logged no page error or console error (round 46:
-// a scenario that asserted nothing and took no screenshot passed). Chrome and the server are closed
-// on every path.
+// a scenario that asserted nothing and took no screenshot passed). The page and the server are closed
+// on every path; the shared Chrome stays open for other sessions.
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { build } from 'vite';
 import { serveStatic } from './lib/static-server.mjs';
-import { launchPlacedChrome } from './lib/launch-chrome.mjs';
+import { connectSharedChrome } from './lib/shared-browser.mjs';
 
 function parseArgs(argv) {
   const o = { scenario: null, out: null, window: '1920x1080', seed: 1, timeout: 90 };
@@ -166,7 +166,6 @@ function decodePng(buf) {
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
-  if (!process.env.CHROME_PLACE) process.env.CHROME_PLACE = 'offscreen';
   const out = outDir(o);
   fs.mkdirSync(out, { recursive: true });
   for (const f of fs.readdirSync(out)) if (f.endsWith('.png') || f === 'result.json') fs.rmSync(path.join(out, f));
@@ -181,7 +180,7 @@ async function main() {
   try {
     await build({ root: process.cwd(), logLevel: 'warn', build: { outDir: buildDir, emptyOutDir: true } });
     server = await serveStatic(buildDir);
-    browser = await launchPlacedChrome({ args: ['--mute-audio'], purpose: `browser-check ${o.scenario}` });
+    browser = await connectSharedChrome({ purpose: `browser-check ${o.scenario}` });
     const context = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     page.on('console', (msg) => {

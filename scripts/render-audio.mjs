@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
-import { launchPlacedChrome } from './lib/launch-chrome.mjs';
+import { connectSharedChrome } from './lib/shared-browser.mjs';
 import { wavFile, readWav, measure, spectrogram } from './lib/wav.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : process.argv[i + 1]; };
@@ -133,7 +133,7 @@ async function inPage({ take, seed, mood, scene, clip }) {
 fs.mkdirSync(out, { recursive: true });
 const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'warn' });
 await server.listen();
-const browser = await launchPlacedChrome({ place: 'offscreen', purpose: 'render-audio' });
+const browser = await connectSharedChrome({ purpose: 'render-audio' });
 try {
   const render = async (take) => {
     const page = await browser.newPage(), name = take.split('-')[1];

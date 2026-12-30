@@ -4,8 +4,8 @@
 //   node scripts/run-browser-checks.mjs [--only <name>,<name>...]
 //
 // Scenarios are found by file name, so a new scenario runs without editing this file. Each run
-// builds, serves and opens headed Chrome off screen and muted (see browser-check.mjs), and closes
-// Chrome and its server before the next starts. `--only` runs just the named scenarios, in the
+// builds, serves and opens a page in the shared test Chrome (see browser-check.mjs), and closes
+// the page and its server before the next starts. `--only` runs just the named scenarios, in the
 // order given; an unknown name is a usage error. Exits 1 when any scenario fails or none is found,
 // 2 on a usage error, else 0.
 import fs from 'node:fs';
